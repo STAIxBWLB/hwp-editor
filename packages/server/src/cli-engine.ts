@@ -607,10 +607,23 @@ async function runCliOk(
  * command name before it and trailing text after it (`ahwp 2.4.0, built x`).
  * Returns the full `x.y.z[-pre][+build]` token, its numbers, and whether a
  * prerelease part exists. Build metadata may contain hyphens; only a `-`
- * directly after the patch number starts a prerelease.
+ * directly after the patch number starts a prerelease. A token glued to a
+ * version-continuation character on either side (`2.0.0rc1`, `2.0.0.rc1`,
+ * `2.4.0.1`) is not a version: null, rather than a released-looking prefix
+ * (#203).
  */
 export function readVersionToken(text: string): { token: string; numbers: [number, number, number]; prerelease: boolean } | null {
-  const match = /(\d+)\.(\d+)\.(\d+)(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?/.exec(text);
+  // Only the first x.y.z candidate counts: a glued or malformed first version
+  // must not fall through to a later one (`ahwp 2.0.0rc1 (core 2.4.0)`).
+  const first = /(?<![0-9.])\d+\.\d+\.\d+/.exec(text);
+  if (first === null) return null;
+  // Sticky at that candidate. The lookahead also excludes `-` and `+`, so a
+  // prerelease or build part the grammar cannot take whole (`-rc_1`,
+  // `-rc.1~git5`, `+build_7`) makes the token null instead of backtracking to
+  // a bare, released-looking x.y.z.
+  const token = /(\d+)\.(\d+)\.(\d+)(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?(?![0-9A-Za-z._~+-])/y;
+  token.lastIndex = first.index;
+  const match = token.exec(text);
   if (match === null) return null;
   return {
     token: match[0],
@@ -1327,7 +1340,7 @@ export function createCliEngine(opts: CliEngineOptions = {}): CliEngine {
       if (read === null || version === null) {
         throw new HwpCliError(
           "version",
-          "cannot parse a semver from the ahwp --version output",
+          "cannot parse a semver from the ahwp --version output; install a released agent-hwp, or point HWP_EDITOR_BIN at one, then retry",
           undefined,
           detailFor(bin, result.stdout),
         );
@@ -1337,7 +1350,7 @@ export function createCliEngine(opts: CliEngineOptions = {}): CliEngine {
       if (!versionAtLeast(version, MIN_VERSION)) {
         throw new HwpCliError(
           "version",
-          `agent-hwp ${version.join(".")} is too old; >= ${MIN_VERSION.join(".")} required`,
+          `agent-hwp ${read.token} is too old; >= ${MIN_VERSION.join(".")} required`,
           undefined,
           detailFor(bin),
         );
@@ -1345,7 +1358,7 @@ export function createCliEngine(opts: CliEngineOptions = {}): CliEngine {
       if (versionAtLeast(version, MAX_VERSION_EXCLUSIVE)) {
         throw new HwpCliError(
           "version",
-          `agent-hwp ${version.join(".")} is newer than this engine supports; ` +
+          `agent-hwp ${read.token} is newer than this engine supports; ` +
             `< ${MAX_VERSION_EXCLUSIVE.join(".")} required`,
           undefined,
           detailFor(bin),
@@ -1369,7 +1382,7 @@ export function createCliEngine(opts: CliEngineOptions = {}): CliEngine {
       if (missing.length > 0) {
         throw new HwpCliError(
           "version",
-          `agent-hwp ${version.join(".")} does not accept ${missing.join(", ")} on edit; ` +
+          `agent-hwp ${read.token} does not accept ${missing.join(", ")} on edit; ` +
             "the binary does not match this engine's edit grammar",
           undefined,
           detailFor(bin),
