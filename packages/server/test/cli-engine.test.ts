@@ -14,7 +14,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { HwpEngineError, refusalCodesSupported } from "@hwp-editor/core";
 import type { DocumentHandle, DocumentSpecV2, EditOp } from "@hwp-editor/core";
 
-import { createCliEngine, HwpCliError } from "../src/cli-engine.js";
+import { createCliEngine, HwpCliError, readVersionToken } from "../src/cli-engine.js";
 import { createHwpEditorHandler } from "../src/routes.js";
 import { BIN, describeBin, multipartRequest, resolveTestBin, sampleSpec } from "./helpers.js";
 import { createFakeBin, disposeFakeBins } from "./fake-bin.js";
@@ -787,8 +787,18 @@ describe("version refusals name the full token (#203)", () => {
     await expect(createCliEngine({ bin }).capabilities()).rejects.toThrow(message);
   });
 
-  it("refuses a glued suffix as unparseable rather than reading a released prefix", async () => {
-    const { bin } = createFakeBin({ version: "2.0.0rc1" });
-    await expect(createCliEngine({ bin }).capabilities()).rejects.toThrow(/cannot parse a semver/);
+  it.each(["2.0.0rc1", "2.0.0-rc_1", "2.0.0-rc.1_x", "2.0.0-rc.1~git5", "2.4.0+build_7", "2.0.0rc1 (core 2.4.0)"])(
+    "refuses %s as unparseable rather than reading a released prefix",
+    async (version) => {
+      const { bin } = createFakeBin({ version });
+      await expect(createCliEngine({ bin }).capabilities()).rejects.toThrow(/cannot parse a semver.*install a released agent-hwp/);
+    },
+  );
+
+  it("readVersionToken returns null for those and keeps valid tokens", () => {
+    for (const text of ["ahwp 2.0.0-rc_1", "ahwp 2.0.0-rc.1_x", "ahwp 2.0.0-rc.1~git5", "ahwp 2.4.0+build_7", "ahwp 2.0.0rc1 (core 2.4.0)"])
+      expect(readVersionToken(text)).toBeNull();
+    expect(readVersionToken("ahwp 2.0.0-rc.1")).toMatchObject({ token: "2.0.0-rc.1", prerelease: true });
+    expect(readVersionToken("ahwp v2.4.0+build-7, built x")).toMatchObject({ token: "2.4.0+build-7", prerelease: false });
   });
 });

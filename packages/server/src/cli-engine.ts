@@ -613,7 +613,17 @@ async function runCliOk(
  * (#203).
  */
 export function readVersionToken(text: string): { token: string; numbers: [number, number, number]; prerelease: boolean } | null {
-  const match = /(?<![0-9.])(\d+)\.(\d+)\.(\d+)(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?(?![0-9A-Za-z._~])/.exec(text);
+  // Only the first x.y.z candidate counts: a glued or malformed first version
+  // must not fall through to a later one (`ahwp 2.0.0rc1 (core 2.4.0)`).
+  const first = /(?<![0-9.])\d+\.\d+\.\d+/.exec(text);
+  if (first === null) return null;
+  // Sticky at that candidate. The lookahead also excludes `-` and `+`, so a
+  // prerelease or build part the grammar cannot take whole (`-rc_1`,
+  // `-rc.1~git5`, `+build_7`) makes the token null instead of backtracking to
+  // a bare, released-looking x.y.z.
+  const token = /(\d+)\.(\d+)\.(\d+)(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?(?![0-9A-Za-z._~+-])/y;
+  token.lastIndex = first.index;
+  const match = token.exec(text);
   if (match === null) return null;
   return {
     token: match[0],
@@ -1330,7 +1340,7 @@ export function createCliEngine(opts: CliEngineOptions = {}): CliEngine {
       if (read === null || version === null) {
         throw new HwpCliError(
           "version",
-          "cannot parse a semver from the ahwp --version output",
+          "cannot parse a semver from the ahwp --version output; install a released agent-hwp, or point HWP_EDITOR_BIN at one, then retry",
           undefined,
           detailFor(bin, result.stdout),
         );

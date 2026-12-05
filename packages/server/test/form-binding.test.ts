@@ -74,7 +74,7 @@ describe.skipIf(!released)("form binding on a released ahwp 2.x", () => {
 describe("form-binding gate (#195)", () => {
   it.each([
     ["ahwp 2.0.0", true], ["ahwp 2.4.0", true], ["ahwp 2.99.1", true],
-    ["ahwp 2.0.0-rc.1", false], ["ahwp 2.1.0-rc.1", false], ["ahwp 2.4.0+build.7", true], ["ahwp 2.4.0+build-7", true], ["ahwp v2.4.0", true], ["ahwp 2.0.0rc1", false], ["ahwp 2.0.0.rc1", false], ["ahwp 2.4.0.1", false], ["ahwp 2.4.0, built x", true], ["ahwp 2.4.0-rc.1+build-7", false], ["ahwp 1.9.9", false], ["ahwp 3.0.0", false], ["hwp 0.20.0", false], ["garbage", false],
+    ["ahwp 2.0.0-rc.1", false], ["ahwp 2.1.0-rc.1", false], ["ahwp 2.4.0+build.7", true], ["ahwp 2.4.0+build-7", true], ["ahwp v2.4.0", true], ["ahwp 2.0.0rc1", false], ["ahwp 2.0.0.rc1", false], ["ahwp 2.4.0.1", false], ["ahwp 2.0.0-rc_1", false], ["ahwp 2.0.0-rc.1_x", false], ["ahwp 2.0.0-rc.1~git5", false], ["ahwp 2.4.0+build_7", false], ["ahwp 2.0.0rc1 (core 2.4.0)", false], ["ahwp 2.4.0, built x", true], ["ahwp 2.4.0-rc.1+build-7", false], ["ahwp 1.9.9", false], ["ahwp 3.0.0", false], ["hwp 0.20.0", false], ["garbage", false],
   ])("%s -> %s", (stdout, expected) => {
     expect(inReleased2xWindow(stdout)).toBe(expected);
   });
