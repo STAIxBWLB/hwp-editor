@@ -756,3 +756,24 @@ describe("body-stats probe deadline and cache (#130)", () => {
     expect(probes(counter)).toBe(1);
   }, 20_000);
 });
+
+describe("version token (#201)", () => {
+  it("keeps a prerelease suffix: no formBindings, full version, form apply refused naming it", async () => {
+    const { bin } = createFakeBin({ version: "2.0.0-rc.1" });
+    const engine = createCliEngine({ bin });
+    const caps = await engine.capabilities();
+    expect(caps.version).toBe("2.0.0-rc.1");
+    expect(caps).not.toHaveProperty("formBindings");
+    await expect(engine.binaryInfo()).resolves.toMatchObject({ version: "2.0.0-rc.1" });
+    const plan = { version: 1, source_sha256: "a".repeat(64), structural_sha256: "b".repeat(64), bindings: [] } as never;
+    const refused = engine.applyFormBindings({ name: "f.hwpx", data: new Uint8Array([1]) }, plan, {});
+    await expect(refused).rejects.toThrow(/agent-hwp 2\.0\.0-rc\.1 found.*install a released agent-hwp 2\.x/);
+  });
+
+  it("leaves a plain x.y.z version unchanged", async () => {
+    const { bin } = createFakeBin({ version: "2.4.0" });
+    const caps = await createCliEngine({ bin }).capabilities();
+    expect(caps.version).toBe("2.4.0");
+    expect(caps.formBindings).toBe("v1");
+  });
+});

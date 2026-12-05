@@ -602,10 +602,25 @@ async function runCliOk(
   return result;
 }
 
-function parseVersion(stdout: string): [number, number, number] | null {
-  const match = stdout.match(/(\d+)\.(\d+)\.(\d+)/);
+/**
+ * The one version-token reader (#201). Unanchored: tolerates a leading `v`, a
+ * command name before it and trailing text after it (`ahwp 2.4.0, built x`).
+ * Returns the full `x.y.z[-pre][+build]` token, its numbers, and whether a
+ * prerelease part exists. Build metadata may contain hyphens; only a `-`
+ * directly after the patch number starts a prerelease.
+ */
+export function readVersionToken(text: string): { token: string; numbers: [number, number, number]; prerelease: boolean } | null {
+  const match = /(\d+)\.(\d+)\.(\d+)(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?/.exec(text);
   if (match === null) return null;
-  return [Number(match[1]), Number(match[2]), Number(match[3])];
+  return {
+    token: match[0],
+    numbers: [Number(match[1]), Number(match[2]), Number(match[3])],
+    prerelease: match[4] !== undefined,
+  };
+}
+
+function parseVersion(stdout: string): [number, number, number] | null {
+  return readVersionToken(stdout)?.numbers ?? null;
 }
 
 function versionAtLeast(v: [number, number, number], min: readonly [number, number, number]): boolean {
@@ -620,15 +635,14 @@ function versionAtLeast(v: [number, number, number], min: readonly [number, numb
  * Whether `--version` output names a released 2.x engine inside the accepted
  * window: >= 2.0.0 and below MAX_VERSION_EXCLUSIVE, prereleases excluded.
  * Real-binary suites gate on it (#195, #199); not part of the package's public
- * index. The version token is read with core's formBindingSupported grammar
- * (no third parser); any prerelease is rejected because a suite pinned to a
- * released engine must not run against a release candidate.
+ * index. The token comes from readVersionToken, the engine's one reader; a
+ * prerelease part is rejected because a suite pinned to a released engine
+ * must not run against a release candidate.
  */
 export function inReleased2xWindow(versionStdout: string): boolean {
-  const token = /\b(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?)(?=\s|$)/.exec(versionStdout.trim())?.[1];
-  if (token === undefined || token.includes("-") || !formBindingSupported(token)) return false;
-  const version = parseVersion(token);
-  return version !== null && !versionAtLeast(version, MAX_VERSION_EXCLUSIVE);
+  const read = readVersionToken(versionStdout);
+  if (read === null || read.prerelease) return false;
+  return versionAtLeast(read.numbers, [2, 0, 0]) && !versionAtLeast(read.numbers, MAX_VERSION_EXCLUSIVE);
 }
 
 function sha256(data: Uint8Array): string {
@@ -1308,8 +1322,9 @@ export function createCliEngine(opts: CliEngineOptions = {}): CliEngine {
           detailFor(bin, result.stderr),
         );
       }
-      const version = parseVersion(result.stdout);
-      if (version === null) {
+      const read = readVersionToken(result.stdout);
+      const version = read?.numbers ?? null;
+      if (read === null || version === null) {
         throw new HwpCliError(
           "version",
           "cannot parse a semver from the ahwp --version output",
@@ -1360,7 +1375,10 @@ export function createCliEngine(opts: CliEngineOptions = {}): CliEngine {
           detailFor(bin),
         );
       }
-      return version.join(".");
+      // The full token (#201): a prerelease suffix must reach capabilities,
+      // binaryInfo and the form gate, which reject a 2.0.0 release candidate.
+      // The MIN/MAX checks above stay numeric.
+      return read.token;
     })();
     return verifiedVersion;
   }
