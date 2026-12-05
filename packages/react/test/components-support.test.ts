@@ -94,6 +94,7 @@ describe("insertionFailure", () => {
       ["preservation_loss", "error.preservationLoss"],
       ["unapplied_requests", "error.unappliedRequests"],
       ["no_applicable_edits", "error.noApplicableEdits"],
+      ["raw_backed_edit", "error.rawBackedEdit"],
       ["unclassified_refusal", "error.unclassifiedRefusal"],
     ] as const)("uses %s's own cause and action on immediate insertion", (refusal, key) => {
       const error = new HwpEngineError("failed", "untrusted prose mentions a different refusal", {

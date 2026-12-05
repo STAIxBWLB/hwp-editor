@@ -24,7 +24,7 @@ const expected: Record<string, object> = {
 
 describe("real edit-report-v1 1.1 refusals (#119 item 1)", () => {
   it("covers every schema1.1 code with a released 2.0.0 capture", () => {
-    expect([...new Set(manifest.cases.map(c => c.code))].sort()).toEqual(EDIT_REFUSAL_CODES.filter(code => code !== "document_protected" && code !== "verify_mismatch").sort());
+    expect([...new Set(manifest.cases.map(c => c.code))].sort()).toEqual(EDIT_REFUSAL_CODES.filter(code => code !== "document_protected" && code !== "verify_mismatch" && code !== "raw_backed_edit").sort());
   });
   it.each(manifest.cases)("parses and maps $name ($code)", ({ name, report: file, code }) => {
     const raw = read(file);

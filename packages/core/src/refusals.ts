@@ -31,11 +31,11 @@ import { documentProtectionFailure } from "./errors.js";
 import type { EditReport } from "./edit-report.js";
 import type { InsertionRefusal } from "./insertion-refusals.js";
 
-export type EditRefusalKind = "unmatched_replace" | "run_range_conflict" | "range_tag" | "unresolvable_address" | "output_validation" | "keep_together_unsupported" | "section_owner" | "anchor_not_found" | "font_type_info" | "preservation_loss" | "unapplied_requests" | "no_applicable_edits" | "unclassified_refusal";
+export type EditRefusalKind = "unmatched_replace" | "run_range_conflict" | "range_tag" | "unresolvable_address" | "output_validation" | "keep_together_unsupported" | "section_owner" | "anchor_not_found" | "font_type_info" | "preservation_loss" | "unapplied_requests" | "no_applicable_edits" | "raw_backed_edit" | "unclassified_refusal";
 
 const KINDS: ReadonlySet<string> = new Set<EditRefusalKind>(["unmatched_replace", "run_range_conflict", "range_tag", "unresolvable_address", "output_validation",
   "keep_together_unsupported", "section_owner", "anchor_not_found", "font_type_info",
-  "preservation_loss", "unapplied_requests", "no_applicable_edits", "unclassified_refusal"]);
+  "preservation_loss", "unapplied_requests", "no_applicable_edits", "raw_backed_edit", "unclassified_refusal"]);
 
 /** Narrow an untrusted value (a wire field, a host error) to a refusal kind. */
 export function isEditRefusalKind(value: unknown): value is EditRefusalKind {
@@ -228,6 +228,7 @@ function mappedReportRefusalFields(report: EditReport): ReturnType<typeof report
       const reason = names.length === 0 ? "canonical digest differs" : `count invariants differ (${names.join(", ")})`;
       return { code: "failed", refusal: "output_validation", message: `Output verification failed: ${reason}; no document was published. Reopen the original document, review the edits and retry.` };
     }
+    case "raw_backed_edit": return { refusal: "raw_backed_edit" };
     case "unclassified": return { refusal: "unclassified_refusal" };
   }
 }

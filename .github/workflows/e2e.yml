@@ -34,10 +34,9 @@ env:
   # so an upstream major bump past the ceiling would turn this job red
   # overnight for reasons that are not this repository's fault.
   #
-  # 2.0.0 publishes only the `ahwp-` asset and `ahwp` command. Install that
-  # release binary to prove the supported 2.x window, while hosts on 1.x keep
-  # the compatibility fallback in cli-engine.ts (#171).
-  HWP_CLI_TAG: v2.0.0
+  # Exercise the released `ahwp` binary within the supported 2.x window.
+  # Hosts on 1.x keep the compatibility fallback in cli-engine.ts (#171).
+  HWP_CLI_TAG: v2.4.0
 
 jobs:
   # NON-GATING BY CONSTRUCTION.
@@ -93,9 +92,8 @@ jobs:
       # `sha256sum -c` resolves the archive from the working directory.
       #
       # Fetch the released `ahwp-<tag>-<target>` asset and only its `ahwp`
-      # member. 2.0.0 has no legacy `hwp-` asset or compatibility binary.
-      # Put it on PATH to exercise cli-engine.ts's default resolution rather
-      # than overriding it through HWP_EDITOR_BIN.
+      # member. Putting it on PATH exercises the default resolution in
+      # cli-engine.ts without a HWP_EDITOR_BIN override.
       - name: Install agent-hwp
         run: |
           base="https://github.com/STAIxBWLB/agent-hwp/releases/download/$HWP_CLI_TAG"

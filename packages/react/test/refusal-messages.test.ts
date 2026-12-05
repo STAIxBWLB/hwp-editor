@@ -55,6 +55,11 @@ describe("refusal sentences (#80)", () => {
     expect(ko["pending.kind.insert-image"]).toContain("이미지");
     expect(ko["error.rangeTagRefused"]).not.toContain("하나씩");
   });
+  it("recommends saving raw-backed text edits as HWPX in both locales", () => {
+    expect(en["error.rawBackedEdit"]).toContain("Save the edited document as .hwpx.");
+    expect(ko["error.rawBackedEdit"]).toContain(".hwpx로 저장하세요.");
+  });
+
   it("names output validation, the known font cause and conditional remedies in both locales (#171)", () => {
     for (const phrase of ["refused to write", "One known cause", "font metadata (typeInfo)", ".hwpx", "ahwp convert in.hwpx -o in.hwp", "without --strict", "If you accept its loss", "For other causes", "--verify", "verification report"])
       expect(en["error.outputValidation"]).toContain(phrase);
