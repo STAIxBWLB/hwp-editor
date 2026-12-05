@@ -55,10 +55,10 @@ describe("refusal sentences (#80)", () => {
     expect(ko["pending.kind.insert-image"]).toContain("이미지");
     expect(ko["error.rangeTagRefused"]).not.toContain("하나씩");
   });
-  it("recommends saving raw-backed text edits as HWPX in both locales", () => {
-    for (const phrase of ["nothing was applied", "footnote", "text box", "ahwp convert in.hwp -o in.hwpx", "reopen in.hwpx", "retry"])
+  it("explains the raw-backed refusal and HWPX retry in both locales", () => {
+    for (const phrase of ["nothing was applied", "whose saved data the writer reuses, for example", "ahwp convert in.hwp -o in.hwpx, reopen in.hwpx, and retry"])
       expect(en["error.rawBackedEdit"]).toContain(phrase);
-    for (const phrase of ["아무것도 적용되지 않았습니다", "각주", "글상자", "ahwp convert in.hwp -o in.hwpx", "다시 연 뒤 재시도"])
+    for (const phrase of ["아무것도 적용되지 않았습니다", "원래 저장 데이터를 재사용하는 컨트롤", "등이 그 예입니다", "ahwp convert in.hwp -o in.hwpx로 원본을 .hwpx로 변환하고, in.hwpx를 다시 연 뒤 재시도"])
       expect(ko["error.rawBackedEdit"]).toContain(phrase);
   });
 
