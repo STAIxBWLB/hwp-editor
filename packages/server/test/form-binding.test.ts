@@ -4,10 +4,19 @@ import { describe, it, expect } from "vitest";
 import { createHttpEngine, type DocumentHandle, type FormBindingPlan } from "@hwp-editor/core";
 import { createCliEngine, inReleased2xWindow } from "../src/cli-engine.js";
 import { createHwpEditorHandler } from "../src/routes.js";
-import { BIN, multipartRequest } from "./helpers.js";
+import { BIN, REQUIRE_BIN, multipartRequest, requiredSuiteFailure } from "./helpers.js";
 
 let released = false;
-try { released = inReleased2xWindow(execFileSync(BIN, ["--version"], { encoding: "utf8" })); } catch { /* CI without a binary skips integration. */ }
+let probeCause = "";
+try {
+  const out = execFileSync(BIN, ["--version"], { encoding: "utf8" });
+  released = inReleased2xWindow(out);
+  if (!released) probeCause = `${BIN} --version printed ${JSON.stringify(out.trim())}, outside the released 2.x window`;
+} catch (error) {
+  /* CI without a binary skips integration. */
+  probeCause = `${BIN} --version failed (${(error as Error).message.split("\n")[0]})`;
+}
+if (!released && REQUIRE_BIN) requiredSuiteFailure("form binding on a released ahwp 2.x", probeCause);
 const fixture = async (): Promise<DocumentHandle> => ({ name: "form.hwpx", data: new Uint8Array(await readFile(new URL("./fixtures/form-g5.hwpx", import.meta.url))) });
 
 describe.skipIf(!released)("form binding on a released ahwp 2.x", () => {
@@ -65,7 +74,7 @@ describe.skipIf(!released)("form binding on a released ahwp 2.x", () => {
 describe("form-binding gate (#195)", () => {
   it.each([
     ["ahwp 2.0.0", true], ["ahwp 2.4.0", true], ["ahwp 2.99.1", true],
-    ["ahwp 1.9.9", false], ["ahwp 3.0.0", false], ["hwp 0.20.0", false], ["garbage", false],
+    ["ahwp 2.0.0-rc.1", false], ["ahwp 2.1.0-rc.1", false], ["ahwp 2.4.0+build.7", true], ["ahwp 1.9.9", false], ["ahwp 3.0.0", false], ["hwp 0.20.0", false], ["garbage", false],
   ])("%s -> %s", (stdout, expected) => {
     expect(inReleased2xWindow(stdout)).toBe(expected);
   });

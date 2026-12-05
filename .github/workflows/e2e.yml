@@ -162,6 +162,9 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           export HWP_FONT_DIR="$RUNNER_TEMP/cjk-fonts"
+          # #199: a missing or out-of-window engine fails these suites
+          # instead of skipping them, so this step cannot pass vacuously.
+          export HWP_EDITOR_REQUIRE_BIN=1
           ahwp --version
           pnpm --filter @hwp-editor/core test
           pnpm --filter @hwp-editor/server test

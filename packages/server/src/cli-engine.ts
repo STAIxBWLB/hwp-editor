@@ -618,12 +618,17 @@ function versionAtLeast(v: [number, number, number], min: readonly [number, numb
 
 /**
  * Whether `--version` output names a released 2.x engine inside the accepted
- * window: >= 2.0.0 and below MAX_VERSION_EXCLUSIVE. Real-binary suites gate
- * on it (#195); not part of the package's public index.
+ * window: >= 2.0.0 and below MAX_VERSION_EXCLUSIVE, prereleases excluded.
+ * Real-binary suites gate on it (#195, #199); not part of the package's public
+ * index. The version token is read with core's formBindingSupported grammar
+ * (no third parser); any prerelease is rejected because a suite pinned to a
+ * released engine must not run against a release candidate.
  */
 export function inReleased2xWindow(versionStdout: string): boolean {
-  const version = parseVersion(versionStdout);
-  return version !== null && versionAtLeast(version, [2, 0, 0]) && !versionAtLeast(version, MAX_VERSION_EXCLUSIVE);
+  const token = /\b(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?)(?=\s|$)/.exec(versionStdout.trim())?.[1];
+  if (token === undefined || token.includes("-") || !formBindingSupported(token)) return false;
+  const version = parseVersion(token);
+  return version !== null && !versionAtLeast(version, MAX_VERSION_EXCLUSIVE);
 }
 
 function sha256(data: Uint8Array): string {
