@@ -5,11 +5,11 @@ import { afterEach, describe, expect, it } from "vitest";
 import { execFileSync } from "node:child_process";
 import { templateVersionSupported } from "@hwp-editor/core";
 import type { DocumentSpecV2, TemplateSpecV1 } from "@hwp-editor/core";
-import { createCliEngine } from "../src/cli-engine.js";
+import { createCliEngine, readVersionToken } from "../src/cli-engine.js";
 import { createHwpEditorHandler } from "../src/routes.js";
 import type { createTemplateCommands } from "../src/template-engine.js";
 import { createFakeBin, disposeFakeBins } from "./fake-bin.js";
-import { BIN, jsonRequest, multipartRequest } from "./helpers.js";
+import { BIN, REQUIRE_BIN, jsonRequest, multipartRequest, requiredSuiteFailure } from "./helpers.js";
 
 afterEach(disposeFakeBins);
 
@@ -20,11 +20,23 @@ const spec = {version:"2.0",document:{version:"1.0",sections:[{blocks:[
 const templateSpec = {version:"1.0",variables:{title:{type:"string",required:true}},source:{mode:"compose",document:{version:"1.0",sections:[{blocks:[{type:"paragraph",runs:[{type:"text",text:{node:"value",pointer:"/values/title"}}]}]}]}}} as TemplateSpecV1;
 
 let templateBinaryAvailable = false;
+let templateProbe = "";
 try {
-  const version = execFileSync(BIN,["--version"],{encoding:"utf8"}).match(/\d+\.\d+\.\d+/)?.[0] ?? "";
+  const out = execFileSync(BIN,["--version"],{encoding:"utf8"});
+  const version = readVersionToken(out)?.token ?? "";
   templateBinaryAvailable = templateVersionSupported(version);
-} catch { /* The base integration suite reports a missing binary. */ }
-const describeTemplates = templateBinaryAvailable ? describe : describe.skip;
+  if (!templateBinaryAvailable) templateProbe = `${BIN} --version printed ${JSON.stringify(out.trim())}, and the template commands need agent-hwp >= 1.4.0`;
+} catch (error) {
+  /* The base integration suite reports a missing binary. */
+  templateProbe = `${BIN} --version failed (${(error as Error).message.split("\n")[0]}); the template commands need agent-hwp >= 1.4.0`;
+}
+// #203: under HWP_EDITOR_REQUIRE_BIN=1 an unusable engine fails this suite
+// instead of skipping it; unset, it skips as before.
+const describeTemplates = templateBinaryAvailable
+  ? describe
+  : REQUIRE_BIN
+    ? (name: string, _fn: () => void) => requiredSuiteFailure(name, templateProbe)
+    : describe.skip;
 describeTemplates("template commands (requires real agent-hwp >= 1.4.0)", () => {
   it("lists slots and native fields, fills both, and retains the original bytes", async () => {
     const engine = createCliEngine({bin:BIN});

@@ -607,10 +607,13 @@ async function runCliOk(
  * command name before it and trailing text after it (`ahwp 2.4.0, built x`).
  * Returns the full `x.y.z[-pre][+build]` token, its numbers, and whether a
  * prerelease part exists. Build metadata may contain hyphens; only a `-`
- * directly after the patch number starts a prerelease.
+ * directly after the patch number starts a prerelease. A token glued to a
+ * version-continuation character on either side (`2.0.0rc1`, `2.0.0.rc1`,
+ * `2.4.0.1`) is not a version: null, rather than a released-looking prefix
+ * (#203).
  */
 export function readVersionToken(text: string): { token: string; numbers: [number, number, number]; prerelease: boolean } | null {
-  const match = /(\d+)\.(\d+)\.(\d+)(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?/.exec(text);
+  const match = /(?<![0-9.])(\d+)\.(\d+)\.(\d+)(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?(?![0-9A-Za-z._~])/.exec(text);
   if (match === null) return null;
   return {
     token: match[0],
@@ -1337,7 +1340,7 @@ export function createCliEngine(opts: CliEngineOptions = {}): CliEngine {
       if (!versionAtLeast(version, MIN_VERSION)) {
         throw new HwpCliError(
           "version",
-          `agent-hwp ${version.join(".")} is too old; >= ${MIN_VERSION.join(".")} required`,
+          `agent-hwp ${read.token} is too old; >= ${MIN_VERSION.join(".")} required`,
           undefined,
           detailFor(bin),
         );
@@ -1345,7 +1348,7 @@ export function createCliEngine(opts: CliEngineOptions = {}): CliEngine {
       if (versionAtLeast(version, MAX_VERSION_EXCLUSIVE)) {
         throw new HwpCliError(
           "version",
-          `agent-hwp ${version.join(".")} is newer than this engine supports; ` +
+          `agent-hwp ${read.token} is newer than this engine supports; ` +
             `< ${MAX_VERSION_EXCLUSIVE.join(".")} required`,
           undefined,
           detailFor(bin),
@@ -1369,7 +1372,7 @@ export function createCliEngine(opts: CliEngineOptions = {}): CliEngine {
       if (missing.length > 0) {
         throw new HwpCliError(
           "version",
-          `agent-hwp ${version.join(".")} does not accept ${missing.join(", ")} on edit; ` +
+          `agent-hwp ${read.token} does not accept ${missing.join(", ")} on edit; ` +
             "the binary does not match this engine's edit grammar",
           undefined,
           detailFor(bin),

@@ -777,3 +777,18 @@ describe("version token (#201)", () => {
     expect(caps.formBindings).toBe("v1");
   });
 });
+
+describe("version refusals name the full token (#203)", () => {
+  it.each([
+    ["0.19.0-beta.2", /agent-hwp 0\.19\.0-beta\.2 is too old/],
+    ["3.0.0-rc.1", /agent-hwp 3\.0\.0-rc\.1 is newer than this engine supports/],
+  ])("%s", async (version, message) => {
+    const { bin } = createFakeBin({ version });
+    await expect(createCliEngine({ bin }).capabilities()).rejects.toThrow(message);
+  });
+
+  it("refuses a glued suffix as unparseable rather than reading a released prefix", async () => {
+    const { bin } = createFakeBin({ version: "2.0.0rc1" });
+    await expect(createCliEngine({ bin }).capabilities()).rejects.toThrow(/cannot parse a semver/);
+  });
+});
