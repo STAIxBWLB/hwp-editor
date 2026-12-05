@@ -616,6 +616,16 @@ function versionAtLeast(v: [number, number, number], min: readonly [number, numb
   return true;
 }
 
+/**
+ * Whether `--version` output names a released 2.x engine inside the accepted
+ * window: >= 2.0.0 and below MAX_VERSION_EXCLUSIVE. Real-binary suites gate
+ * on it (#195); not part of the package's public index.
+ */
+export function inReleased2xWindow(versionStdout: string): boolean {
+  const version = parseVersion(versionStdout);
+  return version !== null && versionAtLeast(version, [2, 0, 0]) && !versionAtLeast(version, MAX_VERSION_EXCLUSIVE);
+}
+
 function sha256(data: Uint8Array): string {
   return createHash("sha256").update(data).digest("hex");
 }

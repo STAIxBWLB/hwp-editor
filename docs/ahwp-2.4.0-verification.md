@@ -32,3 +32,23 @@ The workspace type check and test run passed, with 2,047 tests passing and
 
 The pull request's e2e and font-less-render checks provide the hosted evidence
 for browser behavior and headless rendering on the Linux asset.
+
+## Real-binary suites (#195)
+
+On 2026-12-05 the core and server suites ran locally (macOS, Apple Silicon)
+with the released `ahwp-v2.4.0-aarch64-apple-darwin` executable first on
+PATH. The archive passed `shasum -a 256 -c` against its sidecar, and the
+executable reported `ahwp 2.4.0`. `HWP_EDITOR_BIN` and `HWP_CLI` were unset.
+
+| Suite | Run | Skipped | Failed |
+| --- | ---: | ---: | ---: |
+| `@hwp-editor/core` | 817 | 0 | 0 |
+| `@hwp-editor/server` | 564 | 0 | 0 |
+
+The form-binding suite now gates on the supported 2.x window (>= 2.0.0, below
+the engine's exclusive maximum) through `inReleased2xWindow`, so its three
+real-binary cases ran on 2.4.0 instead of skipping. No expectation needed
+changing for 2.1-2.4.
+
+The non-gating e2e job runs the same two suites after installing the pinned
+Linux asset; its log on the pull request is the hosted evidence.

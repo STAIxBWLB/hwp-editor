@@ -104,6 +104,15 @@ jobs:
           tar xzf "$asset" ahwp
           echo "$PWD" >> "$GITHUB_PATH"
 
+      # #195: run the core and server suites with the pinned binary on PATH, so
+      # their real-binary cases execute against the released engine instead of
+      # skipping. Still inside this non-gating job.
+      - name: Real-binary core and server suites
+        run: |
+          ahwp --version
+          pnpm --filter @hwp-editor/core test
+          pnpm --filter @hwp-editor/server test
+
       # PATH reaches the API route through the `pnpm dev` child that
       # playwright.config.ts's webServer spawns, which inherits this
       # environment; the config carries no env override precisely so it does.
