@@ -50,5 +50,18 @@ the engine's exclusive maximum) through `inReleased2xWindow`, so its three
 real-binary cases ran on 2.4.0 instead of skipping. No expectation needed
 changing on 2.4.0, the only 2.x release run here.
 
-The non-gating e2e job runs the same two suites after installing the pinned
-Linux asset; its log on the pull request is the hosted evidence.
+The non-gating e2e job runs the same two suites with the pinned Linux asset
+(`ahwp 2.4.0`, x86_64-unknown-linux-gnu) after Playwright.
+
+| Suite (Linux, e2e run 47492753419) | Run | Skipped | Failed |
+| --- | ---: | ---: | ---: |
+| `@hwp-editor/core` | 817 | 0 | 0 |
+| `@hwp-editor/server` | 564 | 0 | 0 |
+
+The first Linux run (47492472422) failed 2 server tests that passed on macOS:
+render page ranges (`[2]` instead of `[2, 3]`) and the styles AC6 render
+change. The runner has no CJK fonts, so text has no glyph metrics, which
+changes pagination and leaves the before and after SVGs identical. The job now
+fetches the same pinned Noto Sans and Serif CJK KR faces as
+font-less-render.yml and sets `HWP_FONT_DIR`. No assertion changed, and the
+cause is the environment, not a 2.4.0 engine change.
