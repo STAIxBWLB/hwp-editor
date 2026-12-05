@@ -410,6 +410,7 @@ describe("onError", () => {
       ["preservation_loss", "error.preservationLoss"],
       ["unapplied_requests", "error.unappliedRequests"],
       ["no_applicable_edits", "error.noApplicableEdits"],
+      ["raw_backed_edit", "error.rawBackedEdit"],
       ["unclassified_refusal", "error.unclassifiedRefusal"],
     ] as const)("shows %s and preserves the host error", async (refusal, key) => {
       const messages = locale === "en" ? en : ko;

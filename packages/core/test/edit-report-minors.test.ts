@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { parseEditReport } from "../src/edit-report.js";
+import { reportRefusalFields } from "../src/refusals.js";
 import type { EditReport } from "../src/edit-report.js";
 
 const fixture = (name: string): EditReport =>
@@ -41,6 +42,30 @@ describe("edit-report-v1 minor refusal codes", () => {
       code: "verify_mismatch", values: { counts: [] },
     });
     expect(parseEditReport(verifyMismatch([])).refusal?.code).toBe("verify_mismatch");
+  });
+
+  it("classifies raw_backed_edit by its code and retains the control counts", () => {
+    const refusal = {
+      code: "raw_backed_edit",
+      values: { controls: [{ kind: "shape_or_text_box", count: 1 }] },
+      message: "Synthetic diagnostic.",
+    };
+    const report = parseEditReport({
+      schema_version: "1.6", contract: "hwp-edit-report-v1", output: "synthetic.hwp", dry_run: false,
+      ops: [], applied_count: 0, failed_count: 0, refusal,
+    });
+    expect(report.refusal).toEqual(refusal);
+    expect(reportRefusalFields(report)).toEqual({ code: "failed", refusal: "raw_backed_edit" });
+  });
+
+  it("projects an unknown raw_backed_edit control kind to other and keeps the code", () => {
+    const report = parseEditReport({
+      schema_version: "1.7", contract: "hwp-edit-report-v1", output: "synthetic.hwp", dry_run: false,
+      ops: [], applied_count: 0, failed_count: 0,
+      refusal: { code: "raw_backed_edit", values: { controls: [{ kind: "future_control", count: 2 }] }, message: "Synthetic." },
+    });
+    expect(report.refusal).toEqual({ code: "raw_backed_edit", values: { controls: [{ kind: "other", count: 2 }] }, message: "Synthetic." });
+    expect(reportRefusalFields(report)).toEqual({ code: "failed", refusal: "raw_backed_edit" });
   });
 
   it("projects an unknown nonempty code in a valid 1.x report to unclassified", () => {

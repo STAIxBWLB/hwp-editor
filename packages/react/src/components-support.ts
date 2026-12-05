@@ -63,6 +63,7 @@ const EDIT_REFUSAL_MESSAGE = {
   preservation_loss: "error.preservationLoss",
   unapplied_requests: "error.unappliedRequests",
   no_applicable_edits: "error.noApplicableEdits",
+  raw_backed_edit: "error.rawBackedEdit",
   unclassified_refusal: "error.unclassifiedRefusal",
 } as const satisfies Record<EngineRefusalKind, MessageKey>;
 

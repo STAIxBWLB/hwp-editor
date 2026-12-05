@@ -63,13 +63,13 @@ export interface EditReport {
   refusal?: EditReportRefusal;
 }
 
-/** Known edit-report-v1 1.x refusal ids; 1.2/1.3 support awaits native release validation. */
+/** Known edit-report-v1 1.x refusal ids handled by the editor. */
 export const EDIT_REFUSAL_CODES = [
   "range_tag_shift", "keep_together_unsupported", "section_owner_insert", "section_owner_move",
   "add_table.anchor_not_found", "insert_blocks.unknown_style", "insert_blocks.invalid_definition",
   "insert_blocks.style_not_paragraph", "insert_blocks.duplicate_style", "insert_blocks.style_cycle",
   "insert_blocks.style_id_overflow", "layout_overflow", "insert_blocks.invalid_spec",
-  "preservation_loss", "unapplied_requests", "no_applicable_edits", "document_protected", "verify_mismatch", "unclassified",
+  "preservation_loss", "unapplied_requests", "no_applicable_edits", "document_protected", "verify_mismatch", "raw_backed_edit", "unclassified",
 ] as const;
 export type EditRefusalCode = typeof EDIT_REFUSAL_CODES[number];
 export type DocumentProtection = "password" | "certificate_encryption" | "certificate_drm" | "drm" | "signature";
@@ -94,7 +94,11 @@ export interface PreservationRefusalEvent {
 type IssueValues = { issues: EditRefusalIssue[]; container_width_mm: number };
 type StyleCode = "insert_blocks.style_not_paragraph" | "insert_blocks.duplicate_style" | "insert_blocks.style_cycle";
 type EmptyCode = "range_tag_shift" | "section_owner_insert" | "section_owner_move" | "unapplied_requests" | "no_applicable_edits" | "unclassified";
+const RAW_BACKED_CONTROL_KINDS = ["footnote", "endnote", "header", "footer", "shape_or_text_box", "other"] as const;
+type RawBackedControlKind = typeof RAW_BACKED_CONTROL_KINDS[number];
+
 export type EditReportRefusal = (
+  | { code: "raw_backed_edit"; values: { controls: Array<{ kind: RawBackedControlKind; count: number }> } }
   | { code: EmptyCode; values: Record<string, never> }
   | { code: "document_protected"; values: { protection: DocumentProtection } }
   | { code: "verify_mismatch"; values: { counts: Array<{ name: VerifyInvariant; expected: number; actual: number }> } }
@@ -160,6 +164,20 @@ function parseReportRefusal(raw: unknown): EditReportRefusal {
         invalid("refusal.values.protection");
       }
       return { code, values: { protection: protection as DocumentProtection }, message };
+    }
+    case "raw_backed_edit": {
+      const controls = array(values.controls, "refusal.values.controls").map(rawControl => {
+        const control = object(rawControl, "refusal.values.controls[]");
+        // A later 1.x minor may add kinds: keep the code (and its .hwpx remedy)
+        // and project an unknown nonempty kind to "other".
+        if (typeof control.kind !== "string" || control.kind === "") invalid("refusal.values.controls[].kind");
+        const kind = RAW_BACKED_CONTROL_KINDS.find(candidate => candidate === control.kind) ?? "other";
+        const amount = count(control.count, "refusal.values.controls[].count");
+        if (amount === 0) invalid("refusal.values.controls[].count");
+        return { kind, count: amount };
+      });
+      if (controls.length === 0) invalid("refusal.values.controls");
+      return { code, values: { controls }, message };
     }
     case "verify_mismatch": {
       const counts = array(values.counts, "refusal.values.counts").map(rawCount => {
