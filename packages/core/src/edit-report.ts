@@ -168,8 +168,10 @@ function parseReportRefusal(raw: unknown): EditReportRefusal {
     case "raw_backed_edit": {
       const controls = array(values.controls, "refusal.values.controls").map(rawControl => {
         const control = object(rawControl, "refusal.values.controls[]");
-        const kind = RAW_BACKED_CONTROL_KINDS.find(candidate => candidate === control.kind);
-        if (kind === undefined) invalid("refusal.values.controls[].kind");
+        // A later 1.x minor may add kinds: keep the code (and its .hwpx remedy)
+        // and project an unknown nonempty kind to "other".
+        if (typeof control.kind !== "string" || control.kind === "") invalid("refusal.values.controls[].kind");
+        const kind = RAW_BACKED_CONTROL_KINDS.find(candidate => candidate === control.kind) ?? "other";
         const amount = count(control.count, "refusal.values.controls[].count");
         if (amount === 0) invalid("refusal.values.controls[].count");
         return { kind, count: amount };

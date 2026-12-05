@@ -58,6 +58,16 @@ describe("edit-report-v1 minor refusal codes", () => {
     expect(reportRefusalFields(report)).toEqual({ code: "failed", refusal: "raw_backed_edit" });
   });
 
+  it("projects an unknown raw_backed_edit control kind to other and keeps the code", () => {
+    const report = parseEditReport({
+      schema_version: "1.7", contract: "hwp-edit-report-v1", output: "synthetic.hwp", dry_run: false,
+      ops: [], applied_count: 0, failed_count: 0,
+      refusal: { code: "raw_backed_edit", values: { controls: [{ kind: "future_control", count: 2 }] }, message: "Synthetic." },
+    });
+    expect(report.refusal).toEqual({ code: "raw_backed_edit", values: { controls: [{ kind: "other", count: 2 }] }, message: "Synthetic." });
+    expect(reportRefusalFields(report)).toEqual({ code: "failed", refusal: "raw_backed_edit" });
+  });
+
   it("projects an unknown nonempty code in a valid 1.x report to unclassified", () => {
     const raw = documentProtected("password") as Record<string, any>;
     raw.schema_version = "1.99";

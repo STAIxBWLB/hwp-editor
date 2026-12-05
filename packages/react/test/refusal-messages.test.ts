@@ -56,8 +56,10 @@ describe("refusal sentences (#80)", () => {
     expect(ko["error.rangeTagRefused"]).not.toContain("하나씩");
   });
   it("recommends saving raw-backed text edits as HWPX in both locales", () => {
-    expect(en["error.rawBackedEdit"]).toContain("Save the edited document as .hwpx.");
-    expect(ko["error.rawBackedEdit"]).toContain(".hwpx로 저장하세요.");
+    for (const phrase of ["nothing was applied", "footnote", "text box", "ahwp convert in.hwp -o in.hwpx", "reopen in.hwpx", "retry"])
+      expect(en["error.rawBackedEdit"]).toContain(phrase);
+    for (const phrase of ["아무것도 적용되지 않았습니다", "각주", "글상자", "ahwp convert in.hwp -o in.hwpx", "다시 연 뒤 재시도"])
+      expect(ko["error.rawBackedEdit"]).toContain(phrase);
   });
 
   it("names output validation, the known font cause and conditional remedies in both locales (#171)", () => {
