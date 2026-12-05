@@ -2,15 +2,15 @@ import { readFile } from "node:fs/promises";
 import { execFileSync } from "node:child_process";
 import { describe, it, expect } from "vitest";
 import { createHttpEngine, type DocumentHandle, type FormBindingPlan } from "@hwp-editor/core";
-import { createCliEngine } from "../src/cli-engine.js";
+import { createCliEngine, inReleased2xWindow } from "../src/cli-engine.js";
 import { createHwpEditorHandler } from "../src/routes.js";
 import { BIN, multipartRequest } from "./helpers.js";
 
 let released = false;
-try { released = /\b2\.0\.0\b/.test(execFileSync(BIN, ["--version"], { encoding: "utf8" })); } catch { /* CI without a binary skips integration. */ }
+try { released = inReleased2xWindow(execFileSync(BIN, ["--version"], { encoding: "utf8" })); } catch { /* CI without a binary skips integration. */ }
 const fixture = async (): Promise<DocumentHandle> => ({ name: "form.hwpx", data: new Uint8Array(await readFile(new URL("./fixtures/form-g5.hwpx", import.meta.url))) });
 
-describe.skipIf(!released)("form binding on released ahwp 2.0.0", () => {
+describe.skipIf(!released)("form binding on a released ahwp 2.x", () => {
   it("discovers, previews, atomically applies and refuses stale plans over HTTP", async () => {
     const native = createCliEngine({ bin: BIN });
     const handler = createHwpEditorHandler({ engine: native });
@@ -59,5 +59,14 @@ describe.skipIf(!released)("form binding on released ahwp 2.0.0", () => {
     const result = await engine.applyFormBindings(source, plan, { name: "Reviewed" });
     expect(result.document?.name).toBe("form.hwp");
     expect((await engine.read(result.document!)).markdown).toContain("Reviewed");
+  });
+});
+
+describe("form-binding gate (#195)", () => {
+  it.each([
+    ["ahwp 2.0.0", true], ["ahwp 2.4.0", true], ["ahwp 2.99.1", true],
+    ["ahwp 1.9.9", false], ["ahwp 3.0.0", false], ["hwp 0.20.0", false], ["garbage", false],
+  ])("%s -> %s", (stdout, expected) => {
+    expect(inReleased2xWindow(stdout)).toBe(expected);
   });
 });

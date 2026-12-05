@@ -138,6 +138,34 @@ jobs:
           fi
       - run: pnpm --filter playground test:e2e
 
+      # #195: run the core and server suites with the pinned binary on PATH, so
+      # their real-binary cases execute against the released engine instead of
+      # skipping. After Playwright and on !cancelled(), so a failure here never
+      # hides the browser result. Render assertions (page ranges, a visible
+      # style change) need glyph metrics: the runner has no CJK fonts, so fetch
+      # the same pinned Noto KR faces font-less-render.yml uses and point
+      # HWP_FONT_DIR at them. Still inside this non-gating job.
+      - name: Fetch the pinned Noto Sans and Serif CJK KR faces
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir "$RUNNER_TEMP/cjk-fonts"
+          cd "$RUNNER_TEMP/cjk-fonts"
+          curl --retry 3 --retry-all-errors -fsSL -o NotoSansCJKkr-Regular.otf \
+            https://raw.githubusercontent.com/notofonts/noto-cjk/Sans2.004/Sans/OTF/Korean/NotoSansCJKkr-Regular.otf
+          curl --retry 3 --retry-all-errors -fsSL -o NotoSerifCJKkr-Regular.otf \
+            https://raw.githubusercontent.com/notofonts/noto-cjk/Serif2.003/Serif/OTF/Korean/NotoSerifCJKkr-Regular.otf
+          sha256sum -c <<'SUMS'
+          6bcb2a0703aa137e874fc2dffa85f6c21ba9a67fa329e81b8c801663af7e992a  NotoSansCJKkr-Regular.otf
+          77b4b741f864d27f15e90f275b17106dde90b2ad28f82bab72dc95805db5fb42  NotoSerifCJKkr-Regular.otf
+          SUMS
+      - name: Real-binary core and server suites
+        if: ${{ !cancelled() }}
+        run: |
+          export HWP_FONT_DIR="$RUNNER_TEMP/cjk-fonts"
+          ahwp --version
+          pnpm --filter @hwp-editor/core test
+          pnpm --filter @hwp-editor/server test
+
       - name: Report e2e advisory failure
         if: ${{ failure() }}
         run: |
