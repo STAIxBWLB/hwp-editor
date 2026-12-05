@@ -48,7 +48,7 @@ executable reported `ahwp 2.4.0`. `HWP_EDITOR_BIN` and `HWP_CLI` were unset.
 The form-binding suite now gates on the supported 2.x window (>= 2.0.0, below
 the engine's exclusive maximum) through `inReleased2xWindow`, so its three
 real-binary cases ran on 2.4.0 instead of skipping. No expectation needed
-changing for 2.1-2.4.
+changing on 2.4.0, the only 2.x release run here.
 
 The non-gating e2e job runs the same two suites after installing the pinned
 Linux asset; its log on the pull request is the hosted evidence.
