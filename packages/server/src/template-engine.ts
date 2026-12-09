@@ -210,15 +210,7 @@ export function createPaperCommands(deps: Dependencies) {
       await requireVersion();
       return deps.work(async dir => {
         const input = await deps.stage(dir, document);
-        let stdout: string;
-        try {
-          stdout = await deps.run(["paper", "inspect", input, "--json"], call);
-        } catch (error) {
-          if (error instanceof HwpCliError && error.reason === "failed") {
-            throw new HwpCliError("failed", `ahwp paper inspect could not inspect this template; check that it opens with ahwp info, then retry with agent-hwp ${PAPER_MIN_VERSION}.`, error.stderr, error.detail);
-          }
-          throw error;
-        }
+        const stdout = await deps.run(["paper", "inspect", input, "--json"], call);
         try {
           return parsePaperMap(JSON.parse(stdout));
         } catch (error) {

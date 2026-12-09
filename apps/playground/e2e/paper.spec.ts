@@ -23,6 +23,7 @@ test("paper inspection displays the engine map and downloads it unchanged", asyn
   if (path === null) throw new Error("paper-map download has no saved file");
   expect(JSON.parse(await readFile(path, "utf8"))).toEqual(engineMap);
 
-  await expect(panel.getByText("title_en", { exact: true })).toBeVisible();
+  const mappedRoles = panel.locator("section").first().getByRole("list");
+  await expect(mappedRoles.locator("strong", { hasText: /^title_en$/ })).toBeVisible();
   await expect(panel.getByRole("heading")).toHaveCount(3);
 });
