@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
 import { createHttpEngine, base64 } from "../src/http-engine.js";
 import { createTauriEngine, type TauriInvoke } from "../src/tauri.js";
 import type { DocumentHandle } from "../src/engine.js";
@@ -9,6 +10,7 @@ const b64 = base64.encode(bytes);
 const fillReport = { replaced: 1, counts: { 이름: 1 } };
 const inputs = { items: [{ key: "이름", label: "이름", kind: "slot", required: true }] };
 const lint = { findings: [{ rule_id: "R1", severity: "warning", line: 1, col: 0, message: "확인" }] };
+const paperMap = JSON.parse(readFileSync(new URL("./fixtures/paper-map-v1.json", import.meta.url), "utf8")) as unknown;
 
 function httpEngine(responseFor: (url: string, init: RequestInit) => unknown) {
   const calls: { url: string; init: RequestInit }[] = [];
@@ -62,6 +64,17 @@ describe("HTTP template transport", () => {
   it("defaults missing templateMethods to an empty list for older hosts", async () => {
     const { engine } = httpEngine(() => ({ version: "1.3.0", editable: true, formats: ["hwpx"] }));
     await expect(engine.capabilities()).resolves.toMatchObject({ templateMethods: [] });
+  });
+
+  it("posts the document to paper-inspect and parses the map and capability", async () => {
+    const { engine, calls } = httpEngine((url) => url.endsWith("/capabilities")
+      ? { version: "2.5.0", editable: true, formats: ["hwpx"], paperMethods: ["inspect"] }
+      : paperMap);
+    expect(await engine.paperInspect?.(doc)).toEqual(paperMap);
+    const request = calls.find(call => call.url.endsWith("/paper-inspect"));
+    expect(request?.init.method).toBe("POST");
+    expect((request?.init.body as FormData).get("file")).toBeInstanceOf(Blob);
+    await expect(engine.capabilities()).resolves.toMatchObject({ paperMethods: ["inspect"] });
   });
 });
 
@@ -134,6 +147,29 @@ describe("Tauri template transport", () => {
     const engine = createTauriEngine(invoke);
     await expect(engine.slots?.(doc)).rejects.toThrow("unsupported by this host");
     await expect(engine.slots?.(doc)).rejects.toThrow("upgrade the host");
+  });
+
+  it("calls hwped_paper_inspect, parses the map, and leaves absent support unadvertised", async () => {
+    const calls: { cmd: string; args: Record<string, unknown> }[] = [];
+    const invoke: TauriInvoke = <T>(cmd: string, args?: Record<string, unknown>) => {
+      calls.push({ cmd, args: args ?? {} });
+      if (cmd === "hwped_capabilities") return Promise.resolve({
+        version: "2.5.0", editable: true, formats: ["hwpx"], paperMethods: ["inspect"],
+      } as T);
+      return Promise.resolve(paperMap as T);
+    };
+    const engine = createTauriEngine(invoke, { workspaceRoot: "/work", pathOf: () => "docs/source.hwpx" });
+    expect(await engine.paperInspect?.(doc)).toEqual(paperMap);
+    expect(calls[0]).toEqual({ cmd: "hwped_paper_inspect", args: { document: { name: "서식.hwpx", path: "docs/source.hwpx" }, workspaceRoot: "/work" } });
+    await expect(engine.capabilities()).resolves.toMatchObject({ paperMethods: ["inspect"] });
+
+    const oldHost = createTauriEngine(<T>() => Promise.resolve({ version: "2.5.0", editable: true, formats: [] } as T));
+    await expect(oldHost.capabilities()).resolves.toMatchObject({ paperMethods: [] });
+  });
+
+  it("names a missing paper command as unsupported by the host", async () => {
+    const engine = createTauriEngine(() => Promise.reject(new Error("unknown command hwped_paper_inspect")));
+    await expect(engine.paperInspect?.(doc)).rejects.toThrow(/unsupported by this host.*2\.5\.0 paper-map-v1/);
   });
 });
 

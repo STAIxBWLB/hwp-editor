@@ -2,9 +2,11 @@ import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import {
   TEMPLATE_MIN_VERSION, templateVersionSupported,
+  PAPER_MIN_VERSION, paperVersionSupported, parsePaperMap,
   parseFillReport, parseLintReport, parseTemplateReport, parseTemplateInputs, reportSchemaVersion, reportArray, reportCount, reportObject, reportString,
   opsToJson,
   type ComposeResult, type DocumentHandle, type EmbeddedTemplate, type FillResult,
+  type PaperMapV1,
   type LintProfile, type LintReport, type TemplateInputs, type TemplateSpecV1, type TemplateDataV1,
 } from "@hwp-editor/core";
 import { HwpCliError, type CliCallOptions } from "./cli-engine.js";
@@ -191,6 +193,39 @@ export function createTemplateCommands(deps: Dependencies) {
         const output = path.join(dir, "new.hwpx");
         await deps.run(["new", "--template", templateId, "-o", output], call);
         return { name: outputName(name), data: new Uint8Array(await readFile(output)) };
+      });
+    },
+  };
+}
+
+export function createPaperCommands(deps: Dependencies) {
+  async function requireVersion(): Promise<void> {
+    if (!paperVersionSupported(await deps.version())) {
+      throw new HwpCliError("version", `Paper inspection requires agent-hwp >= ${PAPER_MIN_VERSION}; upgrade HWP_EDITOR_BIN and retry.`);
+    }
+  }
+
+  return {
+    async paperInspect(document: DocumentHandle, call?: CliCallOptions): Promise<PaperMapV1> {
+      await requireVersion();
+      return deps.work(async dir => {
+        const input = await deps.stage(dir, document);
+        let stdout: string;
+        try {
+          stdout = await deps.run(["paper", "inspect", input, "--json"], call);
+        } catch (error) {
+          if (error instanceof HwpCliError && error.reason === "failed") {
+            throw new HwpCliError("failed", `ahwp paper inspect could not inspect this template; check that it opens with ahwp info, then retry with agent-hwp ${PAPER_MIN_VERSION}.`, error.stderr, error.detail);
+          }
+          throw error;
+        }
+        try {
+          return parsePaperMap(JSON.parse(stdout));
+        } catch (error) {
+          throw new HwpCliError("failed", error instanceof SyntaxError
+            ? `ahwp paper inspect returned invalid JSON; check ahwp --version, use agent-hwp ${PAPER_MIN_VERSION} or newer, and retry.`
+            : error instanceof Error ? error.message : `Invalid paper map; upgrade to agent-hwp ${PAPER_MIN_VERSION} and retry.`);
+        }
       });
     },
   };

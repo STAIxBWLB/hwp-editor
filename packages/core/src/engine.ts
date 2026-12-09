@@ -6,6 +6,7 @@ import type { EditReport } from "./edit-report.js";
 import type { CatEnvelope } from "./segments.js";
 import type { StyleTable } from "./styles.js";
 import type { DocumentSpecV2 } from "./generated/document-spec-v2.js";
+import type { PaperMapV1, PaperMethod } from "./paper.js";
 
 export interface ImageAsset {
   name: string;
@@ -98,6 +99,8 @@ export interface Capabilities {
   imageAssets?: "v1";
   /** `hwp styles` + style ops + `--style-tables` are supported (hwp-cli 1.4.0+). */
   styles?: "v1";
+  /** `hwp paper inspect` is supported by this host. */
+  paperMethods?: PaperMethod[];
   /** hwp-cli version string, e.g. "0.16.0". */
   version: string;
   /** Whether the engine can apply edits right now. */
@@ -145,6 +148,8 @@ export interface HwpEngine {
    * reason the template methods are: an older host has no such command.
    */
   styles?(document: DocumentHandle): Promise<StyleTable>;
+  /** Inspect a paper template and return its engine-owned paper-map-v1 proposal. */
+  paperInspect?(document: DocumentHandle): Promise<PaperMapV1>;
 
   /** Extract markdown + source segments (`hwp cat --with-segments`). */
   read(document: DocumentHandle): Promise<CatEnvelope>;

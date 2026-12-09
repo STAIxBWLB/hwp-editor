@@ -281,7 +281,7 @@ describe("createTauriEngine commands", () => {
     const caps = { version: "0.16.0", editable: true, formats: ["hwp", "hwpx"] };
     const { invoke, calls } = mockInvoke({ hwped_capabilities: caps });
     const engine = createTauriEngine(invoke);
-    await expect(engine.capabilities()).resolves.toEqual({ ...caps, templateMethods: [] });
+    await expect(engine.capabilities()).resolves.toEqual({ ...caps, templateMethods: [], paperMethods: [] });
     expect(calls[0]).toEqual({ cmd: "hwped_capabilities", args: {} });
   });
 });

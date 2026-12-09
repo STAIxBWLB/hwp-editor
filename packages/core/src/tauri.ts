@@ -45,6 +45,7 @@ import type { DocumentSpecV2 } from "./generated/document-spec-v2.js";
 import type { TemplateDataV1, TemplateSpecV1 } from "./spec.js";
 import type { LintProfile } from "./templates.js";
 import { parseEmbeddedTemplates, parseFillReport, parseLintReport, parseTemplateInputs, parseTemplateMethods, parseTemplateReport, reportObject, reportString } from "./templates.js";
+import { parsePaperMap, parsePaperMethods } from "./paper.js";
 import { parseEditReport, sanitizeEditReport, refusalCodesSupported } from "./edit-report.js";
 import type { EditReport } from "./edit-report.js";
 import type {
@@ -126,6 +127,7 @@ const TEMPLATE_COMMANDS = new Set([
  * its own command rather than the template contract.
  */
 const STYLE_COMMANDS = new Set(["hwped_styles"]);
+const PAPER_COMMANDS = new Set(["hwped_paper_inspect"]);
 
 function isUnknownCommand(error: unknown): boolean {
   const detail = error instanceof Error ? error.message : String(error);
@@ -385,6 +387,13 @@ export function createTauriEngine(
           { cause: error },
         );
       }
+      if (PAPER_COMMANDS.has(cmd) && isUnknownCommand(error)) {
+        throw new HwpEngineError(
+          "unavailable",
+          `${cmd} is unsupported by this host; upgrade the host to agent-hwp 2.5.0 paper-map-v1 support and retry.`,
+          { cause: error },
+        );
+      }
       throw toEngineError(cmd, error, insertion, context);
     }
   }
@@ -392,12 +401,15 @@ export function createTauriEngine(
   async function capabilities(): Promise<Capabilities> {
     const raw = reportObject(await call<unknown>("hwped_capabilities", {}), "capabilities");
     const methods = raw.templateMethods === undefined ? [] : parseTemplateMethods(raw.templateMethods);
+    const paperMethods = raw.paperMethods === undefined ? [] : parsePaperMethods(raw.paperMethods);
     const { formBindings, editOps, styles, ...rest } = raw as unknown as Capabilities;
+    delete rest.paperMethods;
     // This client has no image-byte Tauri command, even if a host claims one.
     delete rest.imageAssets;
     return {
       ...rest,
       templateMethods: methods,
+      paperMethods,
       ...(formBindings === "v1" && formBindingSupported(raw.version as string) ? { formBindings: "v1" as const } : {}),
       ...(editOps === "v1" ? { editOps: "v1" as const } : {}),
       ...(styles === "v1" ? { styles: "v1" as const } : {}),
@@ -456,6 +468,10 @@ export function createTauriEngine(
       return parseStyleTableResponse(
         await call<unknown>("hwped_styles", { document: ref(document), ...scope() }),
       );
+    },
+
+    async paperInspect(document) {
+      return parsePaperMap(await call<unknown>("hwped_paper_inspect", { document: ref(document), ...scope() }));
     },
 
     async render(document, options: RenderOptions = {}) {
