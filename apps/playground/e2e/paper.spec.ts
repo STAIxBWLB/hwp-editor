@@ -25,5 +25,43 @@ test("paper inspection displays the engine map and downloads it unchanged", asyn
 
   const mappedRoles = panel.locator("section").first().getByRole("list");
   await expect(mappedRoles.locator("strong", { hasText: /^title_en$/ })).toBeVisible();
-  await expect(panel.getByRole("heading")).toHaveCount(3);
+  await expect(panel.getByRole("heading", { name: en["paper.tagSelection"], exact: true })).toBeVisible();
+});
+
+test("builds final and review manuscripts with the real engine", async ({ page }) => {
+  await page.goto("/editor");
+  await page.getByLabel("fixture", { exact: true }).selectOption("paper-template-demo.hwpx");
+  await expect(page.locator(".hwped-title")).toHaveText("paper-template-demo.hwpx");
+  await page.getByRole("tab", { name: en["tabs.paper"], exact: true }).click();
+
+  const panel = page.getByRole("region", { name: en["paper.panelAria"], exact: true });
+  const buildSection = panel.getByRole("region", { name: en["paper.buildSection"], exact: true });
+  const inspect = panel.getByRole("button", { name: en["paper.inspect"], exact: true });
+  let inspectResponse = page.waitForResponse(response => response.url().endsWith("/paper-inspect"));
+  await inspect.click();
+  expect((await inspectResponse).ok()).toBe(true);
+  await page.getByRole("button", { name: "Load seeded manuscript", exact: true }).click();
+  await expect(buildSection.getByLabel(en["paper.titleLabel"])).toHaveValue("가상 데이터셋을 이용한 문서 서식 자동화 연구");
+
+  let buildResponse = page.waitForResponse(response => response.url().endsWith("/paper-build"));
+  const finalDownload = page.waitForEvent("download");
+  await buildSection.getByRole("button", { name: en["paper.build"], exact: true }).click();
+  expect((await buildResponse).ok()).toBe(true);
+  expect((await finalDownload).suggestedFilename()).toBe("paper-template-demo-final.hwpx");
+  await expect(page.locator(".hwped-title")).toHaveText("paper-template-demo-final.hwpx");
+  await expect(page.getByLabel("fixture", { exact: true })).toHaveValue("");
+  await expect(buildSection.getByRole("heading", { name: en["paper.buildReport"], exact: true })).toBeVisible();
+
+  await page.getByLabel("fixture", { exact: true }).selectOption("paper-template-demo.hwpx");
+  await expect(page.locator(".hwped-title")).toHaveText("paper-template-demo.hwpx");
+  inspectResponse = page.waitForResponse(response => response.url().endsWith("/paper-inspect"));
+  await inspect.click();
+  expect((await inspectResponse).ok()).toBe(true);
+  await buildSection.getByLabel(en["paper.variantLabel"]).selectOption("review");
+
+  buildResponse = page.waitForResponse(response => response.url().endsWith("/paper-build"));
+  await buildSection.getByRole("button", { name: en["paper.build"], exact: true }).click();
+  expect((await buildResponse).ok()).toBe(true);
+  await expect(buildSection.getByRole("heading", { name: en["paper.buildReport"], exact: true })).toBeVisible();
+  await expect(buildSection.getByRole("list").getByText("authors", { exact: true })).toBeVisible();
 });

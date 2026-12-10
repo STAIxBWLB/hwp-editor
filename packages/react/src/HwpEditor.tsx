@@ -20,6 +20,7 @@ import type {
   HwpEngine,
   EditOp,
   ImageAsset,
+  PaperBuildResult,
   ParagraphAddress,
   PaperMapV1,
   Segment,
@@ -101,6 +102,10 @@ export interface HwpEditorProps {
   onChange?: (document: DocumentHandle) => void;
   /** Called with the unchanged engine map after inspection and with corrections only after Export map is clicked. */
   onPaperMap?: (map: PaperMapV1) => void;
+  /** Markdown manuscript held by the host for the current paper build session. */
+  paperManuscript?: string | null;
+  /** Called when the engine builds a manuscript; the host owns opening and saving the returned bytes. */
+  onPaperBuild?: (result: PaperBuildResult) => void;
   /** Called when the dirty flag (pending ops queued) changes. */
   onDirtyChange?: (dirty: boolean) => void;
   className?: string;
@@ -234,6 +239,8 @@ export const HwpEditor = forwardRef<HwpEditorHandle, HwpEditorProps>(
       onError,
       onChange,
       onPaperMap,
+      paperManuscript,
+      onPaperBuild,
       onDirtyChange,
       className,
       style,
@@ -252,13 +259,13 @@ export const HwpEditor = forwardRef<HwpEditorHandle, HwpEditorProps>(
      * validate) against the same document, which is worst on exactly the
      * multi-megabyte documents BUG-06's chunked codec was added to serve.
      */
-    const cbRef = useRef({ onReady, onError, onChange, onDirtyChange, onPaperMap });
+    const cbRef = useRef({ onReady, onError, onChange, onDirtyChange, onPaperMap, onPaperBuild });
     // No dependency array on purpose: this runs after EVERY render, so a
     // dispatcher fired later always reaches the host's latest identity rather
     // than a mount-time closure. Declared above the load effect because React
     // runs a component's effects in declaration order.
     useEffect(() => {
-      cbRef.current = { onReady, onError, onChange, onDirtyChange, onPaperMap };
+      cbRef.current = { onReady, onError, onChange, onDirtyChange, onPaperMap, onPaperBuild };
     });
 
     // Forward-only dispatchers, stable for the component's lifetime. They
@@ -278,6 +285,9 @@ export const HwpEditor = forwardRef<HwpEditorHandle, HwpEditorProps>(
     }, []);
     const emitPaperMap = useCallback((map: PaperMapV1): void => {
       cbRef.current.onPaperMap?.(map);
+    }, []);
+    const emitPaperBuild = useCallback((result: PaperBuildResult): void => {
+      cbRef.current.onPaperBuild?.(result);
     }, []);
 
     const t = useMemo(() => createT(locale, messages), [locale, messages]);
@@ -1666,7 +1676,13 @@ export const HwpEditor = forwardRef<HwpEditorHandle, HwpEditorProps>(
               {tab === "table" && <TableGrid />}
               {tab === "fields" && <FieldsPanel />}
               {tab === "templates" && <TemplatePanel />}
-              {tab === "paper" && <PaperPanel onPaperMap={emitPaperMap} />}
+              {tab === "paper" && (
+                <PaperPanel
+                  onPaperMap={emitPaperMap}
+                  manuscript={paperManuscript ?? null}
+                  {...(onPaperBuild === undefined ? {} : { onPaperBuild: emitPaperBuild })}
+                />
+              )}
               {tab === "forms" && formDiscovery !== null && <FormPanel discovery={formDiscovery} />}
               {tab === "components" && (
                 <ComponentsPanel

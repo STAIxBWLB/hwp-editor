@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import type { Capabilities, HwpEngine, PaperMapV1 } from "@hwp-editor/core";
+import { parsePaperFrontMatter } from "@hwp-editor/core";
+import type { Capabilities, HwpEngine, PaperBuildRequest, PaperBuildResult, PaperMapV1 } from "@hwp-editor/core";
 import { HwpEditor } from "../src/HwpEditor.js";
 import { en } from "../src/messages.js";
-import { createMockEngine } from "./mock-engine.js";
+import { clientYForPara, createMockEngine, makeEnvelope } from "./mock-engine.js";
 
 afterEach(cleanup);
 
@@ -50,13 +51,57 @@ describe("paper setup panel", () => {
 
     await waitFor(() => expect(onPaperMap).toHaveBeenCalledWith(paperMap));
     expect(onPaperMap.mock.calls[0]?.[0]).toBe(paperMap);
-    expect(await screen.findByText("title_en")).toBeTruthy();
+    expect(await screen.findByText("title_en", { selector: "strong" })).toBeTruthy();
     expect(screen.getByText(en["paper.missingRoles"]({ count: 1 }))).toBeTruthy();
     expect(screen.getByText("Custom")).toBeTruthy();
     expect(screen.getByText(en["paper.reviewVersionRequired"]({ version: "2.6.0" }))).toBeTruthy();
-    expect(screen.queryByRole("combobox")).toBeNull();
+    expect(screen.queryByLabelText(en["paper.styleForRole"]({ role: "title_en" }))).toBeNull();
+    expect(screen.getByLabelText(en["paper.tagSelectionRole"])).toBeTruthy();
     expect(screen.queryByRole("button", { name: `${en["paper.confirmRole"]} title_en` })).toBeNull();
     expect(screen.queryByRole("button", { name: en["paper.exportMap"] })).toBeNull();
+  });
+
+  it("keeps role tagging disabled without a map and for an unmapped role", async () => {
+    const engine = paperEngine("2.6.0", ["inspect"]);
+    render(<HwpEditor engine={engine} file={document} />);
+
+    fireEvent.click(await screen.findByRole("tab", { name: en["tabs.paper"] }));
+    const roleSelect = await screen.findByLabelText(en["paper.tagSelectionRole"]);
+    const tagButton = screen.getByRole("button", { name: en["paper.tagSelectionApply"] });
+    expect(roleSelect.hasAttribute("disabled")).toBe(true);
+    expect(tagButton.hasAttribute("disabled")).toBe(true);
+
+    fireEvent.click(screen.getByRole("button", { name: en["paper.inspect"] }));
+    await screen.findByText("title_en", { selector: "strong" });
+    expect(roleSelect.hasAttribute("disabled")).toBe(false);
+    expect(within(roleSelect).getByRole("option", { name: "title" }).hasAttribute("disabled")).toBe(true);
+    expect(tagButton.hasAttribute("disabled")).toBe(true);
+  });
+
+  it("queues the mapped paragraph style for selected paragraphs", async () => {
+    const engine = paperEngine("2.6.0", ["inspect"]);
+    const envelope = makeEnvelope();
+    render(<HwpEditor engine={engine} file={document} />);
+
+    const page = await screen.findByRole("button", { name: en["page.label"]({ page: 1 }) });
+    vi.spyOn(page, "getBoundingClientRect").mockReturnValue({
+      x: 0, y: 0, left: 0, top: 0, right: 595, bottom: 842, width: 595, height: 842, toJSON: () => ({}),
+    } as DOMRect);
+    fireEvent.click(page, { clientX: 100, clientY: clientYForPara(envelope, 1) });
+
+    fireEvent.click(await screen.findByRole("tab", { name: en["tabs.paper"] }));
+    fireEvent.click(screen.getByRole("button", { name: en["paper.inspect"] }));
+    await screen.findByText("title_en", { selector: "strong" });
+
+    const roleSelect = screen.getByLabelText(en["paper.tagSelectionRole"]);
+    fireEvent.change(roleSelect, { target: { value: "title_en" } });
+    const tagButton = screen.getByRole("button", { name: en["paper.tagSelectionApply"] });
+    expect(tagButton.hasAttribute("disabled")).toBe(false);
+    fireEvent.click(tagButton);
+
+    const pending = screen.getByRole("list", { name: en["toolbar.pendingList"] });
+    expect(pending.textContent).toContain(`${en["pending.kind.apply-style"]}:`);
+    expect(pending.textContent).toContain(en["pending.target.at"]({ section: 0, paragraph: 1 }));
   });
 
   it("confirms, sets, and clears roles with reviewed evidence", async () => {
@@ -168,25 +213,34 @@ describe("paper setup panel", () => {
     expect(options.some(option => option?.includes("Custom / Custom EN"))).toBe(true);
   });
 
-  it("requires a paragraph style before confirming a non-paragraph proposal", async () => {
+  it("requires a paragraph style before confirming or exporting a non-paragraph proposal", async () => {
     const characterStyle = { id: 11, name: "Character proposal", english_name: "Character proposal", kind: "character" as const, body_paragraphs: 1 };
     const mapWithNonParagraphProposal: PaperMapV1 = {
       ...paperMap,
       roles: { ...paperMap.roles, title_en: { ...paperMap.roles.title_en!, style: characterStyle } },
     };
     const engine = paperEngine("2.6.0", ["inspect"], true, mapWithNonParagraphProposal);
-    render(<HwpEditor engine={engine} file={document} />);
+    const onPaperMap = vi.fn();
+    render(<HwpEditor engine={engine} file={document} onPaperMap={onPaperMap} />);
 
     fireEvent.click(await screen.findByRole("tab", { name: en["tabs.paper"] }));
     fireEvent.click(screen.getByRole("button", { name: en["paper.inspect"] }));
     const select = await screen.findByLabelText(en["paper.styleForRole"]({ role: "title_en" }));
 
     expect(await screen.findByText(en["paper.nonParagraphStyleWarning"])).toBeTruthy();
+    await waitFor(() => expect(onPaperMap).toHaveBeenCalledTimes(1));
     expect(within(select).queryByRole("option", { name: /Character proposal/ })).toBeNull();
     expect(screen.getByRole("button", { name: `${en["paper.confirmRole"]} title_en` }).hasAttribute("disabled")).toBe(true);
+    expect(screen.getByRole("button", { name: en["paper.exportMap"] }).hasAttribute("disabled")).toBe(true);
 
     fireEvent.change(select, { target: { value: "8" } });
-    expect(screen.getByRole("button", { name: `${en["paper.confirmRole"]} title_en` }).hasAttribute("disabled")).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: `${en["paper.confirmRole"]} title_en` }));
+    expect(screen.getByRole("button", { name: en["paper.exportMap"] }).hasAttribute("disabled")).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: en["paper.exportMap"] }));
+    expect(onPaperMap).toHaveBeenCalledTimes(2);
+    expect((onPaperMap.mock.calls[1]?.[0] as PaperMapV1).roles.title_en).toMatchObject({
+      style: { kind: "paragraph", id: 8 }, evidence: "reviewed",
+    });
   });
 
   it("does not offer inspection before ahwp 2.5.0", async () => {
@@ -197,6 +251,74 @@ describe("paper setup panel", () => {
     expect(await screen.findByText(en["paper.versionRequired"]({ version: "2.5.0" }))).toBeTruthy();
     expect(screen.queryByRole("button", { name: en["paper.inspect"] })).toBeNull();
     expect(engine.paperInspect).not.toHaveBeenCalled();
+  });
+
+  it("disables building below ahwp 2.6.0 and when the host omits paperBuild", async () => {
+    const manuscript = "---\ntitle: Demo\n---\n\n# Body\n";
+    const oldEngine = paperEngine("2.5.0", ["inspect", "build"]);
+    const oldView = render(<HwpEditor engine={oldEngine} file={document} paperManuscript={manuscript} onPaperBuild={vi.fn()} />);
+    fireEvent.click(await screen.findByRole("tab", { name: en["tabs.paper"] }));
+    expect(await screen.findByText(en["paper.buildVersionRequired"]({ version: "2.6.0" }))).toBeTruthy();
+    expect((screen.getByRole("button", { name: en["paper.build"] }) as HTMLButtonElement).disabled).toBe(true);
+    oldView.unmount();
+
+    const missingEngine = paperEngine("2.6.0", ["inspect", "build"]);
+    const missingView = render(<HwpEditor engine={missingEngine} file={document} paperManuscript={manuscript} onPaperBuild={vi.fn()} />);
+    fireEvent.click(await screen.findByRole("tab", { name: en["tabs.paper"] }));
+    expect(await screen.findByText(en["paper.buildCommandMissing"])).toBeTruthy();
+    expect((screen.getByRole("button", { name: en["paper.build"] }) as HTMLButtonElement).disabled).toBe(true);
+    missingView.unmount();
+  });
+
+  it("edits front matter, keeps the Markdown body, and displays the engine build report", async () => {
+    const manuscript = [
+      "---",
+      "title: Original title",
+      "abstract: 가 나",
+      "abstract_en: one two",
+      "---",
+      "",
+      "# Introduction",
+      "",
+      "Body bytes stay here.",
+      "",
+    ].join("\n");
+    const report: PaperBuildResult["report"] = {
+      contract: "paper-build-report-v1",
+      variant: "review",
+      roles_used: { title_en: 1 },
+      roles_missing: ["title"],
+      omitted_blocks: ["authors"],
+      page_count: 3,
+    };
+    const result: PaperBuildResult = { document: new Uint8Array([1, 2, 3]), report };
+    const engine = paperEngine("2.6.0", ["inspect", "build"]);
+    const paperBuild = vi.fn(async (_request: PaperBuildRequest) => result);
+    engine.paperBuild = paperBuild;
+    const onPaperBuild = vi.fn();
+    render(<HwpEditor engine={engine} file={document} paperManuscript={manuscript} onPaperBuild={onPaperBuild} />);
+
+    fireEvent.click(await screen.findByRole("tab", { name: en["tabs.paper"] }));
+    fireEvent.click(screen.getByRole("button", { name: en["paper.inspect"] }));
+    await screen.findByText("title_en", { selector: "strong" });
+    const title = screen.getByLabelText(en["paper.titleLabel"]);
+    fireEvent.change(title, { target: { value: "Edited title" } });
+    expect(screen.getByText(en["paper.abstractStats"]({ characters: 3, words: 2 }))).toBeTruthy();
+    expect(screen.getByText(en["paper.abstractStats"]({ characters: 7, words: 2 }))).toBeTruthy();
+    fireEvent.change(screen.getByLabelText(en["paper.variantLabel"]), { target: { value: "review" } });
+    fireEvent.click(screen.getByRole("button", { name: en["paper.build"] }));
+
+    await waitFor(() => expect(onPaperBuild).toHaveBeenCalledWith(result));
+    expect(paperBuild).toHaveBeenCalledTimes(1);
+    const request = paperBuild.mock.calls[0]![0];
+    expect(request.map).toBe(paperMap);
+    expect(request.variant).toBe("review");
+    const parsed = parsePaperFrontMatter(request.manuscript);
+    expect(parsed.frontMatter.title).toBe("Edited title");
+    expect(parsed.body).toBe("\n# Introduction\n\nBody bytes stay here.\n");
+    expect(screen.getByRole("heading", { name: en["paper.buildReport"] })).toBeTruthy();
+    expect(screen.getByText("authors")).toBeTruthy();
+    expect(screen.getByText(en["paper.pageCount"]({ count: 3 }))).toBeTruthy();
   });
 
   it("keeps inspection disabled when the host omits the command or its advertisement", async () => {

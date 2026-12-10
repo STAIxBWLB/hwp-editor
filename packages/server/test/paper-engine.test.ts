@@ -191,9 +191,9 @@ describeRealPaperReview("paper build with real agent-hwp >= 2.6.0", () => {
       name: "paper-template-demo.hwpx",
       data: new Uint8Array(source),
     });
-    const reviewedRole: PaperRole = "title";
+    const reviewedRole: PaperRole = "heading3";
     expect(inspected.missing).toContain(reviewedRole);
-    const candidate = inspected.unmapped.find(style => style.kind === "paragraph" && style.name === "title_ko");
+    const candidate = inspected.unmapped.find(style => style.kind === "paragraph" && style.name === "개요 3");
     expect(candidate).toBeDefined();
 
     const corrected: PaperMapV1 = {

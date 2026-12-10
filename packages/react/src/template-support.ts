@@ -1,5 +1,5 @@
 import type { Capabilities, HwpEngine } from "@hwp-editor/core";
-import { PAPER_MIN_VERSION, PAPER_REVIEW_MIN_VERSION, paperReviewVersionSupported, paperVersionSupported, templateVersionSupported } from "@hwp-editor/core";
+import { PAPER_BUILD_MIN_VERSION, PAPER_MIN_VERSION, PAPER_REVIEW_MIN_VERSION, paperBuildVersionSupported, paperReviewVersionSupported, paperVersionSupported, templateVersionSupported } from "@hwp-editor/core";
 import type { TemplateMethod } from "@hwp-editor/core";
 import { TEMPLATE_MIN_VERSION } from "@hwp-editor/core";
 import type { MessageKey, TFunction } from "./messages.js";
@@ -61,6 +61,28 @@ export function paperStatusReason(
   if (status.reason === "version") return t("paper.versionRequired", { version: PAPER_MIN_VERSION });
   if (status.reason === "missing") return t("paper.commandMissing");
   if (status.reason === "unadvertised") return t("paper.commandUnadvertised");
+  return "";
+}
+
+export function paperBuildStatus(
+  engine: HwpEngine,
+  capabilities: Capabilities | null,
+): { supported: boolean; reason: "version" | "missing" | "unadvertised" | null } {
+  if (!paperBuildVersionSupported(capabilities?.version ?? "")) return { supported: false, reason: "version" };
+  if (typeof engine.paperBuild !== "function") return { supported: false, reason: "missing" };
+  if (capabilities?.paperMethods === undefined || !capabilities.paperMethods.includes("build")) {
+    return { supported: false, reason: "unadvertised" };
+  }
+  return { supported: true, reason: null };
+}
+
+export function paperBuildStatusReason(
+  t: TFunction,
+  status: ReturnType<typeof paperBuildStatus>,
+): string {
+  if (status.reason === "version") return t("paper.buildVersionRequired", { version: PAPER_BUILD_MIN_VERSION });
+  if (status.reason === "missing") return t("paper.buildCommandMissing");
+  if (status.reason === "unadvertised") return t("paper.buildCommandUnadvertised");
   return "";
 }
 
