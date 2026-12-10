@@ -26,7 +26,7 @@ const paperMap = {
   summary: {},
 } as PaperMapV1;
 
-function paperEngine(version: string, methods: Capabilities["paperMethods"], implement = true): HwpEngine {
+function paperEngine(version: string, methods: Capabilities["paperMethods"], implement = true, result = paperMap): HwpEngine {
   const engine = createMockEngine();
   const capabilities: Capabilities = {
     version,
@@ -35,7 +35,7 @@ function paperEngine(version: string, methods: Capabilities["paperMethods"], imp
     ...(methods !== undefined ? { paperMethods: methods } : {}),
   };
   vi.spyOn(engine, "capabilities").mockResolvedValue(capabilities);
-  if (implement) engine.paperInspect = vi.fn(async () => paperMap);
+  if (implement) engine.paperInspect = vi.fn(async () => result);
   return engine;
 }
 
@@ -56,6 +56,7 @@ describe("paper setup panel", () => {
     expect(screen.getByText(en["paper.reviewVersionRequired"]({ version: "2.6.0" }))).toBeTruthy();
     expect(screen.queryByRole("combobox")).toBeNull();
     expect(screen.queryByRole("button", { name: `${en["paper.confirmRole"]} title_en` })).toBeNull();
+    expect(screen.queryByRole("button", { name: en["paper.exportMap"] })).toBeNull();
   });
 
   it("confirms, sets, and clears roles with reviewed evidence", async () => {
@@ -66,15 +67,20 @@ describe("paper setup panel", () => {
     fireEvent.click(await screen.findByRole("tab", { name: en["tabs.paper"] }));
     fireEvent.click(screen.getByRole("button", { name: en["paper.inspect"] }));
     await screen.findByLabelText(en["paper.styleForRole"]({ role: "title_en" }));
+    await waitFor(() => expect(onPaperMap).toHaveBeenCalledTimes(1));
+    expect(onPaperMap.mock.calls[0]?.[0]).toBe(paperMap);
 
     fireEvent.click(screen.getByRole("button", { name: `${en["paper.confirmRole"]} title_en` }));
-    let output = onPaperMap.mock.calls.at(-1)?.[0] as PaperMapV1;
-    expect(output).not.toBe(paperMap);
-    expect(output.roles.title_en).toMatchObject({ confidence: "high", evidence: "reviewed" });
+    expect(onPaperMap).toHaveBeenCalledTimes(1);
 
     fireEvent.change(screen.getByLabelText(en["paper.styleForRole"]({ role: "title" })), { target: { value: "8" } });
     fireEvent.click(screen.getByRole("button", { name: `${en["paper.setRole"]} title` }));
-    output = onPaperMap.mock.calls.at(-1)?.[0] as PaperMapV1;
+    expect(onPaperMap).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole("button", { name: en["paper.exportMap"] }));
+    expect(onPaperMap).toHaveBeenCalledTimes(2);
+    let output = onPaperMap.mock.calls[1]?.[0] as PaperMapV1;
+    expect(output.roles.title_en).toMatchObject({ confidence: "high", evidence: "reviewed" });
     expect(output.roles.title).toMatchObject({
       style: { id: 8, name: "Custom" },
       confidence: "high",
@@ -84,9 +90,43 @@ describe("paper setup panel", () => {
     expect(paperMap.roles.title_en?.evidence).toBe("name");
 
     fireEvent.click(screen.getByRole("button", { name: `${en["paper.clearRole"]} title` }));
-    output = onPaperMap.mock.calls.at(-1)?.[0] as PaperMapV1;
+    expect(onPaperMap).toHaveBeenCalledTimes(2);
+    fireEvent.click(screen.getByRole("button", { name: en["paper.exportMap"] }));
+    expect(onPaperMap).toHaveBeenCalledTimes(3);
+    output = onPaperMap.mock.calls[2]?.[0] as PaperMapV1;
     expect(output.roles.title).toBeUndefined();
     expect(output.missing).toContain("title");
+  });
+
+  it("passes the inspected map through unchanged despite a conflict and exports corrections explicitly", async () => {
+    const titleEn = paperMap.roles.title_en!;
+    const conflictingMap: PaperMapV1 = {
+      ...paperMap,
+      roles: {
+        ...paperMap.roles,
+        title: { style: titleEn.style, confidence: "high", evidence: "name" },
+      },
+      missing: [],
+    };
+    const engine = paperEngine("2.6.0", ["inspect"], true, conflictingMap);
+    const onPaperMap = vi.fn();
+    render(<HwpEditor engine={engine} file={document} onPaperMap={onPaperMap} />);
+
+    fireEvent.click(await screen.findByRole("tab", { name: en["tabs.paper"] }));
+    fireEvent.click(screen.getByRole("button", { name: en["paper.inspect"] }));
+    await waitFor(() => expect(onPaperMap).toHaveBeenCalledTimes(1));
+    expect(onPaperMap.mock.calls[0]?.[0]).toBe(conflictingMap);
+    expect(screen.getByRole("button", { name: en["paper.exportMap"] }).hasAttribute("disabled")).toBe(true);
+
+    fireEvent.click(screen.getByRole("button", { name: `${en["paper.clearRole"]} title` }));
+    expect(onPaperMap).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("button", { name: en["paper.exportMap"] }).hasAttribute("disabled")).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: en["paper.exportMap"] }));
+
+    expect(onPaperMap).toHaveBeenCalledTimes(2);
+    const corrected = onPaperMap.mock.calls[1]?.[0] as PaperMapV1;
+    expect(corrected.roles.title).toBeUndefined();
+    expect(corrected.roles.title_en).toEqual(titleEn);
   });
 
   it("blocks a role assignment that shares a front-matter style", async () => {

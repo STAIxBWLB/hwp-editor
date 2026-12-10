@@ -7,7 +7,7 @@ import { useHwpEditorContext } from "./context.js";
 import { paperInspectStatus, paperReviewStatus, paperReviewStatusReason, paperStatusReason } from "./template-support.js";
 
 export interface PaperPanelProps {
-  /** The host receives the engine map unchanged after a successful inspection. */
+  /** Called with the unchanged engine map after inspection and with corrections only after Export map is clicked. */
   onPaperMap?: (map: PaperMapV1) => void;
 }
 
@@ -78,10 +78,6 @@ export function PaperPanel({ onPaperMap }: PaperPanelProps = {}): JSX.Element {
   }, [document]);
   useEffect(() => () => { generation.current += 1; }, []);
 
-  const publishMap = (next: PaperMapV1): void => {
-    if (roleStyleConflicts(next).length === 0) onPaperMap?.(next);
-  };
-
   const inspect = async (): Promise<void> => {
     if (document === null || engine.paperInspect === undefined || !status.supported) return;
     const current = ++generation.current;
@@ -104,7 +100,7 @@ export function PaperPanel({ onPaperMap }: PaperPanelProps = {}): JSX.Element {
     if (generation.current === current && store.getState().document === document) {
       setMap(result);
       setSelectedStyleIds(selectionsForMap(result));
-      publishMap(result);
+      onPaperMap?.(result);
     }
   };
 
@@ -127,7 +123,6 @@ export function PaperPanel({ onPaperMap }: PaperPanelProps = {}): JSX.Element {
     };
     setMap(next);
     setSelectedStyleIds(previous => ({ ...previous, [role]: String(selectedStyle.id) }));
-    publishMap(next);
   };
 
   const clearRole = (role: PaperRole): void => {
@@ -141,7 +136,10 @@ export function PaperPanel({ onPaperMap }: PaperPanelProps = {}): JSX.Element {
     };
     setMap(next);
     setSelectedStyleIds(previous => ({ ...previous, [role]: "" }));
-    publishMap(next);
+  };
+
+  const exportMap = (): void => {
+    if (map !== null && roleStyleConflicts(map).length === 0) onPaperMap?.(map);
   };
 
   const renderRole = (role: PaperRole, proposal?: PaperRoleProposal): JSX.Element => {
@@ -233,6 +231,16 @@ export function PaperPanel({ onPaperMap }: PaperPanelProps = {}): JSX.Element {
           </button>
           {map !== null && (
             <>
+              {reviewStatus.supported && onPaperMap !== undefined && (
+                <button
+                  type="button"
+                  className="hwped-btn hwped-btn-primary"
+                  disabled={conflicts.length > 0}
+                  onClick={exportMap}
+                >
+                  {t("paper.exportMap")}
+                </button>
+              )}
               {!reviewStatus.supported && (
                 <p className="hwped-hint">{paperReviewStatusReason(t, reviewStatus)}</p>
               )}
