@@ -99,10 +99,8 @@ function object(raw: unknown, field: string): Record<string, unknown> {
   return raw as Record<string, unknown>;
 }
 
-function exactKeys(value: Record<string, unknown>, field: string, keys: readonly string[]): void {
-  const allowed = new Set(keys);
+function requiredKeys(value: Record<string, unknown>, field: string, keys: readonly string[]): void {
   for (const key of keys) if (!Object.hasOwn(value, key)) invalidReport(`${field}.${key}`);
-  for (const key of Object.keys(value)) if (!allowed.has(key)) invalidReport(`${field}.${key}`);
 }
 
 function count(raw: unknown, field: string, minimum = 0): number {
@@ -114,10 +112,14 @@ function role(raw: string): raw is PaperRole {
   return (PAPER_ROLES as readonly string[]).includes(raw);
 }
 
-/** Validate paper-build-report-v1, rejecting unknown keys and invalid role names. */
+/**
+ * Validate paper-build-report-v1: every known key is required and checked, and
+ * invalid role names are refused. Other keys are additive v1 fields from a later
+ * 2.x engine (for example `math_conversions`); they are accepted and dropped.
+ */
 export function parsePaperBuildReport(raw: unknown): PaperBuildReportV1 {
   const value = object(raw, "report");
-  exactKeys(value, "report", ["contract", "variant", "roles_used", "roles_missing", "omitted_blocks", "page_count"]);
+  requiredKeys(value, "report", ["contract", "variant", "roles_used", "roles_missing", "omitted_blocks", "page_count"]);
   if (value.contract !== "paper-build-report-v1") invalidReport("contract");
   if (value.variant !== "review" && value.variant !== "final") invalidReport("variant");
 

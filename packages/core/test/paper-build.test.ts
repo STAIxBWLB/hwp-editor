@@ -27,12 +27,15 @@ describe("paper-build-report-v1", () => {
     expect(parsePaperBuildReport(report)).toEqual(report);
   });
 
+  it("accepts and drops an additive v1 field from a later 2.x engine", () => {
+    expect(parsePaperBuildReport({ ...report, math_conversions: [] })).toEqual(report);
+  });
+
   it.each([
     { ...report, contract: "paper-build-report-v2" },
     (() => { const value = { ...report } as Record<string, unknown>; delete value.page_count; return value; })(),
     { ...report, roles_missing: ["unknown_role"] },
-    { ...report, extra: true },
-  ])("refuses invalid report contracts, required fields, roles and unknown keys", value => {
+  ])("refuses invalid report contracts, required fields and roles", value => {
     expect(() => parsePaperBuildReport(value)).toThrow(/Invalid paper build report:/);
   });
 });
