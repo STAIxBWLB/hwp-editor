@@ -356,6 +356,9 @@ export const HwpEditor = forwardRef<HwpEditorHandle, HwpEditorProps>(
      */
     const [loadInFlight, setLoadInFlight] = useState(false);
     const [tab, setTab] = useState<SideTab>("para");
+  // The Paper panel holds unsaved front matter and inspection state, so it stays mounted (hidden) once opened.
+  const [paperOpened, setPaperOpened] = useState(false);
+  if (tab === "paper" && !paperOpened) setPaperOpened(true);
     const [composing, setComposing] = useState(false);
     /**
      * The current document's named styles, read once per document. The Styles
@@ -1676,12 +1679,14 @@ export const HwpEditor = forwardRef<HwpEditorHandle, HwpEditorProps>(
               {tab === "table" && <TableGrid />}
               {tab === "fields" && <FieldsPanel />}
               {tab === "templates" && <TemplatePanel />}
-              {tab === "paper" && (
-                <PaperPanel
-                  onPaperMap={emitPaperMap}
-                  manuscript={paperManuscript ?? null}
-                  {...(onPaperBuild === undefined ? {} : { onPaperBuild: emitPaperBuild })}
-                />
+              {paperOpened && (
+                <div hidden={tab !== "paper"}>
+                  <PaperPanel
+                    onPaperMap={emitPaperMap}
+                    manuscript={paperManuscript ?? null}
+                    {...(onPaperBuild === undefined ? {} : { onPaperBuild: emitPaperBuild })}
+                  />
+                </div>
               )}
               {tab === "forms" && formDiscovery !== null && <FormPanel discovery={formDiscovery} />}
               {tab === "components" && (

@@ -306,6 +306,9 @@ describe("paper setup panel", () => {
     const keywords = screen.getByLabelText(en["paper.keywordsEnLabel"]) as HTMLTextAreaElement;
     fireEvent.change(keywords, { target: { value: "document automation \neditorial systems\n" } });
     expect(keywords.value).toBe("document automation \neditorial systems\n");
+    fireEvent.click(screen.getByRole("tab", { name: en["tabs.para"] }));
+    fireEvent.click(screen.getByRole("tab", { name: en["tabs.paper"] }));
+    expect((screen.getByLabelText(en["paper.titleLabel"]) as HTMLInputElement).value).toBe("Edited title");
     expect(screen.getByText(en["paper.abstractStats"]({ characters: 3, words: 2 }))).toBeTruthy();
     expect(screen.getByText(en["paper.abstractStats"]({ characters: 7, words: 2 }))).toBeTruthy();
     fireEvent.change(screen.getByLabelText(en["paper.variantLabel"]), { target: { value: "review" } });
