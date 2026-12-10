@@ -14,6 +14,8 @@ import type { HwpEngineError } from "../src/errors.js";
 import type { DocumentHandle } from "../src/engine.js";
 import { NO_ENGINE_CAUSE, STOPPED_WITHOUT_DIAGNOSTIC } from "../src/insertion-refusals.js";
 import type { EditOp } from "../src/ops.js";
+import { parsePaperBuildReport } from "../src/paper-build.js";
+import { parsePaperMap } from "../src/paper.js";
 
 const doc: DocumentHandle = {
   name: "회의록.hwpx",
@@ -332,6 +334,53 @@ describe("FormData construction", () => {
     expect(file).toBeInstanceOf(File);
     expect((file as File).name).toBe("figure.png");
     expect(new Uint8Array(await (file as File).arrayBuffer())).toEqual(bytes);
+  });
+});
+
+describe("paper build multipart contract", () => {
+  const paperMap = parsePaperMap(JSON.parse(readFileSync(new URL("./fixtures/paper-map-v1.json", import.meta.url), "utf8")));
+  const report = {
+    contract: "paper-build-report-v1",
+    variant: "review",
+    roles_used: { title: 1, body: 2 },
+    roles_missing: [],
+    omitted_blocks: ["authors"],
+    page_count: 1,
+  };
+
+  it("sends template, map, manuscript and variant, then decodes bytes and validates the report", async () => {
+    const captured: { body: FormData | null } = { body: null };
+    const engine = createHttpEngine("/api", {
+      fetch: ((_url: string, init: RequestInit) => {
+        captured.body = init.body as FormData;
+        return Promise.resolve(new Response(JSON.stringify({
+          name: "built.hwpx",
+          dataBase64: base64.encode(new Uint8Array([1, 2, 3])),
+          report,
+        })));
+      }) as unknown as typeof fetch,
+    });
+
+    const result = await engine.paperBuild!({ template: doc, map: paperMap, manuscript: "---\ntitle: A\n---\nBody\n", variant: "review" });
+    if (captured.body === null) throw new Error("fetch was never called");
+    expect(captured.body.get("template")).toBeInstanceOf(File);
+    expect(captured.body.get("map")).toBe(JSON.stringify(paperMap));
+    expect(captured.body.get("manuscript")).toBe("---\ntitle: A\n---\nBody\n");
+    expect(captured.body.get("variant")).toBe("review");
+    expect(result.document).toEqual(new Uint8Array([1, 2, 3]));
+    expect(result.report).toEqual(parsePaperBuildReport(report));
+  });
+
+  it("filters a build claim from a host below stable 2.6.0", async () => {
+    const engine = createHttpEngine("/api", {
+      fetch: stubFetch(JSON.stringify({
+        version: "2.5.0",
+        editable: true,
+        formats: ["hwpx"],
+        paperMethods: ["inspect", "build"],
+      }), { status: 200 }),
+    });
+    await expect(engine.capabilities()).resolves.toMatchObject({ paperMethods: ["inspect"] });
   });
 });
 

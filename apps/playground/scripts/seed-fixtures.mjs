@@ -10,7 +10,7 @@
  */
 
 import { execFileSync } from "node:child_process";
-import { cpSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -246,21 +246,30 @@ specs.push({ spec: stylesPlainSpecPath, out: "styles-plain-demo.hwpx" });
 // and one placeholder paragraph per role, so `ahwp styles` lists every role.
 const paperFont = "함초롬바탕";
 const paperRoles = [
-  ["title_ko", { font_size_pt: 18, bold: true, align: "center" }, "국문 제목을 입력하십시오"],
+  ["title", { font_size_pt: 18, bold: true, align: "center" }, "국문 제목을 입력하십시오"],
   ["title_en", { font_size_pt: 14, bold: true, align: "center" }, "English Title of the Paper"],
   ["authors", { font_size_pt: 11, align: "center" }, "홍길동¹, 김철수²"],
+  ["author_en", { font_size_pt: 10, align: "center" }, "Gil-dong Hong, Cheol-su Kim"],
   ["affiliation", { font_size_pt: 9, align: "center" }, "¹소속 기관, ²소속 기관"],
-  ["abstract_ko", { font_size_pt: 9, line_height_percent: 150, align: "justify" }, "국문 초록을 입력하십시오."],
+  ["affiliation_en", { font_size_pt: 9, align: "center" }, "¹Affiliation, ²Affiliation"],
+  ["abstract_heading", { font_size_pt: 9, bold: true, align: "center" }, "초록"],
+  ["abstract", { font_size_pt: 9, line_height_percent: 150, align: "justify" }, "국문 초록을 입력하십시오."],
   ["abstract_en", { font_size_pt: 9, line_height_percent: 150, align: "justify" }, "Write the English abstract here."],
   ["keywords", { font_size_pt: 9, align: "left" }, "주제어: 키워드1, 키워드2, 키워드3"],
+  ["keywords_en", { font_size_pt: 9, align: "left" }, "Keywords: key1, key2, key3"],
   ["heading1", { font_size_pt: 12, bold: true, align: "left" }, "1. 서론"],
   ["heading2", { font_size_pt: 11, bold: true, align: "left" }, "1.1 연구 배경"],
   ["body", { font_size_pt: 10, line_height_percent: 160, align: "justify" }, "본문을 입력하십시오."],
   ["figure_caption", { font_size_pt: 9, align: "center" }, "그림 1. 그림 설명"],
   ["table_caption", { font_size_pt: 9, align: "center" }, "표 1. 표 설명"],
+  ["table_text", { font_size_pt: 9, align: "left" }, "표 본문 문단"],
   ["equation", { font_size_pt: 10, align: "center" }, "E = mc² (1)"],
+  ["footnote", { font_size_pt: 8, align: "justify" }, "각주 예시 문단"],
   ["references", { font_size_pt: 9, line_height_percent: 140, align: "justify" }, "[1] 저자, \"논문 제목\", 학술지명, 권(호), 쪽, 연도."],
+  ["reference_heading", { font_size_pt: 11, bold: true, align: "left" }, "참고문헌"],
   ["acknowledgement", { font_size_pt: 9, align: "justify" }, "사사 문구를 입력하십시오."],
+  ["bio_heading", { font_size_pt: 9, bold: true, align: "left" }, "저자 약력"],
+  ["bio", { font_size_pt: 8, align: "justify" }, "저자의 연구 관심을 소개하십시오."],
 ];
 const paperTemplateSpec = {
   version: "2.0",
@@ -310,61 +319,9 @@ execFileSync(BIN, ["new", "--from", listBreakMd, "-o", join(fixturesDir, "list-b
 });
 rmSync(listBreakMd, { force: true });
 
-// #190 T2: an original Markdown manuscript using the template's roles. Plain
-// Markdown only (no paper-specific syntax exists yet). It is listed under its
-// own manifest key so the document picker keeps offering only HWP documents.
-const paperManuscript = `# 가상 데이터셋을 이용한 문서 서식 자동화 연구
-
-## A Study on Document Formatting Automation Using a Synthetic Dataset
-
-홍길동¹, 김철수²
-
-¹가상대학교 정보학과, ²가상연구소
-
-**요약**: 본 연구는 구조화된 원고를 학술지 서식에 자동으로 맞추는 방법을 제안한다. 가상의 데이터셋으로 서식 적용 정확도를 측정하였다.
-
-**Abstract**: This study proposes a method for fitting a structured manuscript to a journal template automatically. We measure formatting accuracy on a synthetic dataset.
-
-**주제어**: 문서 자동화, 서식, 원고
-
-# 1. 서론
-
-학술 원고의 서식 작업은 반복적이며 오류가 생기기 쉽다[1].
-
-## 1.1 연구 목적
-
-본 연구의 목적은 원고 구조를 서식 역할에 대응시키는 것이다.
-
-# 2. 방법
-
-[그림 1 자리]
-
-그림 1. 제안 방법의 처리 흐름
-
-정확도는 다음과 같이 정의한다.
-
-$$A = \\frac{N_{correct}}{N_{total}}$$
-
-표 1. 실험 결과
-
-| 조건 | 문단 수 | 정확도 |
-| --- | ---: | ---: |
-| 기준 방법 | 120 | 0.82 |
-| 제안 방법 | 120 | 0.95 |
-
-# 3. 결론
-
-제안 방법은 기준 방법보다 높은 정확도를 보였다[2].
-
-# 사사
-
-이 연구는 가상 연구 과제의 지원을 받았다.
-
-# 참고문헌
-
-1. 홍길동, "문서 서식 자동화의 과제", 가상정보학회지, 1(1), 1-10, 2025.
-2. Kim, C., "Template-Driven Formatting", Journal of Synthetic Studies, 2(3), 11-20, 2026.
-`;
+// #190 T2 / #208 WP2: keep the authored Markdown source outside the generated
+// fixture directory so the core parser tests and playground seed share bytes.
+const paperManuscript = readFileSync(join(appDir, "manuscripts", "paper-manuscript-demo.md"), "utf8");
 writeFileSync(join(fixturesDir, "paper-manuscript-demo.md"), paperManuscript);
 
 // Approved Hancom-authored grade-D fixture; no private corpus documents are read.

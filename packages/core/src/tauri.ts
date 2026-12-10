@@ -8,7 +8,8 @@ import type { EditRefusalKind } from "./refusals.js";
 /**
  * HwpEngine client for Tauri hosts (e.g. maru). Calls Rust commands named
  * `hwped_read / hwped_render / hwped_edit / hwped_compose / hwped_validate /
- * hwped_capabilities`, optionally `hwped_styles`; payloads mirror the
+ * hwped_capabilities`, optionally `hwped_styles` and `hwped_paper_inspect /
+ * hwped_paper_build`; payloads mirror the
  * protocol.ts wire shapes, with two Tauri-specific deltas:
  *
  *   - File transfer: a document that already lives in the workspace crosses
@@ -46,6 +47,8 @@ import type { TemplateDataV1, TemplateSpecV1 } from "./spec.js";
 import type { LintProfile } from "./templates.js";
 import { parseEmbeddedTemplates, parseFillReport, parseLintReport, parseTemplateInputs, parseTemplateMethods, parseTemplateReport, reportObject, reportString } from "./templates.js";
 import { parsePaperMap, parsePaperMethods } from "./paper.js";
+import { paperBuildVersionSupported } from "./paper-build.js";
+import type { PaperBuildRequest } from "./paper-build.js";
 import { parseEditReport, sanitizeEditReport, refusalCodesSupported } from "./edit-report.js";
 import type { EditReport } from "./edit-report.js";
 import type {
@@ -53,7 +56,7 @@ import type {
   EditResponse,
   RenderResponse,
 } from "./protocol.js";
-import { base64, decodeTemplateDocument } from "./http-engine.js";
+import { base64, decodePaperBuildResponse, decodeTemplateDocument } from "./http-engine.js";
 import {
   HwpEngineError,
   protectedReasonFromDiagnostics,
@@ -127,7 +130,7 @@ const TEMPLATE_COMMANDS = new Set([
  * its own command rather than the template contract.
  */
 const STYLE_COMMANDS = new Set(["hwped_styles"]);
-const PAPER_COMMANDS = new Set(["hwped_paper_inspect"]);
+const PAPER_COMMANDS = new Set(["hwped_paper_inspect", "hwped_paper_build"]);
 
 function isUnknownCommand(error: unknown): boolean {
   const detail = error instanceof Error ? error.message : String(error);
@@ -388,9 +391,11 @@ export function createTauriEngine(
         );
       }
       if (PAPER_COMMANDS.has(cmd) && isUnknownCommand(error)) {
+        const build = cmd === "hwped_paper_build";
+        const version = build ? "2.6.0 paper-build-report-v1" : "2.5.0 paper-map-v1";
         throw new HwpEngineError(
           "unavailable",
-          `${cmd} is unsupported by this host; upgrade the host to agent-hwp 2.5.0 paper-map-v1 support and retry.`,
+          `${cmd} is unsupported by this host; upgrade the host to agent-hwp ${version} support and retry.`,
           { cause: error },
         );
       }
@@ -409,7 +414,7 @@ export function createTauriEngine(
     return {
       ...rest,
       templateMethods: methods,
-      paperMethods,
+      paperMethods: paperMethods.filter(method => method !== "build" || paperBuildVersionSupported(String(raw.version))),
       ...(formBindings === "v1" && formBindingSupported(raw.version as string) ? { formBindings: "v1" as const } : {}),
       ...(editOps === "v1" ? { editOps: "v1" as const } : {}),
       ...(styles === "v1" ? { styles: "v1" as const } : {}),
@@ -472,6 +477,14 @@ export function createTauriEngine(
 
     async paperInspect(document) {
       return parsePaperMap(await call<unknown>("hwped_paper_inspect", { document: ref(document), ...scope() }));
+    },
+
+    async paperBuild(request: PaperBuildRequest) {
+      if (request.variant !== "review" && request.variant !== "final") throw new Error("Invalid paper build variant; select review or final and retry.");
+      const map = parsePaperMap(request.map);
+      return decodePaperBuildResponse(await call<unknown>("hwped_paper_build", {
+        template: ref(request.template), map, manuscript: request.manuscript, variant: request.variant, ...scope(),
+      }));
     },
 
     async render(document, options: RenderOptions = {}) {

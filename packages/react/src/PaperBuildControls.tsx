@@ -1,0 +1,393 @@
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import type { JSX } from "react";
+import type {
+  DocumentHandle,
+  PaperAuthor,
+  PaperBuildResult,
+  PaperFrontMatter,
+  PaperHeader,
+  PaperMapV1,
+} from "@hwp-editor/core";
+import { parsePaperFrontMatter, writePaperFrontMatter } from "@hwp-editor/core";
+import { ErrorLine } from "./ErrorLine.js";
+import { toEditorError } from "./errors.js";
+import { useHwpEditorContext } from "./context.js";
+import { paperBuildStatus, paperBuildStatusReason } from "./template-support.js";
+
+export interface PaperBuildControlsProps {
+  template: DocumentHandle | null;
+  map: PaperMapV1 | null;
+  mapBuildable: boolean;
+  manuscript: string | null;
+  onPaperBuild?: (result: PaperBuildResult) => void;
+}
+
+function inputValue(value: string | null | undefined): string {
+  return value ?? "";
+}
+
+function countWords(text: string): number {
+  const trimmed = text.trim();
+  return trimmed === "" ? 0 : trimmed.split(/\s+/u).length;
+}
+
+type KeywordField = "keywords" | "keywords_en";
+type KeywordDrafts = Record<KeywordField, string>;
+
+function keywordDraftsFrom(manuscript: string | null): KeywordDrafts {
+  if (manuscript === null) return { keywords: "", keywords_en: "" };
+  try {
+    const { frontMatter } = parsePaperFrontMatter(manuscript);
+    return {
+      keywords: (frontMatter.keywords ?? []).join("\n"),
+      keywords_en: (frontMatter.keywords_en ?? []).join("\n"),
+    };
+  } catch {
+    return { keywords: "", keywords_en: "" };
+  }
+}
+
+export function PaperBuildControls({
+  template,
+  map,
+  mapBuildable,
+  manuscript,
+  onPaperBuild,
+}: PaperBuildControlsProps): JSX.Element | null {
+  const { engine, capabilities, onError, t, store } = useHwpEditorContext();
+  const status = paperBuildStatus(engine, capabilities);
+  const idPrefix = useId();
+  const [source, setSource] = useState<string | null>(manuscript);
+  const [keywordDrafts, setKeywordDrafts] = useState<KeywordDrafts>(() => keywordDraftsFrom(manuscript));
+  const [variant, setVariant] = useState<"review" | "final">("final");
+  const [busy, setBusy] = useState(false);
+  const [buildResult, setBuildResult] = useState<PaperBuildResult | null>(null);
+  const [error, setError] = useState<ReturnType<typeof toEditorError> | null>(null);
+  const generation = useRef(0);
+
+  useEffect(() => {
+    setSource(manuscript);
+    setKeywordDrafts(keywordDraftsFrom(manuscript));
+    setBuildResult(null);
+    setError(null);
+  }, [manuscript]);
+  useEffect(() => {
+    generation.current += 1;
+    setBusy(false);
+  }, [template]);
+  useEffect(() => () => { generation.current += 1; }, []);
+
+  const parsed = useMemo(() => {
+    if (source === null) return { value: null, error: null };
+    try {
+      return { value: parsePaperFrontMatter(source), error: null };
+    } catch (cause) {
+      return { value: null, error: toEditorError(cause) };
+    }
+  }, [source]);
+
+  const editFrontMatter = (update: (frontMatter: PaperFrontMatter) => PaperFrontMatter): void => {
+    if (source === null || parsed.value === null) return;
+    try {
+      setSource(writePaperFrontMatter(source, update(parsed.value.frontMatter)));
+      setBuildResult(null);
+      setError(null);
+    } catch (cause) {
+      setError(toEditorError(cause));
+    }
+  };
+
+  const updateAuthor = (index: number, update: (author: PaperAuthor) => PaperAuthor): void => {
+    if (parsed.value === null) return;
+    editFrontMatter(frontMatter => {
+      const authors = [...(frontMatter.authors ?? [])];
+      const current = authors[index];
+      if (current === undefined) return frontMatter;
+      authors[index] = update(current);
+      return { ...frontMatter, authors };
+    });
+  };
+
+  const addAuthor = (): void => editFrontMatter(frontMatter => ({
+    ...frontMatter,
+    authors: [...(frontMatter.authors ?? []), { name: "" }],
+  }));
+
+  const removeAuthor = (index: number): void => editFrontMatter(frontMatter => ({
+    ...frontMatter,
+    authors: (frontMatter.authors ?? []).filter((_, at) => at !== index),
+  }));
+
+  const updateBioName = (previousName: string, nextName: string): void => editFrontMatter(frontMatter => {
+    const bio = { ...(frontMatter.bio ?? {}) };
+    if (previousName !== nextName && Object.hasOwn(bio, nextName)) return frontMatter;
+    const value = bio[previousName] ?? "";
+    delete bio[previousName];
+    bio[nextName] = value;
+    return { ...frontMatter, bio };
+  });
+
+  const addBio = (): void => editFrontMatter(frontMatter => {
+    const bio = { ...(frontMatter.bio ?? {}) };
+    const preferredName = frontMatter.authors?.[0]?.name ?? "";
+    let name = preferredName;
+    let suffix = 2;
+    while (Object.hasOwn(bio, name)) name = `${preferredName} ${suffix++}`;
+    bio[name] = "";
+    return { ...frontMatter, bio };
+  });
+
+  const removeBio = (name: string): void => editFrontMatter(frontMatter => {
+    const bio = { ...(frontMatter.bio ?? {}) };
+    delete bio[name];
+    return { ...frontMatter, bio };
+  });
+
+  const updateHeader = (key: keyof PaperHeader, value: string): void => editFrontMatter(frontMatter => ({
+    ...frontMatter,
+    header: { ...(frontMatter.header ?? {}), [key]: value },
+  }));
+
+  const build = async (): Promise<void> => {
+    if (
+      !status.supported || onPaperBuild === undefined || template === null || map === null ||
+      !mapBuildable || source === null || parsed.value === null || engine.paperBuild === undefined
+    ) return;
+    const current = ++generation.current;
+    setBusy(true);
+    setBuildResult(null);
+    setError(null);
+    let result: PaperBuildResult;
+    try {
+      result = await engine.paperBuild({ template, map, manuscript: source, variant });
+    } catch (cause) {
+      if (generation.current === current) {
+        setError(toEditorError(cause));
+        onError?.(cause);
+      }
+      return;
+    } finally {
+      if (generation.current === current) setBusy(false);
+    }
+    if (generation.current === current && store.getState().document === template) {
+      setBuildResult(result);
+      onPaperBuild(result);
+    }
+  };
+
+  const frontMatter = parsed.value?.frontMatter;
+  const report = buildResult?.report;
+  const titleId = `${idPrefix}-title`;
+  const titleEnId = `${idPrefix}-title-en`;
+  const abstractId = `${idPrefix}-abstract`;
+  const abstractEnId = `${idPrefix}-abstract-en`;
+  const keywordsId = `${idPrefix}-keywords`;
+  const keywordsEnId = `${idPrefix}-keywords-en`;
+  const acknowledgementId = `${idPrefix}-acknowledgement`;
+  const headerIds = {
+    volume: `${idPrefix}-header-volume`,
+    number: `${idPrefix}-header-number`,
+    pages: `${idPrefix}-header-pages`,
+    doi: `${idPrefix}-header-doi`,
+  };
+  const variantId = `${idPrefix}-variant`;
+  const callbackMissing = onPaperBuild === undefined;
+  const statusMessage = !status.supported
+    ? paperBuildStatusReason(t, status)
+    : callbackMissing ? t("paper.buildHostMissing") : "";
+  const disabled = busy || !status.supported || callbackMissing || template === null || map === null ||
+    !mapBuildable || source === null || parsed.value === null;
+
+  if (map === null && source === null && buildResult === null) return null;
+
+  return (
+    <section className="hwped-paper-build" aria-label={t("paper.buildSection")}>
+      <h3>{t("paper.buildSection")}</h3>
+      {statusMessage !== "" && <p className="hwped-hint">{statusMessage}</p>}
+      {map === null && <p className="hwped-hint">{t("paper.inspectFirst")}</p>}
+      {map !== null && !mapBuildable && <p className="hwped-hint">{t("paper.mapNotBuildable")}</p>}
+      {source === null ? (
+        <p className="hwped-hint">{t("paper.manuscriptRequired")}</p>
+      ) : parsed.error !== null ? (
+        <p className="hwped-hint" role="alert">{t("paper.manuscriptInvalid", { reason: parsed.error.message })}</p>
+      ) : frontMatter !== undefined && (
+        <>
+          <section aria-label={t("paper.manuscriptSection")}>
+            <h4>{t("paper.manuscriptSection")}</h4>
+            <div className="hwped-field">
+              <label className="hwped-label" htmlFor={titleId}>{t("paper.titleLabel")}</label>
+              <input className="hwped-input" id={titleId} value={frontMatter.title}
+                onChange={event => editFrontMatter(current => ({ ...current, title: event.currentTarget.value }))} />
+            </div>
+            <div className="hwped-field">
+              <label className="hwped-label" htmlFor={titleEnId}>{t("paper.titleEnLabel")}</label>
+              <input className="hwped-input" id={titleEnId} value={inputValue(frontMatter.title_en)}
+                onChange={event => editFrontMatter(current => ({ ...current, title_en: event.currentTarget.value }))} />
+            </div>
+
+            <section aria-label={t("paper.authorsSection")}>
+              <h4>{t("paper.authorsSection")}</h4>
+              {(frontMatter.authors ?? []).map((author, index) => (
+                <fieldset className="hwped-field-item" key={`author-${index}`}>
+                  <legend>{t("paper.authorHeading", { index: index + 1 })}</legend>
+                  {([
+                    ["name", "paper.authorNameLabel"],
+                    ["name_en", "paper.authorNameEnLabel"],
+                    ["affiliation", "paper.affiliationLabel"],
+                    ["affiliation_en", "paper.affiliationEnLabel"],
+                    ["email", "paper.authorEmailLabel"],
+                    ["orcid", "paper.authorOrcidLabel"],
+                  ] as const).map(([key, label]) => {
+                    const id = `${idPrefix}-author-${index}-${key}`;
+                    return (
+                      <div className="hwped-field" key={key}>
+                        <label className="hwped-label" htmlFor={id}>{t(label)}</label>
+                        <input className="hwped-input" id={id} value={inputValue(author[key])}
+                          onChange={event => updateAuthor(index, current => ({ ...current, [key]: event.currentTarget.value }))} />
+                      </div>
+                    );
+                  })}
+                  <label className="hwped-field">
+                    <input type="checkbox" checked={author.corresponding ?? false}
+                      onChange={event => updateAuthor(index, current => ({ ...current, corresponding: event.currentTarget.checked }))} />
+                    {t("paper.correspondingAuthor")}
+                  </label>
+                  <button type="button" className="hwped-btn" onClick={() => removeAuthor(index)}>
+                    {t("paper.removeAuthor", { index: index + 1 })}
+                  </button>
+                </fieldset>
+              ))}
+              <button type="button" className="hwped-btn" onClick={addAuthor}>{t("paper.addAuthor")}</button>
+            </section>
+
+            {([
+              ["abstract", "paper.abstractKoLabel", abstractId],
+              ["abstract_en", "paper.abstractEnLabel", abstractEnId],
+            ] as const).map(([key, label, id]) => {
+              const value = inputValue(frontMatter[key]);
+              return (
+                <div className="hwped-field" key={key}>
+                  <label className="hwped-label" htmlFor={id}>{t(label)}</label>
+                  <textarea className="hwped-input" id={id} value={value}
+                    onChange={event => editFrontMatter(current => ({ ...current, [key]: event.currentTarget.value }))} />
+                  <small>{t("paper.abstractStats", { characters: Array.from(value).length, words: countWords(value) })}</small>
+                </div>
+              );
+            })}
+
+            {([
+              ["keywords", "paper.keywordsKoLabel", keywordsId],
+              ["keywords_en", "paper.keywordsEnLabel", keywordsEnId],
+            ] as const).map(([key, label, id]) => (
+              <div className="hwped-field" key={key}>
+                <label className="hwped-label" htmlFor={id}>{t(label)}</label>
+                <textarea className="hwped-input" id={id} value={keywordDrafts[key]}
+                  onChange={event => {
+                    const raw = event.currentTarget.value;
+                    setKeywordDrafts(current => ({ ...current, [key]: raw }));
+                    editFrontMatter(current => ({
+                      ...current,
+                      [key]: raw.split(/\r?\n/u).map(item => item.trim()).filter(Boolean),
+                    }));
+                  }} />
+                <small>{t("paper.keywordsHint")}</small>
+              </div>
+            ))}
+
+            <div className="hwped-field">
+              <label className="hwped-label" htmlFor={acknowledgementId}>{t("paper.acknowledgementLabel")}</label>
+              <textarea className="hwped-input" id={acknowledgementId} value={inputValue(frontMatter.acknowledgement)}
+                onChange={event => editFrontMatter(current => ({ ...current, acknowledgement: event.currentTarget.value }))} />
+            </div>
+
+            <section aria-label={t("paper.bioSection")}>
+              <h4>{t("paper.bioSection")}</h4>
+              {Object.entries(frontMatter.bio ?? {}).map(([authorName, bio]) => {
+                const nameId = `${idPrefix}-bio-name-${authorName}`;
+                const bioId = `${idPrefix}-bio-text-${authorName}`;
+                return (
+                  <fieldset className="hwped-field-item" key={authorName}>
+                    <div className="hwped-field">
+                      <label className="hwped-label" htmlFor={nameId}>{t("paper.bioAuthorLabel")}</label>
+                      <input className="hwped-input" id={nameId} value={authorName}
+                        onChange={event => updateBioName(authorName, event.currentTarget.value)} />
+                    </div>
+                    <div className="hwped-field">
+                      <label className="hwped-label" htmlFor={bioId}>{t("paper.bioTextLabel")}</label>
+                      <textarea className="hwped-input" id={bioId} value={bio}
+                        onChange={event => editFrontMatter(current => ({
+                          ...current,
+                          bio: { ...(current.bio ?? {}), [authorName]: event.currentTarget.value },
+                        }))} />
+                    </div>
+                    <button type="button" className="hwped-btn" onClick={() => removeBio(authorName)}>
+                      {t("paper.removeBio")}
+                    </button>
+                  </fieldset>
+                );
+              })}
+              <button type="button" className="hwped-btn" onClick={addBio}>{t("paper.addBio")}</button>
+            </section>
+
+            <section aria-label={t("paper.headerSection")}>
+              <h4>{t("paper.headerSection")}</h4>
+              {([
+                ["volume", "paper.headerVolumeLabel"],
+                ["number", "paper.headerNumberLabel"],
+                ["pages", "paper.headerPagesLabel"],
+                ["doi", "paper.headerDoiLabel"],
+              ] as const).map(([key, label]) => (
+                <div className="hwped-field" key={key}>
+                  <label className="hwped-label" htmlFor={headerIds[key]}>{t(label)}</label>
+                  <input className="hwped-input" id={headerIds[key]} value={inputValue(frontMatter.header?.[key])}
+                    onChange={event => updateHeader(key, event.currentTarget.value)} />
+                </div>
+              ))}
+            </section>
+          </section>
+
+          <div className="hwped-field">
+            <label className="hwped-label" htmlFor={variantId}>{t("paper.variantLabel")}</label>
+            <select className="hwped-input" id={variantId} value={variant}
+              onChange={event => {
+                setVariant(event.currentTarget.value as "review" | "final");
+                setBuildResult(null);
+              }}>
+              <option value="final">{t("paper.variantFinal")}</option>
+              <option value="review">{t("paper.variantReview")}</option>
+            </select>
+          </div>
+          <button type="button" className="hwped-btn hwped-btn-primary" disabled={disabled} onClick={() => void build()}>
+            {busy ? t("paper.building") : t("paper.build")}
+          </button>
+        </>
+      )}
+      {report !== undefined && (
+        <section aria-label={t("paper.buildReport")}>
+          <h4>{t("paper.buildReport")}</h4>
+          <p>{t("paper.reportVariant", { variant: t(report.variant === "review" ? "paper.variantReview" : "paper.variantFinal") })}</p>
+          <p>{t("paper.pageCount", { count: report.page_count })}</p>
+          <div>
+            <h5>{t("paper.reportUsedRoles")}</h5>
+            {Object.keys(report.roles_used).length === 0
+              ? <p className="hwped-hint">{t("paper.noRolesUsed")}</p>
+              : <ul>{Object.entries(report.roles_used).map(([role, count]) => <li key={role}><code>{role}</code>: {count}</li>)}</ul>}
+          </div>
+          <div>
+            <h5>{t("paper.reportMissingRoles")}</h5>
+            {report.roles_missing.length === 0
+              ? <p className="hwped-hint">{t("paper.noRolesMissing")}</p>
+              : <ul>{report.roles_missing.map(role => <li key={role}><code>{role}</code></li>)}</ul>}
+          </div>
+          <div>
+            <h5>{t("paper.reportOmittedBlocks")}</h5>
+            {report.omitted_blocks.length === 0
+              ? <p className="hwped-hint">{t("paper.noBlocksOmitted")}</p>
+              : <ul>{report.omitted_blocks.map((block: string) => <li key={block}><code>{block}</code></li>)}</ul>}
+          </div>
+        </section>
+      )}
+      {error !== null && <ErrorLine prefix={t("error.prefix.paper")} {...error} />}
+    </section>
+  );
+}

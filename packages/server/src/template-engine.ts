@@ -3,10 +3,12 @@ import path from "node:path";
 import {
   TEMPLATE_MIN_VERSION, templateVersionSupported,
   PAPER_MIN_VERSION, paperVersionSupported, parsePaperMap,
+  PAPER_BUILD_MIN_VERSION, paperBuildVersionSupported, parsePaperBuildReport,
   parseFillReport, parseLintReport, parseTemplateReport, parseTemplateInputs, reportSchemaVersion, reportArray, reportCount, reportObject, reportString,
   opsToJson,
   type ComposeResult, type DocumentHandle, type EmbeddedTemplate, type FillResult,
   type PaperMapV1,
+  type PaperBuildRequest, type PaperBuildResult,
   type LintProfile, type LintReport, type TemplateInputs, type TemplateSpecV1, type TemplateDataV1,
 } from "@hwp-editor/core";
 import { HwpCliError, type CliCallOptions } from "./cli-engine.js";
@@ -20,6 +22,17 @@ interface Dependencies {
 
 function bad(message: string): never {
   throw new HwpCliError("bad_request", message);
+}
+
+/**
+ * WP2 accepts image-free manuscripts only. agent-hwp 2.6.0 resolves Markdown
+ * image paths without sandbox roots, so reject image syntax before invoking
+ * `paper build` rather than letting the engine read a host-local path.
+ */
+export function assertPaperBuildManuscriptSupported(manuscript: string): void {
+  if (/!\[/u.test(manuscript) || /<\s*(?:[^\s<>\/:]+:)?img\b/iu.test(manuscript)) {
+    bad("Image references are not supported in a WP2 paper build; remove them and retry. Image support arrives in WP3.");
+  }
 }
 /**
  * Parse a template-family command's JSON output. `command` is the hwp
@@ -218,6 +231,36 @@ export function createPaperCommands(deps: Dependencies) {
             ? `ahwp paper inspect returned invalid JSON; check ahwp --version, use agent-hwp ${PAPER_MIN_VERSION} or newer, and retry.`
             : error instanceof Error ? error.message : `Invalid paper map; upgrade to agent-hwp ${PAPER_MIN_VERSION} and retry.`);
         }
+      });
+    },
+    async paperBuild(request: PaperBuildRequest, call?: CliCallOptions): Promise<PaperBuildResult> {
+      if (typeof request.manuscript !== "string") bad("Paper manuscript must be Markdown text; open a .md file and retry.");
+      assertPaperBuildManuscriptSupported(request.manuscript);
+      if (!paperBuildVersionSupported(await deps.version())) {
+        throw new HwpCliError("version", `Paper build requires agent-hwp >= ${PAPER_BUILD_MIN_VERSION}; upgrade HWP_EDITOR_BIN and retry.`);
+      }
+      if (request.variant !== "review" && request.variant !== "final") bad("Unknown paper build variant; select review or final and retry.");
+      const map = parsePaperMap(request.map);
+      return deps.work(async dir => {
+        const template = await deps.stage(dir, request.template);
+        const mapFile = path.join(dir, "paper-map.json");
+        const manuscriptFile = path.join(dir, "manuscript.md");
+        const output = path.join(dir, "paper-build.hwpx");
+        await writeFile(mapFile, JSON.stringify(map), { mode: 0o600 });
+        await writeFile(manuscriptFile, request.manuscript, { mode: 0o600 });
+        const stdout = await deps.run([
+          "paper", "build", "--template", template, "--map", mapFile,
+          "--from", manuscriptFile, "-o", output, "--variant", request.variant, "--report",
+        ], call);
+        const report = (() => {
+          try { return parsePaperBuildReport(JSON.parse(stdout)); }
+          catch (error) {
+            throw new HwpCliError("failed", error instanceof SyntaxError
+              ? `ahwp paper build returned invalid JSON; check ahwp --version, use agent-hwp ${PAPER_BUILD_MIN_VERSION} or newer, and retry.`
+              : error instanceof Error ? error.message : `Invalid paper build report; upgrade to agent-hwp ${PAPER_BUILD_MIN_VERSION} and retry.`);
+          }
+        })();
+        return { document: new Uint8Array(await readFile(output)), report };
       });
     },
   };

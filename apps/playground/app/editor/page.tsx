@@ -8,8 +8,9 @@
  */
 
 import { useCallback, useEffect, useState } from "react";
-import { createHttpEngine } from "@hwp-editor/core";
-import type { DocumentHandle, PaperMapV1 } from "@hwp-editor/core";
+import type { ChangeEvent } from "react";
+import { createHttpEngine, sniffDocumentFormat } from "@hwp-editor/core";
+import type { DocumentHandle, PaperBuildResult, PaperMapV1 } from "@hwp-editor/core";
 import { HwpEditor } from "@hwp-editor/react";
 import "@hwp-editor/react/style.css";
 
@@ -19,6 +20,7 @@ export default function EditorPage() {
   const [fixtures, setFixtures] = useState<string[]>([]);
   const [selected, setSelected] = useState<string>("");
   const [file, setFile] = useState<DocumentHandle | null>(null);
+  const [paperManuscript, setPaperManuscript] = useState<string | null>(null);
   const [fetchError, setFetchError] = useState<string | null>(null);
 
   const downloadPaperMap = useCallback((map: PaperMapV1): void => {
@@ -28,6 +30,54 @@ export default function EditorPage() {
     const link = window.document.createElement("a");
     link.href = url;
     link.download = `${name}.paper-map.json`;
+    window.document.body.append(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 0);
+  }, [file]);
+
+  const loadSeededManuscript = useCallback(async (): Promise<void> => {
+    try {
+      const res = await fetch("/fixtures/paper-manuscript-demo.md");
+      if (!res.ok) throw new Error(`manuscript fetch failed: ${res.status}`);
+      setPaperManuscript(await res.text());
+      setFetchError(null);
+    } catch (error) {
+      setFetchError(error instanceof Error ? error.message : String(error));
+    }
+  }, []);
+
+  const loadManuscriptFile = useCallback(async (event: ChangeEvent<HTMLInputElement>): Promise<void> => {
+    const input = event.currentTarget;
+    const selectedFile = input.files?.[0];
+    if (selectedFile === undefined) return;
+    try {
+      setPaperManuscript(await selectedFile.text());
+      setFetchError(null);
+    } catch (error) {
+      setFetchError(error instanceof Error ? error.message : String(error));
+    } finally {
+      input.value = "";
+    }
+  }, []);
+
+  const receivePaperBuild = useCallback((result: PaperBuildResult): void => {
+    const format = sniffDocumentFormat(result.document);
+    if (format === null) {
+      setFetchError("Paper build returned an unsupported document format.");
+      return;
+    }
+    const baseName = (file?.name ?? "paper-manuscript").split(/[\\/]/).at(-1)?.replace(/\.(?:hwp|hwpx)$/i, "") || "paper-manuscript";
+    const name = `${baseName}-${result.report.variant}.${format}`;
+    const output = { name, data: result.document };
+    setFile(output);
+    setSelected("");
+    setFetchError(null);
+    const blob = new Blob([result.document as BlobPart], { type: "application/octet-stream" });
+    const url = URL.createObjectURL(blob);
+    const link = window.document.createElement("a");
+    link.href = url;
+    link.download = name;
     window.document.body.append(link);
     link.click();
     link.remove();
@@ -79,7 +129,9 @@ export default function EditorPage() {
             value={selected}
             onChange={(e) => setSelected(e.target.value)}
           >
-            {fixtures.length === 0 && <option value="">(none — run pnpm seed)</option>}
+            {fixtures.length === 0
+              ? <option value="">(none — run pnpm seed)</option>
+              : <option value="">(choose a fixture)</option>}
             {fixtures.map((name) => (
               <option key={name} value={name}>
                 {name}
@@ -88,9 +140,20 @@ export default function EditorPage() {
           </select>
         </label>
         {fetchError !== null && <span role="alert">fixture 로드 실패: {fetchError}</span>}
+        <button type="button" onClick={() => void loadSeededManuscript()}>Load seeded manuscript</button>
+        <label>
+          Manuscript (.md):{" "}
+          <input type="file" accept=".md,text/markdown" onChange={event => void loadManuscriptFile(event)} />
+        </label>
       </header>
       <div style={{ flex: 1, minHeight: 0, marginTop: 12 }}>
-        <HwpEditor engine={engine} file={file} onPaperMap={downloadPaperMap} />
+        <HwpEditor
+          engine={engine}
+          file={file}
+          paperManuscript={paperManuscript}
+          onPaperMap={downloadPaperMap}
+          onPaperBuild={receivePaperBuild}
+        />
       </div>
     </main>
   );

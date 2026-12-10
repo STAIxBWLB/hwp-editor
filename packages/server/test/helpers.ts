@@ -203,15 +203,17 @@ export function multipartRequest(
   const parts: BlobPart[] = [];
   const text = (s: string) => parts.push(encoder.encode(s));
   for (const [key, value] of Object.entries(fields)) {
-    if (key === "file" || typeof value !== "string") continue;
-    text(`--${boundary}\r\nContent-Disposition: form-data; name="${key}"\r\n\r\n${value}\r\n`);
-  }
-  if (fields.file !== undefined) {
+    if (typeof value === "string") {
+      text(`--${boundary}\r\nContent-Disposition: form-data; name="${key}"\r\n\r\n${value}\r\n`);
+      continue;
+    }
+    if (key !== "file" && key !== "template") continue;
+    if (typeof value !== "object" || value === null || !("name" in value) || !("data" in value)) continue;
     text(
-      `--${boundary}\r\nContent-Disposition: form-data; name="file"; ` +
-        `filename="${fields.file.name}"\r\nContent-Type: application/octet-stream\r\n\r\n`,
+      `--${boundary}\r\nContent-Disposition: form-data; name="${key}"; ` +
+        `filename="${String(value.name)}"\r\nContent-Type: application/octet-stream\r\n\r\n`,
     );
-    parts.push(fields.file.data as BlobPart);
+    parts.push(value.data as BlobPart);
     text("\r\n");
   }
   text(`--${boundary}--\r\n`);

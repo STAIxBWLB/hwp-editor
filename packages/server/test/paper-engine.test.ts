@@ -5,15 +5,24 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, describe, expect, it } from "vitest";
-import { paperReviewVersionSupported, paperVersionSupported, type PaperMapV1, type PaperRole } from "@hwp-editor/core";
+import { paperReviewVersionSupported, paperVersionSupported, paperBuildVersionSupported, type PaperMapV1, type PaperRole } from "@hwp-editor/core";
 import { createCliEngine, readVersionToken } from "../src/cli-engine.js";
 import { createHwpEditorHandler } from "../src/routes.js";
 import { createFakeBin, disposeFakeBins } from "./fake-bin.js";
-import { BIN, REQUIRE_BIN, hwpxBytes, multipartRequest, requiredSuiteFailure } from "./helpers.js";
+import { BIN, REQUIRE_BIN, hwpBytes, hwpxBytes, multipartRequest, requiredSuiteFailure } from "./helpers.js";
 
 const map = JSON.parse(readFileSync(new URL("../../core/test/fixtures/paper-map-v1.json", import.meta.url), "utf8")) as PaperMapV1;
 const document = { name: "source.hwpx", data: hwpxBytes() };
 const base = "http://localhost/api/hwp-editor";
+const buildReport = {
+  contract: "paper-build-report-v1",
+  variant: "final",
+  roles_used: { title: 1, body: 5, heading1: 3 },
+  roles_missing: ["abstract_en"],
+  omitted_blocks: [],
+  page_count: 4,
+};
+const manuscript = "---\ntitle: Example\n---\n# 1. Introduction\n\nBody.\n";
 
 afterEach(disposeFakeBins);
 
@@ -59,6 +68,104 @@ describe("paper inspect route", () => {
     const response = await handler(request);
     expect(response.status).toBe(503);
     expect((await response.json()).error.message).toMatch(/2\.5\.0/);
+    expect(request.bodyUsed).toBe(false);
+  });
+});
+
+describe("paper build CLI and route", () => {
+  it("uses the v2.6.0 argv and returns the built HWPX bytes with its parsed report", async () => {
+    const { bin, log } = createFakeBin({ version: "2.6.0", paperBuildReport: JSON.stringify(buildReport) });
+    const result = await createCliEngine({ bin }).paperBuild({ template: document, map, manuscript, variant: "final" });
+    expect(result.document).toEqual(document.data);
+    expect(result.report).toEqual(buildReport);
+    expect(log()).toMatch(/paper build --template .+\/in\.hwpx --map .+\/paper-map\.json --from .+\/manuscript\.md -o .+\/paper-build\.hwpx --variant final --report/);
+  });
+
+  it("refuses Markdown image references before invoking the binary", async () => {
+    for (const image of [
+      "![x](/private/secret.png)",
+      "![x][secret]\n\n[secret]: ../private/secret.png",
+      '<IMG src="../private/secret.png">',
+      '<p><x:img src="../private/secret.png"/></p>',
+    ]) {
+      const { bin, log } = createFakeBin({ version: "2.6.0", paperBuildReport: JSON.stringify(buildReport) });
+      const error = await createCliEngine({ bin }).paperBuild({
+        template: document,
+        map,
+        manuscript: `---\ntitle: Example\n---\n${image}\n`,
+        variant: "final",
+      }).then(() => null, cause => cause as Error);
+      expect(error?.message).toContain("Image references are not supported in a WP2 paper build");
+      expect(error?.message).toContain("remove them and retry");
+      expect(error?.message).toContain("WP3");
+      expect(log()).toBe("");
+    }
+  });
+
+  it("refuses below stable 2.6.0 before invoking paper build", async () => {
+    const { bin, log } = createFakeBin({ version: "2.5.0", paperBuildReport: JSON.stringify(buildReport) });
+    await expect(createCliEngine({ bin }).paperBuild({ template: document, map, manuscript, variant: "final" })).rejects.toMatchObject({ reason: "version" });
+    expect(log().split("\n").some(line => line.startsWith("paper build "))).toBe(false);
+  });
+
+  it("keeps the engine refusal cause and gives the next step", async () => {
+    const { bin } = createFakeBin({ version: "2.6.0", paperBuildStderr: "Error: template_sha256 does not match template bytes" });
+    const error = await createCliEngine({ bin }).paperBuild({ template: document, map, manuscript, variant: "final" }).then(() => null, reason => reason as Error);
+    expect(error?.message).toContain("template_sha256 does not match template bytes");
+    expect(error?.message).toContain("refresh the map from the current template");
+  });
+
+  it("keeps safe non-Error engine refusals and redacts staged paths", async () => {
+    const { bin } = createFakeBin({ version: "2.6.0", paperBuildStderr: "ahwp: command failed: table_text role missing at /private/fake/paper-map.json" });
+    const error = await createCliEngine({ bin }).paperBuild({ template: document, map, manuscript, variant: "final" }).then(() => null, reason => reason as Error);
+    expect(error?.message).toContain("table_text role missing");
+    expect(error?.message).toContain("Correct the manuscript or refresh the map");
+    expect(error?.message).not.toContain("/private/fake");
+  });
+
+  it("advertises build only on stable 2.6.0 and validates the multipart response", async () => {
+    const { bin: oldBin } = createFakeBin({ version: "2.5.0" });
+    const oldHandler = createHwpEditorHandler({ bin: oldBin, sessions: false });
+    expect((await (await oldHandler(new Request(`${base}/capabilities`))).json()).paperMethods).toEqual(["inspect"]);
+
+    const { bin } = createFakeBin({ version: "2.6.0", paperBuildReport: JSON.stringify({ ...buildReport, variant: "review" }) });
+    const handler = createHwpEditorHandler({ bin, sessions: false });
+    expect((await (await handler(new Request(`${base}/capabilities`))).json()).paperMethods).toEqual(["inspect", "build"]);
+    const response = await handler(multipartRequest(`${base}/paper-build`, {
+      template: document,
+      map: JSON.stringify(map),
+      manuscript,
+      variant: "review",
+    }));
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body.name).toBe("source.hwpx");
+    expect(Buffer.from(body.dataBase64, "base64")).toEqual(Buffer.from(document.data));
+    expect(body.report).toEqual({ ...buildReport, variant: "review" });
+
+    const hwpTemplate = { name: "source.hwpx", data: hwpBytes() };
+    const hwpResponse = await handler(multipartRequest(`${base}/paper-build`, {
+      template: hwpTemplate,
+      map: JSON.stringify(map),
+      manuscript,
+      variant: "review",
+    }));
+    expect(hwpResponse.status).toBe(200);
+    expect((await hwpResponse.json()).name).toBe("source.hwp");
+  });
+
+  it("gates before buffering on 2.6.0 prereleases", async () => {
+    const { bin } = createFakeBin({ version: "2.6.0-rc.1", paperBuildReport: JSON.stringify(buildReport) });
+    const handler = createHwpEditorHandler({ bin, sessions: false });
+    const request = multipartRequest(`${base}/paper-build`, {
+      template: document,
+      map: JSON.stringify(map),
+      manuscript,
+      variant: "final",
+    });
+    const response = await handler(request);
+    expect(response.status).toBe(503);
+    expect((await response.json()).error.message).toMatch(/stable agent-hwp 2\.6\.0/);
     expect(request.bodyUsed).toBe(false);
   });
 });
@@ -115,9 +222,9 @@ describeRealPaperReview("paper build with real agent-hwp >= 2.6.0", () => {
       name: "paper-template-demo.hwpx",
       data: new Uint8Array(source),
     });
-    const reviewedRole: PaperRole = "title";
+    const reviewedRole: PaperRole = "heading3";
     expect(inspected.missing).toContain(reviewedRole);
-    const candidate = inspected.unmapped.find(style => style.kind === "paragraph" && style.name === "title_ko");
+    const candidate = inspected.unmapped.find(style => style.kind === "paragraph" && style.name === "개요 3");
     expect(candidate).toBeDefined();
 
     const corrected: PaperMapV1 = {
@@ -145,5 +252,44 @@ describeRealPaperReview("paper build with real agent-hwp >= 2.6.0", () => {
     } finally {
       await rm(directory, { recursive: true, force: true });
     }
+  });
+});
+
+let paperBuildBinaryAvailable = false;
+let paperBuildProbe = "";
+try {
+  const out = execFileSync(BIN, ["--version"], { encoding: "utf8" });
+  paperBuildBinaryAvailable = paperBuildVersionSupported(readVersionToken(out)?.token ?? "");
+  if (!paperBuildBinaryAvailable) paperBuildProbe = `${BIN} --version printed ${JSON.stringify(out.trim())}, and paper build needs stable agent-hwp >= 2.6.0`;
+} catch (error) {
+  paperBuildProbe = `${BIN} --version failed (${(error as Error).message.split("\n")[0]}); paper build needs stable agent-hwp >= 2.6.0`;
+}
+const describeRealPaperBuild = paperBuildBinaryAvailable
+  ? describe
+  : REQUIRE_BIN
+    ? (name: string, _fn: () => void) => requiredSuiteFailure(name, paperBuildProbe)
+    : describe.skip;
+
+describeRealPaperBuild("paper build with real agent-hwp >= 2.6.0", () => {
+  it("builds the seeded image-free manuscript and parses the engine report", async () => {
+    const template = new Uint8Array(await readFile(join(process.cwd(), "../../apps/playground/fixtures/paper-template-demo.hwpx")));
+    const handle = { name: "paper-template-demo.hwpx", data: template };
+    const engine = createCliEngine({ bin: BIN });
+    const paperMap = await engine.paperInspect(handle);
+    expect(paperMap.roles.title).toBeDefined();
+    expect(paperMap.roles.author_en).toBeDefined();
+    expect(paperMap.roles.affiliation_en).toBeDefined();
+    expect(paperMap.roles.abstract_heading).toBeDefined();
+    expect(paperMap.roles.abstract).toBeDefined();
+    expect(paperMap.roles.keywords_en).toBeDefined();
+    expect(paperMap.roles.reference_heading).toBeDefined();
+    expect(paperMap.roles.bio_heading).toBeDefined();
+    expect(paperMap.roles.bio).toBeDefined();
+    expect(paperMap.roles.table_text?.style.name).toBe("table_text");
+    const source = await readFile(join(process.cwd(), "../../apps/playground/fixtures/paper-manuscript-demo.md"), "utf8");
+    const built = await engine.paperBuild({ template: handle, map: paperMap, manuscript: source, variant: "final" });
+    expect(built.document.length).toBeGreaterThan(0);
+    expect(built.report.contract).toBe("paper-build-report-v1");
+    expect(built.report.variant).toBe("final");
   });
 });

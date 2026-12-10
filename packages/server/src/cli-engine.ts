@@ -1,7 +1,7 @@
 import { createFormCommands } from "./form-engine.js";
 import { formBindingSupported, type FormDiscovery, type FormBindingPlan, type FormApplyOptions, type FormApplyResult } from "@hwp-editor/core";
 import { createPaperCommands, createTemplateCommands } from "./template-engine.js";
-import { classifyEditRefusal, classifyInsertionRefusal, editRefusalMarker, engineErrorReason, FILE_LINE_HEAD, insertionRefusalLine, STOPPED_WITHOUT_DIAGNOSTIC, unclassifiedEditLine, type EditRefusalKind, type InsertionRefusal, TEMPLATE_METHODS, templateVersionSupported, PAPER_METHODS, paperVersionSupported, parseEditReport, refusalCodesSupported, reportRefusalFields, sanitizeEditReport, presetBatchOptions, readPresetBatch, type EditReport, type TemplateInputs, type FillResult, type LintReport, type LintProfile, type EmbeddedTemplate, type TemplateSpecV1, type TemplateDataV1, type PaperMapV1 } from "@hwp-editor/core";
+import { classifyEditRefusal, classifyInsertionRefusal, editRefusalMarker, engineErrorReason, withoutPaths, FILE_LINE_HEAD, insertionRefusalLine, STOPPED_WITHOUT_DIAGNOSTIC, unclassifiedEditLine, type EditRefusalKind, type InsertionRefusal, TEMPLATE_METHODS, templateVersionSupported, PAPER_METHODS, paperVersionSupported, PAPER_BUILD_MIN_VERSION, paperBuildVersionSupported, parseEditReport, refusalCodesSupported, reportRefusalFields, sanitizeEditReport, presetBatchOptions, readPresetBatch, type EditReport, type TemplateInputs, type FillResult, type LintReport, type LintProfile, type EmbeddedTemplate, type TemplateSpecV1, type TemplateDataV1, type PaperMapV1, type PaperBuildRequest, type PaperBuildResult } from "@hwp-editor/core";
 /**
  * CliEngine — HwpEngine implementation that shells out to the hwp-cli binary.
  *
@@ -359,6 +359,8 @@ export interface CliEngine extends HwpEngine {
   styles(document: DocumentHandle, call?: CliCallOptions): Promise<StyleTable>;
   /** Paper-map inspection requires agent-hwp >= 2.5.0. */
   paperInspect(document: DocumentHandle, call?: CliCallOptions): Promise<PaperMapV1>;
+  /** Paper manuscript build requires a stable agent-hwp >= 2.6.0. */
+  paperBuild(request: PaperBuildRequest, call?: CliCallOptions): Promise<PaperBuildResult>;
 
   /**
    * Full read pipeline: cat --with-segments plus fields/bookmarks/slots/info.
@@ -1579,6 +1581,16 @@ export function createCliEngine(opts: CliEngineOptions = {}): CliEngine {
         try { return rethrowProtected(error); }
         catch (failure) {
           if (failure instanceof HwpCliError && failure.reason === "failed") {
+            if (args[1] === "build") {
+              const stderr = failure.stderr ?? "";
+              const firstLine = stderr.split(/\r?\n/u).find(line => line.trim() !== "") ?? "";
+              const cause = engineErrorReason(stderr)
+                ?? (firstLine === "" ? undefined : withoutPaths(firstLine).replace(/^ahwp: command failed:\s*/u, "").trim());
+              const message = cause === undefined
+                ? `ahwp paper build failed without an engine cause; correct the manuscript, template or map, then retry with agent-hwp ${PAPER_BUILD_MIN_VERSION}.`
+                : `ahwp paper build failed: ${cause}. Correct the manuscript or refresh the map from the current template, then retry with agent-hwp ${PAPER_BUILD_MIN_VERSION}.`;
+              throw new HwpCliError("failed", message, failure.stderr, failure.detail);
+            }
             throw new HwpCliError("failed", "ahwp paper inspect could not inspect this template; check that it opens with ahwp info, then retry with agent-hwp 2.5.0.", failure.stderr, failure.detail);
           }
           throw failure;
@@ -2004,7 +2016,9 @@ export function createCliEngine(opts: CliEngineOptions = {}): CliEngine {
         ...(stylesVersionSupported(version) ? { styles: "v1" as const } : {}),
         formats: ["hwp", "hwpx"],
         templateMethods: templateVersionSupported(version) ? [...TEMPLATE_METHODS] : [],
-        paperMethods: paperVersionSupported(version) ? [...PAPER_METHODS] : [],
+        paperMethods: PAPER_METHODS.filter(method => method === "inspect"
+          ? paperVersionSupported(version)
+          : paperBuildVersionSupported(version)),
         // Gated like templateMethods (#58 item 9): the upload grammar was
         // verified against 1.4.0 only, so an older host must not advertise it.
         ...(imageAssetsVersionSupported(version) ? { imageAssets: "v1" as const } : {}),

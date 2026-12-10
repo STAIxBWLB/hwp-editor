@@ -69,7 +69,7 @@ describe("paper-map-v1", () => {
     expect(reviewed.roles.title_en?.evidence).toBe("reviewed");
     expect(() => parsePaperMap({ ...map, roles: { ...roles, title_en: { ...title, evidence: "inferred" } } })).toThrow(/evidence/);
     expect(() => parsePaperMap({ ...map, missing: ["made_up"] })).toThrow(/missing\[0\]/);
-    expect(() => parsePaperMethods(["build"])).toThrow(/paperMethods/);
+    expect(parsePaperMethods(["inspect", "build"])).toEqual(["inspect", "build"]);
     expect(parsePaperMethods(["inspect"])).toEqual(["inspect"]);
   });
 });
@@ -77,7 +77,7 @@ describe("paper-map-v1", () => {
 describe("paper inspection capability", () => {
   it("gates on the stable 2.5.0 release", () => {
     expect(PAPER_MIN_VERSION).toBe("2.5.0");
-    expect(PAPER_METHODS).toEqual(["inspect"]);
+    expect(PAPER_METHODS).toEqual(["inspect", "build"]);
     expect(PAPER_ROLES).toContain("caption_figure");
     expect(paperVersionSupported("2.4.9")).toBe(false);
     expect(paperVersionSupported("2.5.0-rc.1")).toBe(false);

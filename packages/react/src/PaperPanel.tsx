@@ -1,14 +1,20 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { JSX } from "react";
-import type { PaperMapV1, PaperRole, PaperRoleProposal, PaperStyle } from "@hwp-editor/core";
+import { PAPER_ROLES, paragraphAddress, selectedParagraphs } from "@hwp-editor/core";
+import type { DocumentHandle, PaperBuildResult, PaperMapV1, PaperRole, PaperRoleProposal, PaperStyle } from "@hwp-editor/core";
 import { ErrorLine } from "./ErrorLine.js";
 import { toEditorError } from "./errors.js";
 import { useHwpEditorContext } from "./context.js";
 import { paperInspectStatus, paperReviewStatus, paperReviewStatusReason, paperStatusReason } from "./template-support.js";
+import { PaperBuildControls } from "./PaperBuildControls.js";
 
 export interface PaperPanelProps {
   /** Called with the unchanged engine map after inspection and with corrections only after Export map is clicked. */
   onPaperMap?: (map: PaperMapV1) => void;
+  /** Markdown opened by the host for this paper build session. */
+  manuscript?: string | null;
+  /** Called with built bytes and the engine report. */
+  onPaperBuild?: (result: PaperBuildResult) => void;
 }
 
 const BUILD_CONSTRAINED_ROLES = new Set<PaperRole>([
@@ -49,6 +55,10 @@ function roleStyleConflicts(map: PaperMapV1): RoleStyleConflict[] {
   return conflicts;
 }
 
+function hasNonParagraphRoleStyle(map: PaperMapV1): boolean {
+  return Object.values(map.roles).some(proposal => proposal.style.kind !== "paragraph");
+}
+
 function selectionsForMap(map: PaperMapV1): Partial<Record<PaperRole, string>> {
   const selections: Partial<Record<PaperRole, string>> = {};
   for (const [role, proposal] of Object.entries(map.roles) as [PaperRole, PaperRoleProposal][]) {
@@ -57,12 +67,14 @@ function selectionsForMap(map: PaperMapV1): Partial<Record<PaperRole, string>> {
   return selections;
 }
 
-export function PaperPanel({ onPaperMap }: PaperPanelProps = {}): JSX.Element {
-  const { engine, store, state, capabilities, onError, t } = useHwpEditorContext();
+export function PaperPanel({ onPaperMap, manuscript = null, onPaperBuild }: PaperPanelProps = {}): JSX.Element {
+  const { engine, store, state, envelope, capabilities, editable, onError, t } = useHwpEditorContext();
   const status = paperInspectStatus(engine, capabilities);
   const reviewStatus = paperReviewStatus(capabilities);
   const [map, setMap] = useState<PaperMapV1 | null>(null);
+  const [inspectedTemplate, setInspectedTemplate] = useState<DocumentHandle | null>(null);
   const [selectedStyleIds, setSelectedStyleIds] = useState<Partial<Record<PaperRole, string>>>({});
+  const [roleForSelection, setRoleForSelection] = useState<PaperRole | "">("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ReturnType<typeof toEditorError> | null>(null);
   const generation = useRef(0);
@@ -72,7 +84,9 @@ export function PaperPanel({ onPaperMap }: PaperPanelProps = {}): JSX.Element {
   useEffect(() => {
     generation.current += 1;
     setMap(null);
+    setInspectedTemplate(null);
     setSelectedStyleIds({});
+    setRoleForSelection("");
     setBusy(false);
     setError(null);
   }, [document]);
@@ -99,6 +113,7 @@ export function PaperPanel({ onPaperMap }: PaperPanelProps = {}): JSX.Element {
     }
     if (generation.current === current && store.getState().document === document) {
       setMap(result);
+      setInspectedTemplate(document);
       setSelectedStyleIds(selectionsForMap(result));
       onPaperMap?.(result);
     }
@@ -111,6 +126,22 @@ export function PaperPanel({ onPaperMap }: PaperPanelProps = {}): JSX.Element {
       .map(style => [style.id, style] as const),
   ).values());
   const conflicts = map === null ? [] : roleStyleConflicts(map);
+  const exportBlocked = map === null || conflicts.length > 0 || hasNonParagraphRoleStyle(map);
+  const selected = envelope === null ? [] : selectedParagraphs(envelope, state);
+  const roleProposal = map === null || roleForSelection === "" ? undefined : map.roles[roleForSelection];
+  const canTagSelection = editable && selected.length > 0 && roleProposal?.style.kind === "paragraph";
+
+  const tagSelection = (): void => {
+    if (!canTagSelection || roleProposal === undefined) return;
+    store.dispatch({
+      type: "queueOps",
+      ops: selected.map(paragraph => ({
+        kind: "apply-style" as const,
+        address: paragraphAddress(paragraph),
+        style: roleProposal.style.id,
+      })),
+    });
+  };
 
   const confirmRole = (role: PaperRole, selectedStyle: PaperStyle): void => {
     if (map === null || !reviewStatus.supported || selectedStyle.kind !== "paragraph" || conflictForRoleStyle(map, role, selectedStyle) !== null) return;
@@ -140,7 +171,7 @@ export function PaperPanel({ onPaperMap }: PaperPanelProps = {}): JSX.Element {
   };
 
   const exportMap = (): void => {
-    if (map !== null && roleStyleConflicts(map).length === 0) onPaperMap?.(map);
+    if (map !== null && !exportBlocked) onPaperMap?.(map);
   };
 
   const renderRole = (role: PaperRole, proposal?: PaperRoleProposal): JSX.Element => {
@@ -244,7 +275,7 @@ export function PaperPanel({ onPaperMap }: PaperPanelProps = {}): JSX.Element {
                 <button
                   type="button"
                   className="hwped-btn hwped-btn-primary"
-                  disabled={conflicts.length > 0}
+                  disabled={exportBlocked}
                   onClick={exportMap}
                 >
                   {t("paper.exportMap")}
@@ -282,6 +313,38 @@ export function PaperPanel({ onPaperMap }: PaperPanelProps = {}): JSX.Element {
               </section>
             </>
           )}
+          <section>
+            <h3>{t("paper.tagSelection")}</h3>
+            <p className="hwped-hint">{t("paper.tagSelectionHint")}</p>
+            <div className="hwped-field">
+              <label className="hwped-label" htmlFor={`${idPrefix}-role-selection`}>{t("paper.tagSelectionRole")}</label>
+              <select
+                className="hwped-input"
+                id={`${idPrefix}-role-selection`}
+                value={roleForSelection}
+                disabled={map === null || !editable}
+                onChange={event => setRoleForSelection(event.currentTarget.value as PaperRole | "")}
+              >
+                <option value="">{t("paper.chooseRole")}</option>
+                {PAPER_ROLES.map(role => (
+                  <option value={role} key={role} disabled={map?.roles[role]?.style.kind !== "paragraph"}>
+                    {role}
+                  </option>
+                ))}
+              </select>
+            </div>
+            {selected.length === 0 && <p className="hwped-hint">{t("paper.tagSelectionNoParagraph")}</p>}
+            <button type="button" className="hwped-btn" disabled={!canTagSelection} onClick={tagSelection}>
+              {t("paper.tagSelectionApply")}
+            </button>
+          </section>
+          <PaperBuildControls
+            template={inspectedTemplate}
+            map={map}
+            mapBuildable={!exportBlocked}
+            manuscript={manuscript}
+          {...(onPaperBuild === undefined ? {} : { onPaperBuild })}
+          />
         </>
       )}
       {error !== null && <ErrorLine prefix={t("error.prefix.paper")} {...error} />}
