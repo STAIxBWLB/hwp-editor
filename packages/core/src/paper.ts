@@ -117,6 +117,10 @@ export interface PaperMapV1 {
   sample_body: PaperBodyRange | null;
   header_footer_slots: PaperFurnitureSlot[];
   summary: PaperSummary;
+  caption_label?: Partial<Record<"figure" | "table" | "equation" | "section", string>>;
+  caption_placement?: Partial<Record<"figure" | "table", "left" | "right" | "top" | "bottom">>;
+  caption_en_layout?: "same_line_brackets" | "next_line";
+  number_by_section?: boolean;
 }
 
 export function paperVersionSupported(version: string): boolean {
@@ -221,12 +225,48 @@ function parseSummary(raw: unknown): void {
   }
 }
 
+function parseCaptionLabel(raw: unknown): void {
+  const value = object(raw, "caption_label");
+  const keys = ["figure", "table", "equation", "section"] as const;
+  checkKeys(value, "caption_label", [], keys);
+  for (const key of keys) {
+    if (!Object.hasOwn(value, key)) continue;
+    const label = string(value[key], `caption_label.${key}`);
+    const length = Array.from(label).length;
+    if (length < 1 || length > 128) invalid(`caption_label.${key}`);
+  }
+}
+
+function parseCaptionPlacement(raw: unknown): void {
+  const value = object(raw, "caption_placement");
+  const keys = ["figure", "table"] as const;
+  checkKeys(value, "caption_placement", [], keys);
+  for (const key of keys) {
+    if (!Object.hasOwn(value, key)) continue;
+    const placement = value[key];
+    if (typeof placement !== "string" || !["left", "right", "top", "bottom"].includes(placement)) {
+      invalid(`caption_placement.${key}`);
+    }
+  }
+}
+
 /** Validate paper-map-v1 and return the original object without projecting it. */
 export function parsePaperMap(raw: unknown): PaperMapV1 {
   const value = object(raw, "map");
-  checkKeys(value, "map", ["contract", "template_sha256", "roles", "missing", "unmapped", "sections", "sample_body", "header_footer_slots", "summary"]);
+  checkKeys(
+    value,
+    "map",
+    ["contract", "template_sha256", "roles", "missing", "unmapped", "sections", "sample_body", "header_footer_slots", "summary"],
+    ["caption_label", "caption_placement", "caption_en_layout", "number_by_section"],
+  );
   if (value.contract !== "paper-map-v1") invalid("contract");
   if (typeof value.template_sha256 !== "string" || !/^[0-9a-f]{64}$/i.test(value.template_sha256)) invalid("template_sha256");
+  if (Object.hasOwn(value, "caption_label")) parseCaptionLabel(value.caption_label);
+  if (Object.hasOwn(value, "caption_placement")) parseCaptionPlacement(value.caption_placement);
+  if (Object.hasOwn(value, "caption_en_layout") && value.caption_en_layout !== "same_line_brackets" && value.caption_en_layout !== "next_line") {
+    invalid("caption_en_layout");
+  }
+  if (Object.hasOwn(value, "number_by_section") && typeof value.number_by_section !== "boolean") invalid("number_by_section");
 
   const roles = object(value.roles, "roles");
   for (const [key, proposal] of Object.entries(roles)) {

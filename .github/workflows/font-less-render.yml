@@ -32,7 +32,7 @@ concurrency:
 env:
   # Same released agent-hwp binary as e2e.yml; move these pins together. Only
   # `ahwp-` assets and the `ahwp` command exist in this release (#171).
-  HWP_CLI_TAG: v2.5.0
+  HWP_CLI_TAG: v2.6.0
 
 jobs:
   font-less-render:

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
@@ -79,12 +80,13 @@ const describeRealPaper = paperBinaryAvailable
 describeRealPaper("paper inspect with real agent-hwp >= 2.5.0", () => {
   it("inspects the seeded paper template and retains its source hash", async () => {
     const source = await readFile(join(process.cwd(), "../../apps/playground/fixtures/paper-template-demo.hwpx"));
+    const sourceHash = createHash("sha256").update(source).digest("hex");
     const result = await createCliEngine({ bin: BIN }).paperInspect({
       name: "paper-template-demo.hwpx",
       data: new Uint8Array(source),
     });
     expect(result.contract).toBe("paper-map-v1");
     expect(result.roles.title_en?.style.name).toBe("title_en");
-    expect(result.template_sha256).toBe("fb4c42467444850341cf433faa164825af1bd00da274b81d1e0e306d6fa442b3");
+    expect(result.template_sha256).toBe(sourceHash);
   });
 });

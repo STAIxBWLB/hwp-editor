@@ -36,7 +36,7 @@ env:
   #
   # Exercise the released `ahwp` binary within the supported 2.x window.
   # Hosts on 1.x keep the compatibility fallback in cli-engine.ts (#171).
-  HWP_CLI_TAG: v2.5.0
+  HWP_CLI_TAG: v2.6.0
 
 jobs:
   # NON-GATING BY CONSTRUCTION.

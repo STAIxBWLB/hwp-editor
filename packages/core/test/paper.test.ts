@@ -16,6 +16,42 @@ describe("paper-map-v1", () => {
     expect(parsed.template_sha256).toBe("fb4c42467444850341cf433faa164825af1bd00da274b81d1e0e306d6fa442b3");
   });
 
+  it("accepts and preserves optional paper-map-v1 fields from agent-hwp 2.6.0", () => {
+    const map = {
+      ...(fixture as Record<string, unknown>),
+      caption_label: { figure: "Fig.", table: "Table", equation: "Eq.", section: "Section" },
+      caption_placement: { figure: "top", table: "bottom" },
+      caption_en_layout: "next_line",
+      number_by_section: true,
+    };
+
+    const parsed = parsePaperMap(map);
+    expect(parsed).toBe(map);
+    expect(parsed.caption_label).toEqual({ figure: "Fig.", table: "Table", equation: "Eq.", section: "Section" });
+    expect(parsed.caption_placement).toEqual({ figure: "top", table: "bottom" });
+    expect(parsed.caption_en_layout).toBe("next_line");
+    expect(parsed.number_by_section).toBe(true);
+  });
+
+  it("validates optional paper-map-v1 fields against the 2.6.0 schema", () => {
+    const map = {
+      ...(fixture as Record<string, unknown>),
+      caption_label: {},
+      caption_placement: {},
+      caption_en_layout: "same_line_brackets",
+      number_by_section: false,
+    };
+
+    expect(() => parsePaperMap({ ...map, caption_label: { figure: "" } })).toThrow(/caption_label\.figure/);
+    expect(() => parsePaperMap({ ...map, caption_label: { figure: "x".repeat(129) } })).toThrow(/caption_label\.figure/);
+    expect(() => parsePaperMap({ ...map, caption_label: { other: "x" } })).toThrow(/caption_label\.other/);
+    expect(() => parsePaperMap({ ...map, caption_placement: { figure: "center" } })).toThrow(/caption_placement\.figure/);
+    expect(() => parsePaperMap({ ...map, caption_placement: { equation: "top" } })).toThrow(/caption_placement\.equation/);
+    expect(() => parsePaperMap({ ...map, caption_en_layout: "same_line" })).toThrow(/caption_en_layout/);
+    expect(() => parsePaperMap({ ...map, number_by_section: 1 })).toThrow(/number_by_section/);
+    expect(() => parsePaperMap({ ...map, future_paper_option: true })).toThrow(/map\.future_paper_option/);
+  });
+
   it("refuses a wrong contract, a missing required key, and an unknown role", () => {
     const map = fixture as Record<string, unknown>;
     expect(() => parsePaperMap({ ...map, contract: "paper-map-v2" })).toThrow(/contract/);
