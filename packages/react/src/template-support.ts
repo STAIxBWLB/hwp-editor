@@ -1,5 +1,5 @@
 import type { Capabilities, HwpEngine } from "@hwp-editor/core";
-import { templateVersionSupported } from "@hwp-editor/core";
+import { PAPER_MIN_VERSION, paperVersionSupported, templateVersionSupported } from "@hwp-editor/core";
 import type { TemplateMethod } from "@hwp-editor/core";
 import { TEMPLATE_MIN_VERSION } from "@hwp-editor/core";
 import type { MessageKey, TFunction } from "./messages.js";
@@ -39,5 +39,27 @@ export function templateStatusReason(
   const label = t(METHOD_LABEL_KEYS[method]);
   if (status.reason === "missing") return t("templates.methodMissing", { method: label });
   if (status.reason === "unadvertised") return t("templates.methodUnadvertised", { method: label });
+  return "";
+}
+
+export function paperInspectStatus(
+  engine: HwpEngine,
+  capabilities: Capabilities | null,
+): { supported: boolean; reason: "version" | "missing" | "unadvertised" | null } {
+  if (!paperVersionSupported(capabilities?.version ?? "")) return { supported: false, reason: "version" };
+  if (typeof engine.paperInspect !== "function") return { supported: false, reason: "missing" };
+  if (capabilities?.paperMethods === undefined || !capabilities.paperMethods.includes("inspect")) {
+    return { supported: false, reason: "unadvertised" };
+  }
+  return { supported: true, reason: null };
+}
+
+export function paperStatusReason(
+  t: TFunction,
+  status: ReturnType<typeof paperInspectStatus>,
+): string {
+  if (status.reason === "version") return t("paper.versionRequired", { version: PAPER_MIN_VERSION });
+  if (status.reason === "missing") return t("paper.commandMissing");
+  if (status.reason === "unadvertised") return t("paper.commandUnadvertised");
   return "";
 }

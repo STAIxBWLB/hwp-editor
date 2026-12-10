@@ -32,6 +32,7 @@ import type { DocumentSpecV2 } from "./generated/document-spec-v2.js";
 import type { TemplateDataV1, TemplateSpecV1 } from "./spec.js";
 import type { LintProfile } from "./templates.js";
 import { parseEmbeddedTemplates, parseFillReport, parseLintReport, parseTemplateInputs, parseTemplateMethods, parseTemplateReport, reportObject, reportString } from "./templates.js";
+import { parsePaperMap, parsePaperMethods } from "./paper.js";
 import type {
   ComposeRequest,
   ComposeResponse,
@@ -248,6 +249,16 @@ export function createHttpEngine(
     }
   }
 
+  async function paperRequest<T>(route: string, init: RequestInit): Promise<T> {
+    try { return await request<T>(route, init); }
+    catch (error) {
+      if (error instanceof HwpEngineError && error.status === 404) throw new HwpEngineError("unavailable", `Paper inspection ${route} is unsupported by this host; upgrade the host adapter to the paper-map-v1 API and retry.`, { cause: error });
+      if (error instanceof SyntaxError) throw new HwpEngineError("failed", `Paper inspection ${route} returned invalid JSON; upgrade the host adapter to the agent-hwp 2.5.0 contract and retry.`, { cause: error });
+      if (error instanceof TypeError) throw new HwpEngineError("unavailable", `Paper inspection request ${route} could not reach the host; check the engine base URL and connection, then retry.`, { cause: error });
+      throw error;
+    }
+  }
+
   function jsonRequest<T>(path: string, body: unknown): Promise<T> {
     return templateRequest<T>(path, {
       method: "POST",
@@ -330,6 +341,11 @@ export function createHttpEngine(
         throw error;
       }
       return parseStyleTableResponse(raw);
+    },
+
+    async paperInspect(document) {
+      const raw = await paperRequest<unknown>("/paper-inspect", { method: "POST", body: fileForm(document) });
+      return parsePaperMap(raw);
     },
 
     async render(document, options = {}) {
@@ -432,10 +448,13 @@ export function createHttpEngine(
     async capabilities(): Promise<Capabilities> {
       const raw = reportObject(await request<unknown>("/capabilities", { method: "GET" }), "capabilities");
       const methods = raw.templateMethods === undefined ? [] : parseTemplateMethods(raw.templateMethods);
+      const paperMethods = raw.paperMethods === undefined ? [] : parsePaperMethods(raw.paperMethods);
       const { formBindings, imageAssets, styles, ...rest } = raw as unknown as Capabilities;
+      delete rest.paperMethods;
       return {
         ...rest,
         templateMethods: methods,
+        paperMethods,
         ...(formBindings === "v1" && formBindingSupported(raw.version as string) ? { formBindings: "v1" as const } : {}),
         ...(imageAssets === "v1" ? { imageAssets: "v1" as const } : {}),
         // Narrowed rather than passed through: a host that answers anything

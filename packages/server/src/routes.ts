@@ -38,6 +38,9 @@ import {
   sanitizeEditReport,
   reportRefusalFields,
   withoutPaths,
+  parsePaperMap,
+  PAPER_METHODS,
+  paperVersionSupported,
   type ImageAsset,
   type EditReport,
 } from "@hwp-editor/core";
@@ -65,7 +68,7 @@ import { createCliEngine, HwpCliError, type CliEngine } from "./cli-engine.js";
 import { createSessionStore, SessionNotFoundError, type SessionStore } from "./session.js";
 
 /** Supported actions; the runtime guard and `HwpAction` share this list. */
-const ACTION_LIST = ["form-discovery", "form-bindings", "read", "render", "edit", "compose", "validate", "capabilities", "styles", "slots", "fill", "lint", "template", "templates", "create"] as const;
+const ACTION_LIST = ["form-discovery", "form-bindings", "read", "render", "edit", "compose", "validate", "capabilities", "styles", "paper-inspect", "slots", "fill", "lint", "template", "templates", "create"] as const;
 
 /** One supported action name the handler dispatches on. */
 export type HwpAction = (typeof ACTION_LIST)[number];
@@ -559,12 +562,25 @@ export function createHwpEditorHandler(opts: RoutesOptions = {}): HwpEditorHandl
     ));
   }
 
+  async function handlePaperInspect(req: Request, scope: string): Promise<Response> {
+    await requirePaperInspect();
+    const { document } = await formDocument(req);
+    const map = cli !== null
+      ? await cli.paperInspect(document, { signal: req.signal, scope })
+      : await engine.paperInspect!(document);
+    return json(validated(map, parsePaperMap));
+  }
+
   async function handleCapabilities(): Promise<Response> {
     const caps = await engine.capabilities();
     const body: Capabilities = {
       ...caps,
       templateMethods: templateVersionSupported(caps.version)
         ? (caps.templateMethods ?? TEMPLATE_METHODS.filter(method => typeof engine[method] === "function")) : [],
+      paperMethods: paperVersionSupported(caps.version)
+        && typeof engine.paperInspect === "function"
+        && (caps.paperMethods === undefined || caps.paperMethods.includes("inspect"))
+        ? [...PAPER_METHODS] : [],
     };
     // Both halves must hold: a binary at the floor AND an engine that answers
     // the method. A host claiming `styles` without the method would leave the
@@ -604,6 +620,14 @@ export function createHwpEditorHandler(opts: RoutesOptions = {}): HwpEditorHandl
     const caps = await engine.capabilities();
     if (!stylesVersionSupported(caps.version) || caps.styles !== "v1") {
       throw new HwpCliError("unavailable", "styles requires agent-hwp 1.4.0 and host support; upgrade the binary and host adapter.");
+    }
+  }
+
+  async function requirePaperInspect(): Promise<void> {
+    if (typeof engine.paperInspect !== "function") throw new HwpCliError("unavailable", "paper inspection is unsupported by this host; upgrade the host adapter to agent-hwp 2.5.0 paper-map-v1 support.");
+    const caps = await engine.capabilities();
+    if (!paperVersionSupported(caps.version) || (caps.paperMethods !== undefined && !caps.paperMethods.includes("inspect"))) {
+      throw new HwpCliError("unavailable", "paper inspection requires agent-hwp 2.5.0 and host command support; upgrade the binary and host adapter, then retry.");
     }
   }
 
@@ -714,6 +738,8 @@ export function createHwpEditorHandler(opts: RoutesOptions = {}): HwpEditorHandl
           return await handleRead(req, scope);
         case "styles":
           return await handleStyles(req, scope);
+        case "paper-inspect":
+          return await handlePaperInspect(req, scope);
         case "render":
           return await handleRender(req, scope);
         case "edit":

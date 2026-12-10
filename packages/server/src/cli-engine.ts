@@ -1,7 +1,7 @@
 import { createFormCommands } from "./form-engine.js";
 import { formBindingSupported, type FormDiscovery, type FormBindingPlan, type FormApplyOptions, type FormApplyResult } from "@hwp-editor/core";
-import { createTemplateCommands } from "./template-engine.js";
-import { classifyEditRefusal, classifyInsertionRefusal, editRefusalMarker, engineErrorReason, FILE_LINE_HEAD, insertionRefusalLine, STOPPED_WITHOUT_DIAGNOSTIC, unclassifiedEditLine, type EditRefusalKind, type InsertionRefusal, TEMPLATE_METHODS, templateVersionSupported, parseEditReport, refusalCodesSupported, reportRefusalFields, sanitizeEditReport, presetBatchOptions, readPresetBatch, type EditReport, type TemplateInputs, type FillResult, type LintReport, type LintProfile, type EmbeddedTemplate, type TemplateSpecV1, type TemplateDataV1 } from "@hwp-editor/core";
+import { createPaperCommands, createTemplateCommands } from "./template-engine.js";
+import { classifyEditRefusal, classifyInsertionRefusal, editRefusalMarker, engineErrorReason, FILE_LINE_HEAD, insertionRefusalLine, STOPPED_WITHOUT_DIAGNOSTIC, unclassifiedEditLine, type EditRefusalKind, type InsertionRefusal, TEMPLATE_METHODS, templateVersionSupported, PAPER_METHODS, paperVersionSupported, parseEditReport, refusalCodesSupported, reportRefusalFields, sanitizeEditReport, presetBatchOptions, readPresetBatch, type EditReport, type TemplateInputs, type FillResult, type LintReport, type LintProfile, type EmbeddedTemplate, type TemplateSpecV1, type TemplateDataV1, type PaperMapV1 } from "@hwp-editor/core";
 /**
  * CliEngine — HwpEngine implementation that shells out to the hwp-cli binary.
  *
@@ -357,6 +357,8 @@ export interface CliEngine extends HwpEngine {
    * the binary does not have.
    */
   styles(document: DocumentHandle, call?: CliCallOptions): Promise<StyleTable>;
+  /** Paper-map inspection requires agent-hwp >= 2.5.0. */
+  paperInspect(document: DocumentHandle, call?: CliCallOptions): Promise<PaperMapV1>;
 
   /**
    * Full read pipeline: cat --with-segments plus fields/bookmarks/slots/info.
@@ -1570,6 +1572,21 @@ export function createCliEngine(opts: CliEngineOptions = {}): CliEngine {
       return result.stdout;
     },
   });
+  const paperCommands = createPaperCommands({
+    version: ensureVersion, work: withWorkDir, stage,
+    async run(args, call) {
+      const result = await runCliOk(await binPath(), args, timeoutMs, opts.locale, call?.signal).catch(error => {
+        try { return rethrowProtected(error); }
+        catch (failure) {
+          if (failure instanceof HwpCliError && failure.reason === "failed") {
+            throw new HwpCliError("failed", "ahwp paper inspect could not inspect this template; check that it opens with ahwp info, then retry with agent-hwp 2.5.0.", failure.stderr, failure.detail);
+          }
+          throw failure;
+        }
+      });
+      return result.stdout;
+    },
+  });
   const formCommands = createFormCommands({
     version: ensureVersion, work: withWorkDir, stage,
     async run(args, call) {
@@ -1578,6 +1595,7 @@ export function createCliEngine(opts: CliEngineOptions = {}): CliEngine {
   });
   const engine: CliEngine = {
     ...templateCommands,
+    ...paperCommands,
     ...formCommands,
     async read(document, call) {
       return (await describe(document, call)).envelope;
@@ -1986,6 +2004,7 @@ export function createCliEngine(opts: CliEngineOptions = {}): CliEngine {
         ...(stylesVersionSupported(version) ? { styles: "v1" as const } : {}),
         formats: ["hwp", "hwpx"],
         templateMethods: templateVersionSupported(version) ? [...TEMPLATE_METHODS] : [],
+        paperMethods: paperVersionSupported(version) ? [...PAPER_METHODS] : [],
         // Gated like templateMethods (#58 item 9): the upload grammar was
         // verified against 1.4.0 only, so an older host must not advertise it.
         ...(imageAssetsVersionSupported(version) ? { imageAssets: "v1" as const } : {}),

@@ -16,6 +16,8 @@ export { SegmentInspector } from "./SegmentInspector.js";
 export { StylesPanel } from "./StylesPanel.js";
 export { TableGrid } from "./TableGrid.js";
 export { FieldsPanel } from "./FieldsPanel.js";
+export { PaperPanel } from "./PaperPanel.js";
+export type { PaperPanelProps } from "./PaperPanel.js";
 export { ComposePanel } from "./ComposePanel.js";
 export type { ComposePanelProps } from "./ComposePanel.js";
 export { ComponentsPanel, componentsSupportReason } from "./ComponentsPanel.js";

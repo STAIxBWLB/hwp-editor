@@ -466,11 +466,13 @@ describe("capabilities", () => {
     const { bin } = createFakeBin({ version: "0.20.0" });
     const engine = createCliEngine({ bin });
     // Below 1.4.0, the version the upload grammar was verified against, no
-    // imageAssets is advertised (#58 item 9), like templateMethods.
+    // imageAssets is advertised (#58 item 9), like templateMethods; paper
+    // inspection is not advertised below the 2.5.0 floor.
     await expect(engine.capabilities()).resolves.toEqual({
       version: "0.20.0",
       editable: true,
       templateMethods: [],
+      paperMethods: [],
       editOps: "v1",
       formats: ["hwp", "hwpx"],
     });

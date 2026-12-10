@@ -1,0 +1,272 @@
+{
+  "contract": "paper-map-v1",
+  "template_sha256": "fb4c42467444850341cf433faa164825af1bd00da274b81d1e0e306d6fa442b3",
+  "roles": {
+    "title_en": {
+      "style": {
+        "id": 20,
+        "name": "title_en",
+        "english_name": "title_en",
+        "kind": "paragraph",
+        "body_paragraphs": 1
+      },
+      "confidence": "high",
+      "evidence": "name"
+    },
+    "author": {
+      "style": {
+        "id": 11,
+        "name": "authors",
+        "english_name": "authors",
+        "kind": "paragraph",
+        "body_paragraphs": 1
+      },
+      "confidence": "high",
+      "evidence": "name"
+    },
+    "affiliation": {
+      "style": {
+        "id": 10,
+        "name": "affiliation",
+        "english_name": "affiliation",
+        "kind": "paragraph",
+        "body_paragraphs": 1
+      },
+      "confidence": "high",
+      "evidence": "name"
+    },
+    "abstract_en": {
+      "style": {
+        "id": 7,
+        "name": "abstract_en",
+        "english_name": "abstract_en",
+        "kind": "paragraph",
+        "body_paragraphs": 1
+      },
+      "confidence": "high",
+      "evidence": "name"
+    },
+    "keywords": {
+      "style": {
+        "id": 17,
+        "name": "keywords",
+        "english_name": "keywords",
+        "kind": "paragraph",
+        "body_paragraphs": 1
+      },
+      "confidence": "high",
+      "evidence": "name"
+    },
+    "heading1": {
+      "style": {
+        "id": 15,
+        "name": "heading1",
+        "english_name": "heading1",
+        "kind": "paragraph",
+        "body_paragraphs": 1
+      },
+      "confidence": "high",
+      "evidence": "name"
+    },
+    "heading2": {
+      "style": {
+        "id": 16,
+        "name": "heading2",
+        "english_name": "heading2",
+        "kind": "paragraph",
+        "body_paragraphs": 1
+      },
+      "confidence": "high",
+      "evidence": "name"
+    },
+    "body": {
+      "style": {
+        "id": 12,
+        "name": "body",
+        "english_name": "body",
+        "kind": "paragraph",
+        "body_paragraphs": 1
+      },
+      "confidence": "high",
+      "evidence": "name"
+    },
+    "caption_figure": {
+      "style": {
+        "id": 14,
+        "name": "figure_caption",
+        "english_name": "figure_caption",
+        "kind": "paragraph",
+        "body_paragraphs": 1
+      },
+      "confidence": "high",
+      "evidence": "name"
+    },
+    "caption_table": {
+      "style": {
+        "id": 19,
+        "name": "table_caption",
+        "english_name": "table_caption",
+        "kind": "paragraph",
+        "body_paragraphs": 1
+      },
+      "confidence": "high",
+      "evidence": "name"
+    },
+    "equation": {
+      "style": {
+        "id": 13,
+        "name": "equation",
+        "english_name": "equation",
+        "kind": "paragraph",
+        "body_paragraphs": 1
+      },
+      "confidence": "high",
+      "evidence": "name"
+    },
+    "acknowledgement": {
+      "style": {
+        "id": 9,
+        "name": "acknowledgement",
+        "english_name": "acknowledgement",
+        "kind": "paragraph",
+        "body_paragraphs": 1
+      },
+      "confidence": "high",
+      "evidence": "name"
+    },
+    "reference": {
+      "style": {
+        "id": 18,
+        "name": "references",
+        "english_name": "references",
+        "kind": "paragraph",
+        "body_paragraphs": 1
+      },
+      "confidence": "high",
+      "evidence": "name"
+    }
+  },
+  "missing": [
+    "title",
+    "author_en",
+    "affiliation_en",
+    "abstract_heading",
+    "abstract",
+    "keywords_en",
+    "heading3",
+    "heading4",
+    "body_first",
+    "caption_equation",
+    "table_text",
+    "footnote",
+    "reference_heading",
+    "appendix_heading",
+    "bio_heading",
+    "bio"
+  ],
+  "unmapped": [
+    {
+      "id": 0,
+      "name": "바탕글",
+      "english_name": "Normal",
+      "kind": "paragraph",
+      "body_paragraphs": 1
+    },
+    {
+      "id": 1,
+      "name": "개요 1",
+      "english_name": "Outline 1",
+      "kind": "paragraph",
+      "body_paragraphs": 0
+    },
+    {
+      "id": 2,
+      "name": "개요 2",
+      "english_name": "Outline 2",
+      "kind": "paragraph",
+      "body_paragraphs": 0
+    },
+    {
+      "id": 3,
+      "name": "개요 3",
+      "english_name": "Outline 3",
+      "kind": "paragraph",
+      "body_paragraphs": 0
+    },
+    {
+      "id": 4,
+      "name": "개요 4",
+      "english_name": "Outline 4",
+      "kind": "paragraph",
+      "body_paragraphs": 0
+    },
+    {
+      "id": 5,
+      "name": "개요 5",
+      "english_name": "Outline 5",
+      "kind": "paragraph",
+      "body_paragraphs": 0
+    },
+    {
+      "id": 6,
+      "name": "개요 6",
+      "english_name": "Outline 6",
+      "kind": "paragraph",
+      "body_paragraphs": 0
+    },
+    {
+      "id": 8,
+      "name": "abstract_ko",
+      "english_name": "abstract_ko",
+      "kind": "paragraph",
+      "body_paragraphs": 1
+    },
+    {
+      "id": 21,
+      "name": "title_ko",
+      "english_name": "title_ko",
+      "kind": "paragraph",
+      "body_paragraphs": 1
+    }
+  ],
+  "sections": [
+    {
+      "section": 0,
+      "page": {
+        "width": 59528,
+        "height": 84189,
+        "margin_left": 5669,
+        "margin_right": 5669,
+        "margin_top": 5669,
+        "margin_bottom": 5669,
+        "margin_header": 2835,
+        "margin_footer": 2835,
+        "gutter": 0,
+        "attr": 0
+      },
+      "columns": [
+        {
+          "paragraph": 0,
+          "control": 1,
+          "definition": {
+            "count": 1,
+            "kind": 0,
+            "direction": 0,
+            "same_width": true,
+            "gap": 0
+          }
+        }
+      ]
+    }
+  ],
+  "sample_body": {
+    "section": 0,
+    "start": 8,
+    "end_exclusive": 14
+  },
+  "header_footer_slots": [],
+  "summary": {
+    "title": "한국가상학술지 논문 서식 (데모)",
+    "author": "hwp-cli"
+  }
+}

@@ -13,6 +13,7 @@
  *                            fields: verify?, allowPartial?, report?,
  *                            repeated asset=<image File filename=asset.name> -> EditResponse
  *   POST {base}/styles       multipart: file=<document>            -> StylesResponse
+ *   POST {base}/paper-inspect multipart: file=<document>            -> PaperMapV1
  *   POST {base}/compose      JSON: ComposeRequest                  -> ComposeResponse
  *   POST {base}/slots        multipart: file=<document>            -> SlotsResponse
  *   POST {base}/fill         multipart: file=<document>, values=<JSON> -> FillResponse
@@ -41,6 +42,7 @@ import type { DocumentSpecV2 } from "./generated/document-spec-v2.js";
 import type { TemplateDataV1, TemplateSpecV1 } from "./spec.js";
 import type { EmbeddedTemplate, FillReport, LintReport, TemplateInputs, TemplateReport } from "./templates.js";
 import type { StyleTable } from "./styles.js";
+import type { PaperMapV1 } from "./paper.js";
 
 /** POST /read response — the `hwp cat --with-segments` envelope verbatim. */
 export type ReadResponse = CatEnvelope;
@@ -116,6 +118,9 @@ export type TemplatesResponse = EmbeddedTemplate[];
  * version and the rows, and `parseStyleTableResponse` holds this shape.
  */
 export type StylesResponse = StyleTable;
+
+/** POST /paper-inspect response — the engine-owned paper-map-v1 unchanged. */
+export type PaperInspectResponse = PaperMapV1;
 
 /** POST /validate response. */
 export type ValidateResponse = ValidationReport;

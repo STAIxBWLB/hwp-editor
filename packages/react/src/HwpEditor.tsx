@@ -21,6 +21,7 @@ import type {
   EditOp,
   ImageAsset,
   ParagraphAddress,
+  PaperMapV1,
   Segment,
   StyleTable,
   ValidationReport,
@@ -36,6 +37,7 @@ import { PRESET_LABEL, StylesPanel } from "./StylesPanel.js";
 import { TableGrid } from "./TableGrid.js";
 import { FieldsPanel } from "./FieldsPanel.js";
 import { TemplatePanel } from "./TemplatePanel.js";
+import { PaperPanel } from "./PaperPanel.js";
 import { LintPanel } from "./LintPanel.js";
 import { DocumentPanel } from "./DocumentPanel.js";
 import { ImagePanel } from "./ImagePanel.js";
@@ -97,6 +99,8 @@ export interface HwpEditorProps {
   onError?: (error: unknown) => void;
   /** Called whenever the document bytes change (applied edit, undo, compose). */
   onChange?: (document: DocumentHandle) => void;
+  /** Called with the engine's paper map after a successful inspection. */
+  onPaperMap?: (map: PaperMapV1) => void;
   /** Called when the dirty flag (pending ops queued) changes. */
   onDirtyChange?: (dirty: boolean) => void;
   className?: string;
@@ -130,7 +134,7 @@ export interface HwpEditorHandle {
   openCompose(): void;
 }
 
-type SideTab = "forms" | "para" | "styles" | "table" | "fields" | "templates" | "components" | "lint" | "document" | "images";
+type SideTab = "forms" | "para" | "styles" | "table" | "fields" | "templates" | "paper" | "components" | "lint" | "document" | "images";
 
 /**
  * Every paragraph the current selection covers, in document order.
@@ -229,6 +233,7 @@ export const HwpEditor = forwardRef<HwpEditorHandle, HwpEditorProps>(
       onReady,
       onError,
       onChange,
+      onPaperMap,
       onDirtyChange,
       className,
       style,
@@ -247,13 +252,13 @@ export const HwpEditor = forwardRef<HwpEditorHandle, HwpEditorProps>(
      * validate) against the same document, which is worst on exactly the
      * multi-megabyte documents BUG-06's chunked codec was added to serve.
      */
-    const cbRef = useRef({ onReady, onError, onChange, onDirtyChange });
+    const cbRef = useRef({ onReady, onError, onChange, onDirtyChange, onPaperMap });
     // No dependency array on purpose: this runs after EVERY render, so a
     // dispatcher fired later always reaches the host's latest identity rather
     // than a mount-time closure. Declared above the load effect because React
     // runs a component's effects in declaration order.
     useEffect(() => {
-      cbRef.current = { onReady, onError, onChange, onDirtyChange };
+      cbRef.current = { onReady, onError, onChange, onDirtyChange, onPaperMap };
     });
 
     // Forward-only dispatchers, stable for the component's lifetime. They
@@ -270,6 +275,9 @@ export const HwpEditor = forwardRef<HwpEditorHandle, HwpEditorProps>(
     }, []);
     const emitDirty = useCallback((dirty: boolean): void => {
       cbRef.current.onDirtyChange?.(dirty);
+    }, []);
+    const emitPaperMap = useCallback((map: PaperMapV1): void => {
+      cbRef.current.onPaperMap?.(map);
     }, []);
 
     const t = useMemo(() => createT(locale, messages), [locale, messages]);
@@ -1630,6 +1638,7 @@ export const HwpEditor = forwardRef<HwpEditorHandle, HwpEditorProps>(
                     ["table", t("tabs.table")],
                     ["fields", t("tabs.fields")],
                     ["templates", t("tabs.templates")],
+                    ["paper", t("tabs.paper")],
                     ["forms", t("tabs.forms")],
                     ["components", t("tabs.components")],
                     ["lint", t("tabs.lint")],
@@ -1657,6 +1666,7 @@ export const HwpEditor = forwardRef<HwpEditorHandle, HwpEditorProps>(
               {tab === "table" && <TableGrid />}
               {tab === "fields" && <FieldsPanel />}
               {tab === "templates" && <TemplatePanel />}
+              {tab === "paper" && <PaperPanel onPaperMap={emitPaperMap} />}
               {tab === "forms" && formDiscovery !== null && <FormPanel discovery={formDiscovery} />}
               {tab === "components" && (
                 <ComponentsPanel

@@ -7,9 +7,9 @@
  * editor immediately.
  */
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { createHttpEngine } from "@hwp-editor/core";
-import type { DocumentHandle } from "@hwp-editor/core";
+import type { DocumentHandle, PaperMapV1 } from "@hwp-editor/core";
 import { HwpEditor } from "@hwp-editor/react";
 import "@hwp-editor/react/style.css";
 
@@ -20,6 +20,19 @@ export default function EditorPage() {
   const [selected, setSelected] = useState<string>("");
   const [file, setFile] = useState<DocumentHandle | null>(null);
   const [fetchError, setFetchError] = useState<string | null>(null);
+
+  const downloadPaperMap = useCallback((map: PaperMapV1): void => {
+    const name = (file?.name ?? "document").split(/[\\/]/).at(-1)?.replace(/\.(?:hwp|hwpx)$/i, "") || "document";
+    const blob = new Blob([`${JSON.stringify(map, null, 2)}\n`], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const link = window.document.createElement("a");
+    link.href = url;
+    link.download = `${name}.paper-map.json`;
+    window.document.body.append(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 0);
+  }, [file]);
 
   useEffect(() => {
     fetch("/fixtures/manifest.json")
@@ -77,7 +90,7 @@ export default function EditorPage() {
         {fetchError !== null && <span role="alert">fixture 로드 실패: {fetchError}</span>}
       </header>
       <div style={{ flex: 1, minHeight: 0, marginTop: 12 }}>
-        <HwpEditor engine={engine} file={file} />
+        <HwpEditor engine={engine} file={file} onPaperMap={downloadPaperMap} />
       </div>
     </main>
   );

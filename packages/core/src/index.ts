@@ -14,6 +14,25 @@ export type {
   ValidationError,
   ValidationReport,
 } from "./engine.js";
+export { PAPER_MIN_VERSION, PAPER_METHODS, PAPER_ROLES, paperVersionSupported, parsePaperMap, parsePaperMethods } from "./paper.js";
+export type {
+  PaperBodyRange,
+  PaperBorderLine,
+  PaperColumnDefinition,
+  PaperColumns,
+  PaperConfidence,
+  PaperEvidence,
+  PaperFurnitureSlot,
+  PaperMapV1,
+  PaperMethod,
+  PaperPage,
+  PaperRole,
+  PaperRoleProposal,
+  PaperSection,
+  PaperStyle,
+  PaperStyleKind,
+  PaperSummary,
+} from "./paper.js";
 export {
   imageAssetMediaType,
   imageAssetsMatchOps,
@@ -146,6 +165,7 @@ export type {
   RenderPageWire,
   RenderResponse,
   ValidateResponse,
+  PaperInspectResponse,
 } from "./protocol.js";
 
 export { parsePageLayout, parseRenderLayouts, RENDER_LAYOUT_NEXT_STEP } from "./layout.js";
