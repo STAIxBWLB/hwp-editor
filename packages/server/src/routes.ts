@@ -41,8 +41,13 @@ import {
   parsePaperMap,
   PAPER_METHODS,
   paperVersionSupported,
+  PAPER_BUILD_MIN_VERSION,
+  paperBuildVersionSupported,
+  parsePaperBuildReport,
   type ImageAsset,
   type EditReport,
+  type PaperBuildRequest,
+  type PaperMapV1,
 } from "@hwp-editor/core";
 
 import type {
@@ -68,7 +73,7 @@ import { createCliEngine, HwpCliError, type CliEngine } from "./cli-engine.js";
 import { createSessionStore, SessionNotFoundError, type SessionStore } from "./session.js";
 
 /** Supported actions; the runtime guard and `HwpAction` share this list. */
-const ACTION_LIST = ["form-discovery", "form-bindings", "read", "render", "edit", "compose", "validate", "capabilities", "styles", "paper-inspect", "slots", "fill", "lint", "template", "templates", "create"] as const;
+const ACTION_LIST = ["form-discovery", "form-bindings", "read", "render", "edit", "compose", "validate", "capabilities", "styles", "paper-inspect", "paper-build", "slots", "fill", "lint", "template", "templates", "create"] as const;
 
 /** One supported action name the handler dispatches on. */
 export type HwpAction = (typeof ACTION_LIST)[number];
@@ -104,6 +109,7 @@ const DEFAULT_SCOPE = "default";
  * amplification, not off this number.
  */
 const DEFAULT_MAX_REQUEST_BYTES = 50 * 1024 * 1024;
+const MAX_PAPER_MANUSCRIPT_BYTES = 4 * 1024 * 1024;
 
 export interface RoutesOptions {
   /** Engine to serve; defaults to a CliEngine resolved from env/PATH. */
@@ -314,6 +320,49 @@ function formFlag(form: FormData, key: string): boolean | undefined {
   const value = form.get(key);
   if (value === null) return undefined;
   return value === "true" || value === "1";
+}
+
+async function formPaperBuildRequest(req: Request): Promise<PaperBuildRequest> {
+  let form: FormData;
+  try { form = await req.formData(); }
+  catch { throw new HwpCliError("bad_request", "expected multipart/form-data with template, map, manuscript and variant fields"); }
+
+  const allowed = new Set(["template", "map", "manuscript", "variant"]);
+  form.forEach((_value, key) => {
+    if (!allowed.has(key)) throw new HwpCliError("bad_request", `Unexpected paper build field ${key}; send template, map, manuscript and variant only.`);
+  });
+  const files = form.getAll("template");
+  if (files.length !== 1 || typeof files[0] === "string") throw new HwpCliError("bad_request", 'multipart field "template" must contain exactly one HWPX document');
+  const blob = files[0] as Blob;
+  if (blob.size === 0) throw new HwpCliError("bad_request", 'multipart field "template" is empty');
+  const templateBytes = new Uint8Array(await blob.arrayBuffer());
+  if (sniffFormat(templateBytes) === null) throw new HwpCliError("bad_request", 'multipart field "template" is not an HWP or HWPX document');
+  const templateName = "name" in blob && typeof (blob as { name?: unknown }).name === "string" && (blob as File).name !== ""
+    ? (blob as File).name : "paper-template.hwpx";
+
+  const mapValues = form.getAll("map");
+  const manuscriptValues = form.getAll("manuscript");
+  const variants = form.getAll("variant");
+  if (mapValues.length !== 1 || typeof mapValues[0] !== "string") throw new HwpCliError("bad_request", 'multipart field "map" must appear exactly once as JSON');
+  if (manuscriptValues.length !== 1 || typeof manuscriptValues[0] !== "string" || manuscriptValues[0] === "") throw new HwpCliError("bad_request", 'multipart field "manuscript" must contain Markdown text');
+  if (variants.length !== 1 || (variants[0] !== "review" && variants[0] !== "final")) throw new HwpCliError("bad_request", 'multipart field "variant" must be review or final');
+  const manuscript = manuscriptValues[0] as string;
+  if (new TextEncoder().encode(manuscript).byteLength > MAX_PAPER_MANUSCRIPT_BYTES) {
+    throw new HwpCliError("bad_request", `paper manuscript exceeds ${MAX_PAPER_MANUSCRIPT_BYTES} UTF-8 bytes; use a smaller image-free manuscript and retry.`);
+  }
+  let rawMap: unknown;
+  try { rawMap = JSON.parse(mapValues[0] as string); }
+  catch { throw new HwpCliError("bad_request", 'multipart field "map" is invalid JSON; inspect the template again and retry.'); }
+  let map: PaperMapV1;
+  try { map = parsePaperMap(rawMap); }
+  catch { throw new HwpCliError("bad_request", 'multipart field "map" is invalid; inspect the template again and retry.'); }
+  return { template: { name: templateName, data: templateBytes }, map, manuscript, variant: variants[0] as "review" | "final" };
+}
+
+function paperBuildOutputName(name: string): string {
+  const leaf = name.replace(/^.*[\\/]/u, "").replace(/\.(?:hwp|hwpx)$/iu, "");
+  const safe = leaf.replace(/[^\w.-]/gu, "_");
+  return `${safe || "paper-manuscript"}.hwpx`;
 }
 
 export function createHwpEditorHandler(opts: RoutesOptions = {}): HwpEditorHandler {
@@ -571,16 +620,32 @@ export function createHwpEditorHandler(opts: RoutesOptions = {}): HwpEditorHandl
     return json(validated(map, parsePaperMap));
   }
 
+  async function handlePaperBuild(req: Request, scope: string): Promise<Response> {
+    await requirePaperBuild();
+    const buildRequest = await formPaperBuildRequest(req);
+    const result = cli !== null
+      ? await cli.paperBuild(buildRequest, { signal: req.signal, scope })
+      : await engine.paperBuild!(buildRequest);
+    return json({
+      name: paperBuildOutputName(buildRequest.template.name),
+      dataBase64: toBase64(result.document),
+      report: validated(result.report, parsePaperBuildReport),
+    });
+  }
+
   async function handleCapabilities(): Promise<Response> {
     const caps = await engine.capabilities();
     const body: Capabilities = {
       ...caps,
       templateMethods: templateVersionSupported(caps.version)
         ? (caps.templateMethods ?? TEMPLATE_METHODS.filter(method => typeof engine[method] === "function")) : [],
-      paperMethods: paperVersionSupported(caps.version)
-        && typeof engine.paperInspect === "function"
-        && (caps.paperMethods === undefined || caps.paperMethods.includes("inspect"))
-        ? [...PAPER_METHODS] : [],
+      paperMethods: PAPER_METHODS.filter(method => method === "inspect"
+        ? paperVersionSupported(caps.version)
+          && typeof engine.paperInspect === "function"
+          && (caps.paperMethods === undefined || caps.paperMethods.includes("inspect"))
+        : paperBuildVersionSupported(caps.version)
+          && typeof engine.paperBuild === "function"
+          && (caps.paperMethods === undefined || caps.paperMethods.includes("build"))),
     };
     // Both halves must hold: a binary at the floor AND an engine that answers
     // the method. A host claiming `styles` without the method would leave the
@@ -628,6 +693,14 @@ export function createHwpEditorHandler(opts: RoutesOptions = {}): HwpEditorHandl
     const caps = await engine.capabilities();
     if (!paperVersionSupported(caps.version) || (caps.paperMethods !== undefined && !caps.paperMethods.includes("inspect"))) {
       throw new HwpCliError("unavailable", "paper inspection requires agent-hwp 2.5.0 and host command support; upgrade the binary and host adapter, then retry.");
+    }
+  }
+
+  async function requirePaperBuild(): Promise<void> {
+    if (typeof engine.paperBuild !== "function") throw new HwpCliError("unavailable", "paper build is unsupported by this host; upgrade the host adapter to paper-build-report-v1 support.");
+    const caps = await engine.capabilities();
+    if (!paperBuildVersionSupported(caps.version) || (caps.paperMethods !== undefined && !caps.paperMethods.includes("build"))) {
+      throw new HwpCliError("unavailable", `paper build requires stable agent-hwp ${PAPER_BUILD_MIN_VERSION} or newer and host command support; upgrade the binary and host adapter, then retry.`);
     }
   }
 
@@ -740,6 +813,8 @@ export function createHwpEditorHandler(opts: RoutesOptions = {}): HwpEditorHandl
           return await handleStyles(req, scope);
         case "paper-inspect":
           return await handlePaperInspect(req, scope);
+        case "paper-build":
+          return await handlePaperBuild(req, scope);
         case "render":
           return await handleRender(req, scope);
         case "edit":

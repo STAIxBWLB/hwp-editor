@@ -4,7 +4,7 @@ import type { DocumentHandle } from "./engine.js";
 export const PAPER_MIN_VERSION = "2.5.0";
 /** Reviewed role corrections are accepted by agent-hwp paper-map-v1 from 2.6.0. */
 export const PAPER_REVIEW_MIN_VERSION = "2.6.0";
-export const PAPER_METHODS = ["inspect"] as const;
+export const PAPER_METHODS = ["inspect", "build"] as const;
 export type PaperMethod = (typeof PAPER_METHODS)[number];
 
 export const PAPER_ROLES = [

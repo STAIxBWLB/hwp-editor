@@ -15,6 +15,24 @@ export type {
   ValidationReport,
 } from "./engine.js";
 export { PAPER_MIN_VERSION, PAPER_REVIEW_MIN_VERSION, PAPER_METHODS, PAPER_ROLES, paperVersionSupported, paperReviewVersionSupported, parsePaperMap, parsePaperMethods } from "./paper.js";
+export {
+  PAPER_BUILD_MIN_VERSION,
+  parsePaperBuildReport,
+  parsePaperFrontMatter,
+  paperBuildVersionSupported,
+  writePaperFrontMatter,
+} from "./paper-build.js";
+export type {
+  PaperAuthor,
+  PaperBuildReportV1,
+  PaperBuildRequest,
+  PaperBuildResult,
+  PaperBuildVariant,
+  PaperFrontMatter,
+  PaperHeader,
+  PaperManuscript,
+  PaperOmittedBlock,
+} from "./paper-build.js";
 export type {
   PaperBodyRange,
   PaperBorderLine,
@@ -166,6 +184,7 @@ export type {
   RenderResponse,
   ValidateResponse,
   PaperInspectResponse,
+  PaperBuildResponse,
 } from "./protocol.js";
 
 export { parsePageLayout, parseRenderLayouts, RENDER_LAYOUT_NEXT_STEP } from "./layout.js";
