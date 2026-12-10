@@ -2,6 +2,8 @@ import type { DocumentHandle } from "./engine.js";
 
 /** Paper inspection is available from agent-hwp 2.5.0. */
 export const PAPER_MIN_VERSION = "2.5.0";
+/** Reviewed role corrections are accepted by agent-hwp paper-map-v1 from 2.6.0. */
+export const PAPER_REVIEW_MIN_VERSION = "2.6.0";
 export const PAPER_METHODS = ["inspect"] as const;
 export type PaperMethod = (typeof PAPER_METHODS)[number];
 
@@ -15,7 +17,7 @@ export const PAPER_ROLES = [
 ] as const;
 export type PaperRole = (typeof PAPER_ROLES)[number];
 export type PaperConfidence = "high" | "low";
-export type PaperEvidence = "name" | "english_name" | "numbered_name" | "numbered_english_name";
+export type PaperEvidence = "name" | "english_name" | "numbered_name" | "numbered_english_name" | "reviewed";
 export type PaperStyleKind = "paragraph" | "character" | "unknown";
 
 export interface PaperStyle {
@@ -123,16 +125,23 @@ export interface PaperMapV1 {
   number_by_section?: boolean;
 }
 
-export function paperVersionSupported(version: string): boolean {
+function paperVersionAtLeast(version: string, required: readonly [number, number, number]): boolean {
   const match = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/.exec(version);
   if (match === null) return false;
   const actual = [Number(match[1]), Number(match[2]), Number(match[3])];
-  const required = [2, 5, 0];
   for (let index = 0; index < required.length; index += 1) {
     const difference = actual[index]! - required[index]!;
     if (difference !== 0) return difference > 0;
   }
   return match[4] === undefined;
+}
+
+export function paperVersionSupported(version: string): boolean {
+  return paperVersionAtLeast(version, [2, 5, 0]);
+}
+
+export function paperReviewVersionSupported(version: string): boolean {
+  return paperVersionAtLeast(version, [2, 6, 0]);
 }
 
 function invalid(field: string): never {
@@ -213,7 +222,7 @@ function parseProposal(raw: unknown, field: string): void {
   checkKeys(value, field, ["style", "confidence", "evidence"]);
   parseStyle(value.style, `${field}.style`);
   if (value.confidence !== "high" && value.confidence !== "low") invalid(`${field}.confidence`);
-  if (!["name", "english_name", "numbered_name", "numbered_english_name"].includes(String(value.evidence))) invalid(`${field}.evidence`);
+  if (!["name", "english_name", "numbered_name", "numbered_english_name", "reviewed"].includes(String(value.evidence))) invalid(`${field}.evidence`);
 }
 
 function parseSummary(raw: unknown): void {

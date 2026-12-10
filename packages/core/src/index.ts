@@ -14,7 +14,7 @@ export type {
   ValidationError,
   ValidationReport,
 } from "./engine.js";
-export { PAPER_MIN_VERSION, PAPER_METHODS, PAPER_ROLES, paperVersionSupported, parsePaperMap, parsePaperMethods } from "./paper.js";
+export { PAPER_MIN_VERSION, PAPER_REVIEW_MIN_VERSION, PAPER_METHODS, PAPER_ROLES, paperVersionSupported, paperReviewVersionSupported, parsePaperMap, parsePaperMethods } from "./paper.js";
 export type {
   PaperBodyRange,
   PaperBorderLine,

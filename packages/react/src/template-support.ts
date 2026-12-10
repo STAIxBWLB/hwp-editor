@@ -1,5 +1,5 @@
 import type { Capabilities, HwpEngine } from "@hwp-editor/core";
-import { PAPER_MIN_VERSION, paperVersionSupported, templateVersionSupported } from "@hwp-editor/core";
+import { PAPER_MIN_VERSION, PAPER_REVIEW_MIN_VERSION, paperReviewVersionSupported, paperVersionSupported, templateVersionSupported } from "@hwp-editor/core";
 import type { TemplateMethod } from "@hwp-editor/core";
 import { TEMPLATE_MIN_VERSION } from "@hwp-editor/core";
 import type { MessageKey, TFunction } from "./messages.js";
@@ -61,5 +61,22 @@ export function paperStatusReason(
   if (status.reason === "version") return t("paper.versionRequired", { version: PAPER_MIN_VERSION });
   if (status.reason === "missing") return t("paper.commandMissing");
   if (status.reason === "unadvertised") return t("paper.commandUnadvertised");
+  return "";
+}
+
+export function paperReviewStatus(
+  capabilities: Capabilities | null,
+): { supported: boolean; reason: "version" | null } {
+  if (!paperReviewVersionSupported(capabilities?.version ?? "")) {
+    return { supported: false, reason: "version" };
+  }
+  return { supported: true, reason: null };
+}
+
+export function paperReviewStatusReason(
+  t: TFunction,
+  status: ReturnType<typeof paperReviewStatus>,
+): string {
+  if (status.reason === "version") return t("paper.reviewVersionRequired", { version: PAPER_REVIEW_MIN_VERSION });
   return "";
 }

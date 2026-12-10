@@ -1,10 +1,11 @@
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { readFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { tmpdir } from "node:os";
 import { afterEach, describe, expect, it } from "vitest";
-import { paperVersionSupported, type PaperMapV1 } from "@hwp-editor/core";
+import { paperReviewVersionSupported, paperVersionSupported, type PaperMapV1, type PaperRole } from "@hwp-editor/core";
 import { createCliEngine, readVersionToken } from "../src/cli-engine.js";
 import { createHwpEditorHandler } from "../src/routes.js";
 import { createFakeBin, disposeFakeBins } from "./fake-bin.js";
@@ -88,5 +89,61 @@ describeRealPaper("paper inspect with real agent-hwp >= 2.5.0", () => {
     expect(result.contract).toBe("paper-map-v1");
     expect(result.roles.title_en?.style.name).toBe("title_en");
     expect(result.template_sha256).toBe(sourceHash);
+  });
+});
+
+let paperReviewBinaryAvailable = false;
+let paperReviewProbe = "";
+try {
+  const out = execFileSync(BIN, ["--version"], { encoding: "utf8" });
+  paperReviewBinaryAvailable = paperReviewVersionSupported(readVersionToken(out)?.token ?? "");
+  if (!paperReviewBinaryAvailable) paperReviewProbe = `${BIN} --version printed ${JSON.stringify(out.trim())}, and reviewed paper maps need agent-hwp >= 2.6.0`;
+} catch (error) {
+  paperReviewProbe = `${BIN} --version failed (${(error as Error).message.split("\n")[0]}); reviewed paper maps need agent-hwp >= 2.6.0`;
+}
+const describeRealPaperReview = paperReviewBinaryAvailable
+  ? describe
+  : REQUIRE_BIN
+    ? (name: string, _fn: () => void) => requiredSuiteFailure(name, paperReviewProbe)
+    : describe.skip;
+
+describeRealPaperReview("paper build with real agent-hwp >= 2.6.0", () => {
+  it("accepts a corrected role carrying reviewed evidence", async () => {
+    const templatePath = join(process.cwd(), "../../apps/playground/fixtures/paper-template-demo.hwpx");
+    const source = await readFile(templatePath);
+    const inspected = await createCliEngine({ bin: BIN }).paperInspect({
+      name: "paper-template-demo.hwpx",
+      data: new Uint8Array(source),
+    });
+    const reviewedRole: PaperRole = "title";
+    expect(inspected.missing).toContain(reviewedRole);
+    const candidate = inspected.unmapped.find(style => style.kind === "paragraph" && style.name === "title_ko");
+    expect(candidate).toBeDefined();
+
+    const corrected: PaperMapV1 = {
+      ...inspected,
+      roles: {
+        ...inspected.roles,
+        [reviewedRole]: { style: candidate!, confidence: "high", evidence: "reviewed" },
+      },
+      missing: inspected.missing.filter(role => role !== reviewedRole),
+    };
+    expect(corrected.roles[reviewedRole]?.evidence).toBe("reviewed");
+
+    const directory = await mkdtemp(join(tmpdir(), "hwp-editor-paper-review-"));
+    try {
+      const mapPath = join(directory, "corrected-map.json");
+      const manuscriptPath = join(directory, "manuscript.md");
+      const outputPath = join(directory, "built.hwpx");
+      await writeFile(mapPath, JSON.stringify(corrected));
+      await writeFile(manuscriptPath, "---\ntitle: Reviewed role acceptance\n---\n\n# 1 Introduction\n\nA short paper build check.\n");
+
+      execFileSync(BIN, ["paper", "build", "--template", templatePath, "--map", mapPath, "--from", manuscriptPath, "-o", outputPath, "--report"], {
+        encoding: "utf8",
+      });
+      expect((await readFile(outputPath)).byteLength).toBeGreaterThan(0);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
   });
 });
