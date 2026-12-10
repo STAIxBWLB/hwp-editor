@@ -31,6 +31,22 @@ function countWords(text: string): number {
   return trimmed === "" ? 0 : trimmed.split(/\s+/u).length;
 }
 
+type KeywordField = "keywords" | "keywords_en";
+type KeywordDrafts = Record<KeywordField, string>;
+
+function keywordDraftsFrom(manuscript: string | null): KeywordDrafts {
+  if (manuscript === null) return { keywords: "", keywords_en: "" };
+  try {
+    const { frontMatter } = parsePaperFrontMatter(manuscript);
+    return {
+      keywords: (frontMatter.keywords ?? []).join("\n"),
+      keywords_en: (frontMatter.keywords_en ?? []).join("\n"),
+    };
+  } catch {
+    return { keywords: "", keywords_en: "" };
+  }
+}
+
 export function PaperBuildControls({
   template,
   map,
@@ -42,6 +58,7 @@ export function PaperBuildControls({
   const status = paperBuildStatus(engine, capabilities);
   const idPrefix = useId();
   const [source, setSource] = useState<string | null>(manuscript);
+  const [keywordDrafts, setKeywordDrafts] = useState<KeywordDrafts>(() => keywordDraftsFrom(manuscript));
   const [variant, setVariant] = useState<"review" | "final">("final");
   const [busy, setBusy] = useState(false);
   const [buildResult, setBuildResult] = useState<PaperBuildResult | null>(null);
@@ -50,6 +67,7 @@ export function PaperBuildControls({
 
   useEffect(() => {
     setSource(manuscript);
+    setKeywordDrafts(keywordDraftsFrom(manuscript));
     setBuildResult(null);
     setError(null);
   }, [manuscript]);
@@ -263,11 +281,15 @@ export function PaperBuildControls({
             ] as const).map(([key, label, id]) => (
               <div className="hwped-field" key={key}>
                 <label className="hwped-label" htmlFor={id}>{t(label)}</label>
-                <textarea className="hwped-input" id={id} value={(frontMatter[key] ?? []).join("\n")}
-                  onChange={event => editFrontMatter(current => ({
-                    ...current,
-                    [key]: event.currentTarget.value.split(/\r?\n/u).map(item => item.trim()).filter(Boolean),
-                  }))} />
+                <textarea className="hwped-input" id={id} value={keywordDrafts[key]}
+                  onChange={event => {
+                    const raw = event.currentTarget.value;
+                    setKeywordDrafts(current => ({ ...current, [key]: raw }));
+                    editFrontMatter(current => ({
+                      ...current,
+                      [key]: raw.split(/\r?\n/u).map(item => item.trim()).filter(Boolean),
+                    }));
+                  }} />
                 <small>{t("paper.keywordsHint")}</small>
               </div>
             ))}

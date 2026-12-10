@@ -9,7 +9,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import type { ChangeEvent } from "react";
-import { createHttpEngine } from "@hwp-editor/core";
+import { createHttpEngine, sniffDocumentFormat } from "@hwp-editor/core";
 import type { DocumentHandle, PaperBuildResult, PaperMapV1 } from "@hwp-editor/core";
 import { HwpEditor } from "@hwp-editor/react";
 import "@hwp-editor/react/style.css";
@@ -62,11 +62,17 @@ export default function EditorPage() {
   }, []);
 
   const receivePaperBuild = useCallback((result: PaperBuildResult): void => {
+    const format = sniffDocumentFormat(result.document);
+    if (format === null) {
+      setFetchError("Paper build returned an unsupported document format.");
+      return;
+    }
     const baseName = (file?.name ?? "paper-manuscript").split(/[\\/]/).at(-1)?.replace(/\.(?:hwp|hwpx)$/i, "") || "paper-manuscript";
-    const name = `${baseName}-${result.report.variant}.hwpx`;
+    const name = `${baseName}-${result.report.variant}.${format}`;
     const output = { name, data: result.document };
     setFile(output);
     setSelected("");
+    setFetchError(null);
     const blob = new Blob([result.document as BlobPart], { type: "application/octet-stream" });
     const url = URL.createObjectURL(blob);
     const link = window.document.createElement("a");

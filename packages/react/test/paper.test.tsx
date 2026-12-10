@@ -303,6 +303,9 @@ describe("paper setup panel", () => {
     await screen.findByText("title_en", { selector: "strong" });
     const title = screen.getByLabelText(en["paper.titleLabel"]);
     fireEvent.change(title, { target: { value: "Edited title" } });
+    const keywords = screen.getByLabelText(en["paper.keywordsEnLabel"]) as HTMLTextAreaElement;
+    fireEvent.change(keywords, { target: { value: "document automation \neditorial systems\n" } });
+    expect(keywords.value).toBe("document automation \neditorial systems\n");
     expect(screen.getByText(en["paper.abstractStats"]({ characters: 3, words: 2 }))).toBeTruthy();
     expect(screen.getByText(en["paper.abstractStats"]({ characters: 7, words: 2 }))).toBeTruthy();
     fireEvent.change(screen.getByLabelText(en["paper.variantLabel"]), { target: { value: "review" } });
@@ -315,6 +318,7 @@ describe("paper setup panel", () => {
     expect(request.variant).toBe("review");
     const parsed = parsePaperFrontMatter(request.manuscript);
     expect(parsed.frontMatter.title).toBe("Edited title");
+    expect(parsed.frontMatter.keywords_en).toEqual(["document automation", "editorial systems"]);
     expect(parsed.body).toBe("\n# Introduction\n\nBody bytes stay here.\n");
     expect(screen.getByRole("heading", { name: en["paper.buildReport"] })).toBeTruthy();
     expect(screen.getByText("authors")).toBeTruthy();

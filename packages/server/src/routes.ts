@@ -71,6 +71,7 @@ import type {
 
 import { createCliEngine, HwpCliError, type CliEngine } from "./cli-engine.js";
 import { createSessionStore, SessionNotFoundError, type SessionStore } from "./session.js";
+import { assertPaperBuildManuscriptSupported } from "./template-engine.js";
 
 /** Supported actions; the runtime guard and `HwpAction` share this list. */
 const ACTION_LIST = ["form-discovery", "form-bindings", "read", "render", "edit", "compose", "validate", "capabilities", "styles", "paper-inspect", "paper-build", "slots", "fill", "lint", "template", "templates", "create"] as const;
@@ -359,10 +360,12 @@ async function formPaperBuildRequest(req: Request): Promise<PaperBuildRequest> {
   return { template: { name: templateName, data: templateBytes }, map, manuscript, variant: variants[0] as "review" | "final" };
 }
 
-function paperBuildOutputName(name: string): string {
+function paperBuildOutputName(name: string, document: Uint8Array): string {
   const leaf = name.replace(/^.*[\\/]/u, "").replace(/\.(?:hwp|hwpx)$/iu, "");
   const safe = leaf.replace(/[^\w.-]/gu, "_");
-  return `${safe || "paper-manuscript"}.hwpx`;
+  const extension = sniffFormat(document);
+  if (extension === null) throw new HwpCliError("failed", "Paper build returned an unsupported document format; check the engine output and retry.");
+  return `${safe || "paper-manuscript"}${extension}`;
 }
 
 export function createHwpEditorHandler(opts: RoutesOptions = {}): HwpEditorHandler {
@@ -623,11 +626,12 @@ export function createHwpEditorHandler(opts: RoutesOptions = {}): HwpEditorHandl
   async function handlePaperBuild(req: Request, scope: string): Promise<Response> {
     await requirePaperBuild();
     const buildRequest = await formPaperBuildRequest(req);
+    assertPaperBuildManuscriptSupported(buildRequest.manuscript);
     const result = cli !== null
       ? await cli.paperBuild(buildRequest, { signal: req.signal, scope })
       : await engine.paperBuild!(buildRequest);
     return json({
-      name: paperBuildOutputName(buildRequest.template.name),
+      name: paperBuildOutputName(buildRequest.template.name, result.document),
       dataBase64: toBase64(result.document),
       report: validated(result.report, parsePaperBuildReport),
     });

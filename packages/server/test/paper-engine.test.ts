@@ -9,7 +9,7 @@ import { paperReviewVersionSupported, paperVersionSupported, paperBuildVersionSu
 import { createCliEngine, readVersionToken } from "../src/cli-engine.js";
 import { createHwpEditorHandler } from "../src/routes.js";
 import { createFakeBin, disposeFakeBins } from "./fake-bin.js";
-import { BIN, REQUIRE_BIN, hwpxBytes, multipartRequest, requiredSuiteFailure } from "./helpers.js";
+import { BIN, REQUIRE_BIN, hwpBytes, hwpxBytes, multipartRequest, requiredSuiteFailure } from "./helpers.js";
 
 const map = JSON.parse(readFileSync(new URL("../../core/test/fixtures/paper-map-v1.json", import.meta.url), "utf8")) as PaperMapV1;
 const document = { name: "source.hwpx", data: hwpxBytes() };
@@ -81,6 +81,26 @@ describe("paper build CLI and route", () => {
     expect(log()).toMatch(/paper build --template .+\/in\.hwpx --map .+\/paper-map\.json --from .+\/manuscript\.md -o .+\/paper-build\.hwpx --variant final --report/);
   });
 
+  it("refuses Markdown image references before invoking the binary", async () => {
+    for (const image of [
+      "![x](/private/secret.png)",
+      "![x][secret]\n\n[secret]: ../private/secret.png",
+      '<IMG src="../private/secret.png">',
+    ]) {
+      const { bin, log } = createFakeBin({ version: "2.6.0", paperBuildReport: JSON.stringify(buildReport) });
+      const error = await createCliEngine({ bin }).paperBuild({
+        template: document,
+        map,
+        manuscript: `---\ntitle: Example\n---\n${image}\n`,
+        variant: "final",
+      }).then(() => null, cause => cause as Error);
+      expect(error?.message).toContain("Image references are not supported in a WP2 paper build");
+      expect(error?.message).toContain("remove them and retry");
+      expect(error?.message).toContain("WP3");
+      expect(log()).toBe("");
+    }
+  });
+
   it("refuses below stable 2.6.0 before invoking paper build", async () => {
     const { bin, log } = createFakeBin({ version: "2.5.0", paperBuildReport: JSON.stringify(buildReport) });
     await expect(createCliEngine({ bin }).paperBuild({ template: document, map, manuscript, variant: "final" })).rejects.toMatchObject({ reason: "version" });
@@ -121,6 +141,16 @@ describe("paper build CLI and route", () => {
     expect(body.name).toBe("source.hwpx");
     expect(Buffer.from(body.dataBase64, "base64")).toEqual(Buffer.from(document.data));
     expect(body.report).toEqual({ ...buildReport, variant: "review" });
+
+    const hwpTemplate = { name: "source.hwpx", data: hwpBytes() };
+    const hwpResponse = await handler(multipartRequest(`${base}/paper-build`, {
+      template: hwpTemplate,
+      map: JSON.stringify(map),
+      manuscript,
+      variant: "review",
+    }));
+    expect(hwpResponse.status).toBe(200);
+    expect((await hwpResponse.json()).name).toBe("source.hwp");
   });
 
   it("gates before buffering on 2.6.0 prereleases", async () => {
