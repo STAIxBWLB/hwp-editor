@@ -86,6 +86,7 @@ describe("paper build CLI and route", () => {
       "![x](/private/secret.png)",
       "![x][secret]\n\n[secret]: ../private/secret.png",
       '<IMG src="../private/secret.png">',
+      '<p><x:img src="../private/secret.png"/></p>',
     ]) {
       const { bin, log } = createFakeBin({ version: "2.6.0", paperBuildReport: JSON.stringify(buildReport) });
       const error = await createCliEngine({ bin }).paperBuild({

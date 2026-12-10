@@ -47,8 +47,8 @@ test("builds final and review manuscripts with the real engine", async ({ page }
   const finalDownload = page.waitForEvent("download");
   await buildSection.getByRole("button", { name: en["paper.build"], exact: true }).click();
   expect((await buildResponse).ok()).toBe(true);
-  expect((await finalDownload).suggestedFilename()).toBe("paper-template-demo-final.hwpx");
-  await expect(page.locator(".hwped-title")).toHaveText("paper-template-demo-final.hwpx");
+  expect((await finalDownload).suggestedFilename()).toBe("paper-template-demo-final.hwp");
+  await expect(page.locator(".hwped-title")).toHaveText("paper-template-demo-final.hwp");
   await expect(page.getByLabel("fixture", { exact: true })).toHaveValue("");
   await expect(buildSection.getByRole("heading", { name: en["paper.buildReport"], exact: true })).toBeVisible();
 
@@ -60,8 +60,11 @@ test("builds final and review manuscripts with the real engine", async ({ page }
   await buildSection.getByLabel(en["paper.variantLabel"]).selectOption("review");
 
   buildResponse = page.waitForResponse(response => response.url().endsWith("/paper-build"));
+  const reviewDownload = page.waitForEvent("download");
   await buildSection.getByRole("button", { name: en["paper.build"], exact: true }).click();
   expect((await buildResponse).ok()).toBe(true);
+  expect((await reviewDownload).suggestedFilename()).toBe("paper-template-demo-review.hwp");
+  await expect(page.locator(".hwped-title")).toHaveText("paper-template-demo-review.hwp");
   await expect(buildSection.getByRole("heading", { name: en["paper.buildReport"], exact: true })).toBeVisible();
   await expect(buildSection.getByRole("list").getByText("authors", { exact: true })).toBeVisible();
 });

@@ -30,7 +30,7 @@ function bad(message: string): never {
  * `paper build` rather than letting the engine read a host-local path.
  */
 export function assertPaperBuildManuscriptSupported(manuscript: string): void {
-  if (/!\[/u.test(manuscript) || /<img\b/iu.test(manuscript)) {
+  if (/!\[/u.test(manuscript) || /<\s*(?:[^\s<>\/:]+:)?img\b/iu.test(manuscript)) {
     bad("Image references are not supported in a WP2 paper build; remove them and retry. Image support arrives in WP3.");
   }
 }
