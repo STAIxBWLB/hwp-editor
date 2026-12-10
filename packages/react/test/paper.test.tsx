@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { Capabilities, HwpEngine, PaperMapV1 } from "@hwp-editor/core";
 import { HwpEditor } from "../src/HwpEditor.js";
 import { en } from "../src/messages.js";
@@ -144,6 +144,49 @@ describe("paper setup panel", () => {
     }))).toBeTruthy();
     expect(screen.getByRole("button", { name: `${en["paper.setRole"]} title` }).hasAttribute("disabled")).toBe(true);
     expect(onPaperMap.mock.calls.at(-1)?.[0]).toBe(paperMap);
+  });
+
+  it("does not offer character or unknown unmapped styles for a role", async () => {
+    const mapWithUnsupportedStyles: PaperMapV1 = {
+      ...paperMap,
+      unmapped: [
+        ...paperMap.unmapped,
+        { id: 9, name: "Character style", english_name: "Character style", kind: "character", body_paragraphs: 1 },
+        { id: 10, name: "Unknown style", english_name: "Unknown style", kind: "unknown", body_paragraphs: 1 },
+      ],
+    };
+    const engine = paperEngine("2.6.0", ["inspect"], true, mapWithUnsupportedStyles);
+    render(<HwpEditor engine={engine} file={document} />);
+
+    fireEvent.click(await screen.findByRole("tab", { name: en["tabs.paper"] }));
+    fireEvent.click(screen.getByRole("button", { name: en["paper.inspect"] }));
+    const select = await screen.findByLabelText(en["paper.styleForRole"]({ role: "title" }));
+    const options = within(select).getAllByRole("option").map(option => option.textContent);
+
+    expect(options.some(option => option?.includes("Character style"))).toBe(false);
+    expect(options.some(option => option?.includes("Unknown style"))).toBe(false);
+    expect(options.some(option => option?.includes("Custom / Custom EN"))).toBe(true);
+  });
+
+  it("requires a paragraph style before confirming a non-paragraph proposal", async () => {
+    const characterStyle = { id: 11, name: "Character proposal", english_name: "Character proposal", kind: "character" as const, body_paragraphs: 1 };
+    const mapWithNonParagraphProposal: PaperMapV1 = {
+      ...paperMap,
+      roles: { ...paperMap.roles, title_en: { ...paperMap.roles.title_en!, style: characterStyle } },
+    };
+    const engine = paperEngine("2.6.0", ["inspect"], true, mapWithNonParagraphProposal);
+    render(<HwpEditor engine={engine} file={document} />);
+
+    fireEvent.click(await screen.findByRole("tab", { name: en["tabs.paper"] }));
+    fireEvent.click(screen.getByRole("button", { name: en["paper.inspect"] }));
+    const select = await screen.findByLabelText(en["paper.styleForRole"]({ role: "title_en" }));
+
+    expect(await screen.findByText(en["paper.nonParagraphStyleWarning"])).toBeTruthy();
+    expect(within(select).queryByRole("option", { name: /Character proposal/ })).toBeNull();
+    expect(screen.getByRole("button", { name: `${en["paper.confirmRole"]} title_en` }).hasAttribute("disabled")).toBe(true);
+
+    fireEvent.change(select, { target: { value: "8" } });
+    expect(screen.getByRole("button", { name: `${en["paper.confirmRole"]} title_en` }).hasAttribute("disabled")).toBe(false);
   });
 
   it("does not offer inspection before ahwp 2.5.0", async () => {

@@ -52,7 +52,7 @@ function roleStyleConflicts(map: PaperMapV1): RoleStyleConflict[] {
 function selectionsForMap(map: PaperMapV1): Partial<Record<PaperRole, string>> {
   const selections: Partial<Record<PaperRole, string>> = {};
   for (const [role, proposal] of Object.entries(map.roles) as [PaperRole, PaperRoleProposal][]) {
-    selections[role] = String(proposal.style.id);
+    selections[role] = proposal.style.kind === "paragraph" ? String(proposal.style.id) : "";
   }
   return selections;
 }
@@ -107,12 +107,13 @@ export function PaperPanel({ onPaperMap }: PaperPanelProps = {}): JSX.Element {
   const mappedRoles = map === null ? [] : Object.entries(map.roles) as [PaperRole, PaperRoleProposal][];
   const styles = map === null ? [] : Array.from(new Map(
     [...mappedRoles.map(([, proposal]) => proposal.style), ...map.unmapped]
+      .filter(style => style.kind === "paragraph")
       .map(style => [style.id, style] as const),
   ).values());
   const conflicts = map === null ? [] : roleStyleConflicts(map);
 
   const confirmRole = (role: PaperRole, selectedStyle: PaperStyle): void => {
-    if (map === null || !reviewStatus.supported || conflictForRoleStyle(map, role, selectedStyle) !== null) return;
+    if (map === null || !reviewStatus.supported || selectedStyle.kind !== "paragraph" || conflictForRoleStyle(map, role, selectedStyle) !== null) return;
     const next: PaperMapV1 = {
       ...map,
       roles: {
@@ -143,13 +144,15 @@ export function PaperPanel({ onPaperMap }: PaperPanelProps = {}): JSX.Element {
   };
 
   const renderRole = (role: PaperRole, proposal?: PaperRoleProposal): JSX.Element => {
-    const selection = selectedStyleIds[role] ?? (proposal === undefined ? "" : String(proposal.style.id));
+    const selection = selectedStyleIds[role] ?? (proposal === undefined || proposal.style.kind !== "paragraph" ? "" : String(proposal.style.id));
     const selectedStyle = styles.find(style => String(style.id) === selection);
     const conflict = map !== null && selectedStyle !== undefined
       ? conflictForRoleStyle(map, role, selectedStyle)
       : null;
+    const nonParagraphProposal = proposal !== undefined && proposal.style.kind !== "paragraph";
     const inputId = `${idPrefix}-paper-${proposal === undefined ? "missing" : "mapped"}-${role}`;
     const conflictId = `${inputId}-conflict`;
+    const styleKindId = `${inputId}-style-kind`;
     const roleLabelId = `${inputId}-role-label`;
     const actionLabelId = `${inputId}-action-label`;
     const clearLabelId = `${inputId}-clear-label`;
@@ -171,13 +174,16 @@ export function PaperPanel({ onPaperMap }: PaperPanelProps = {}): JSX.Element {
               id={inputId}
               className="hwped-input"
               value={selection}
-              aria-describedby={conflict === null ? undefined : conflictId}
+              aria-describedby={[
+                conflict === null ? null : conflictId,
+                nonParagraphProposal ? styleKindId : null,
+              ].filter((id): id is string => id !== null).join(" ") || undefined}
               onChange={event => {
                 const selectedStyleId = event.currentTarget.value;
                 setSelectedStyleIds(previous => ({ ...previous, [role]: selectedStyleId }));
               }}
             >
-              {proposal === undefined && <option value="">{t("paper.chooseStyle")}</option>}
+              {(proposal === undefined || nonParagraphProposal) && <option value="">{t("paper.chooseStyle")}</option>}
               {styles.map(style => (
                 <option value={String(style.id)} key={style.id}>
                   {`${style.name} / ${style.english_name} (#${style.id})`}
@@ -192,6 +198,9 @@ export function PaperPanel({ onPaperMap }: PaperPanelProps = {}): JSX.Element {
                   style: conflict.style.name,
                 })}
               </p>
+            )}
+            {nonParagraphProposal && (
+              <p id={styleKindId} className="hwped-hint">{t("paper.nonParagraphStyleWarning")}</p>
             )}
             <div className="hwped-row">
               <button
