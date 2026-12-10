@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { PAPER_METHODS, PAPER_MIN_VERSION, PAPER_ROLES, parsePaperMap, parsePaperMethods, paperVersionSupported } from "../src/paper.js";
+import { PAPER_METHODS, PAPER_MIN_VERSION, PAPER_REVIEW_MIN_VERSION, PAPER_ROLES, parsePaperMap, parsePaperMethods, paperReviewVersionSupported, paperVersionSupported } from "../src/paper.js";
 
 const fixture = JSON.parse(readFileSync(new URL("./fixtures/paper-map-v1.json", import.meta.url), "utf8")) as unknown;
 
@@ -65,7 +65,9 @@ describe("paper-map-v1", () => {
     const map = fixture as Record<string, unknown>;
     const roles = map.roles as Record<string, unknown>;
     const title = roles.title_en as Record<string, unknown>;
-    expect(() => parsePaperMap({ ...map, roles: { ...roles, title_en: { ...title, evidence: "reviewed" } } })).toThrow(/evidence/);
+    const reviewed = parsePaperMap({ ...map, roles: { ...roles, title_en: { ...title, confidence: "high", evidence: "reviewed" } } });
+    expect(reviewed.roles.title_en?.evidence).toBe("reviewed");
+    expect(() => parsePaperMap({ ...map, roles: { ...roles, title_en: { ...title, evidence: "inferred" } } })).toThrow(/evidence/);
     expect(() => parsePaperMap({ ...map, missing: ["made_up"] })).toThrow(/missing\[0\]/);
     expect(() => parsePaperMethods(["build"])).toThrow(/paperMethods/);
     expect(parsePaperMethods(["inspect"])).toEqual(["inspect"]);
@@ -81,5 +83,13 @@ describe("paper inspection capability", () => {
     expect(paperVersionSupported("2.5.0-rc.1")).toBe(false);
     expect(paperVersionSupported("2.5.0")).toBe(true);
     expect(paperVersionSupported("2.6.0")).toBe(true);
+  });
+
+  it("gates role review on the stable 2.6.0 release", () => {
+    expect(PAPER_REVIEW_MIN_VERSION).toBe("2.6.0");
+    expect(paperReviewVersionSupported("2.5.9")).toBe(false);
+    expect(paperReviewVersionSupported("2.6.0-rc.1")).toBe(false);
+    expect(paperReviewVersionSupported("2.6.0")).toBe(true);
+    expect(paperReviewVersionSupported("2.7.0")).toBe(true);
   });
 });

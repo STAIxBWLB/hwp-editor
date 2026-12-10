@@ -99,7 +99,7 @@ export interface HwpEditorProps {
   onError?: (error: unknown) => void;
   /** Called whenever the document bytes change (applied edit, undo, compose). */
   onChange?: (document: DocumentHandle) => void;
-  /** Called with the engine's paper map after a successful inspection. */
+  /** Called with the unchanged engine map after inspection and with corrections only after Export map is clicked. */
   onPaperMap?: (map: PaperMapV1) => void;
   /** Called when the dirty flag (pending ops queued) changes. */
   onDirtyChange?: (dirty: boolean) => void;
