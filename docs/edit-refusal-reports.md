@@ -1,14 +1,13 @@
 # Edit refusal reports
 
 Section 1 of issue #119 moves edit classification to the refusal codes shipped
-in agent-hwp 1.6.3. The source contract is the released 2.0.0
-[edit-report-v1 schema](https://github.com/STAIxBWLB/agent-hwp/blob/v2.0.0/schemas/edit-report-v1.schema.json).
-The minimum supported engine remains 0.20.0. Minor-schema support also follows
-[agent-hwp at 7cff4c0f](https://github.com/STAIxBWLB/agent-hwp/blob/7cff4c0f19668fb1b8b1d2f675f3d36993777e2a/schemas/edit-report-v1.schema.json):
-1.2 adds `document_protected` and 1.3 adds `verify_mismatch`. These extensions
-are tested with synthetic schema-driven JSON fixtures; real-binary validation
-waits for an agent-hwp release containing them. Do not use a source build as
-release evidence.
+in agent-hwp 1.6.3. The source contract is the released 2.4.0
+[edit-report-v1 schema](https://github.com/STAIxBWLB/agent-hwp/blob/v2.4.0/schemas/edit-report-v1.schema.json),
+which emits schema 1.6. The minimum supported engine remains 0.20.0.
+Schema 1.2 adds `document_protected`, 1.3 adds `verify_mismatch`, and 1.4 adds
+the optional `preservation` list. Schema 1.5 adds `raw_backed_edit`. Schema 1.6
+adds `HWP_DOCUMENT_NOT_WRITABLE` for protected in-place rewrites, with a
+protection verdict in `values.protection`.
 
 ## Mapping
 
@@ -27,6 +26,8 @@ release evidence.
 | `no_applicable_edits` | `no_applicable_edits` |
 | `document_protected` (1.2) | `protected` for certificate encryption, certificate DRM, DRM and signature, with the existing reason and `PROTECTED_NEXT_STEP`; `password` remains `failed` with a password-specific remedy |
 | `verify_mismatch` (1.3) | `output_validation`; display validated invariant names only, or canonical digest mismatch when counts is empty, plus a retry step |
+| `raw_backed_edit` (1.5) | `raw_backed_edit`. The HWP5 writer would discard text changes inside a control read from a saved document. Save the edited document as `.hwpx`. |
+| `HWP_DOCUMENT_NOT_WRITABLE` (1.6) | `unclassified_refusal` via the supported-major fallback. The editor has no dedicated mapping for this protected in-place rewrite code. |
 | `unclassified`, unknown nonempty codes in 1.x | `unclassified_refusal`; unknown values are projected to `{}` and their diagnostic message is retained as report data |
 
 The code enum contains no dedicated run-conflict or address-resolution code.
@@ -83,6 +84,9 @@ runs with controlled HWP5 FileHeader protection flags write reports with
 `code: unclassified` and empty values. Encrypted, DRM, certificate encryption,
 certificate DRM and signature gates are covered. These are controlled gate
 fixtures, not a genuinely encrypted-document corpus or proof of decryption.
+
+The `raw_backed_edit` parser retains the enumerated kinds and positive counts
+in `values.controls`. The localized remedy depends only on the refusal code.
 
 The typed 1.2/1.3 outcomes are mapped by `reportRefusalFields` on server, HTTP
 and Tauri boundaries before protection diagnostics. A password is a credential

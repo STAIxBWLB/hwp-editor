@@ -27,7 +27,8 @@ export function createFormCommands(deps: Dependencies) {
     }
   }
   async function ready() {
-    if (!formBindingSupported(await deps.version())) throw new HwpCliError("version", "Form binding requires agent-hwp 2.0.0; upgrade the engine and rediscover targets.");
+    const version = await deps.version();
+    if (!formBindingSupported(version)) throw new HwpCliError("version", `Form binding requires a released agent-hwp 2.0.0 or newer (agent-hwp ${version} found); install a released agent-hwp 2.x, then rediscover targets.`);
   }
   function parse<T>(raw: string, parser: (value: unknown) => T): T {
     try { return parser(JSON.parse(raw)); }

@@ -10,7 +10,7 @@
  */
 
 import { execFileSync } from "node:child_process";
-import { cpSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -241,6 +241,51 @@ const stylesPlainSpecPath = join(fixturesDir, "_styles-plain-demo.spec.json");
 writeFileSync(stylesPlainSpecPath, JSON.stringify(stylesPlainSpec));
 specs.push({ spec: stylesPlainSpecPath, out: "styles-plain-demo.hwpx" });
 
+// #190 T2: an original, owner-authored Korean journal-style template (no
+// society's template, logo or name). One named paragraph style per paper role
+// and one placeholder paragraph per role, so `ahwp styles` lists every role.
+const paperFont = "함초롬바탕";
+const paperRoles = [
+  ["title", { font_size_pt: 18, bold: true, align: "center" }, "국문 제목을 입력하십시오"],
+  ["title_en", { font_size_pt: 14, bold: true, align: "center" }, "English Title of the Paper"],
+  ["authors", { font_size_pt: 11, align: "center" }, "홍길동¹, 김철수²"],
+  ["author_en", { font_size_pt: 10, align: "center" }, "Gil-dong Hong, Cheol-su Kim"],
+  ["affiliation", { font_size_pt: 9, align: "center" }, "¹소속 기관, ²소속 기관"],
+  ["affiliation_en", { font_size_pt: 9, align: "center" }, "¹Affiliation, ²Affiliation"],
+  ["abstract_heading", { font_size_pt: 9, bold: true, align: "center" }, "초록"],
+  ["abstract", { font_size_pt: 9, line_height_percent: 150, align: "justify" }, "국문 초록을 입력하십시오."],
+  ["abstract_en", { font_size_pt: 9, line_height_percent: 150, align: "justify" }, "Write the English abstract here."],
+  ["keywords", { font_size_pt: 9, align: "left" }, "주제어: 키워드1, 키워드2, 키워드3"],
+  ["keywords_en", { font_size_pt: 9, align: "left" }, "Keywords: key1, key2, key3"],
+  ["heading1", { font_size_pt: 12, bold: true, align: "left" }, "1. 서론"],
+  ["heading2", { font_size_pt: 11, bold: true, align: "left" }, "1.1 연구 배경"],
+  ["body", { font_size_pt: 10, line_height_percent: 160, align: "justify" }, "본문을 입력하십시오."],
+  ["figure_caption", { font_size_pt: 9, align: "center" }, "그림 1. 그림 설명"],
+  ["table_caption", { font_size_pt: 9, align: "center" }, "표 1. 표 설명"],
+  ["table_text", { font_size_pt: 9, align: "left" }, "표 본문 문단"],
+  ["equation", { font_size_pt: 10, align: "center" }, "E = mc² (1)"],
+  ["footnote", { font_size_pt: 8, align: "justify" }, "각주 예시 문단"],
+  ["references", { font_size_pt: 9, line_height_percent: 140, align: "justify" }, "[1] 저자, \"논문 제목\", 학술지명, 권(호), 쪽, 연도."],
+  ["reference_heading", { font_size_pt: 11, bold: true, align: "left" }, "참고문헌"],
+  ["acknowledgement", { font_size_pt: 9, align: "justify" }, "사사 문구를 입력하십시오."],
+  ["bio_heading", { font_size_pt: 9, bold: true, align: "left" }, "저자 약력"],
+  ["bio", { font_size_pt: 8, align: "justify" }, "저자의 연구 관심을 소개하십시오."],
+];
+const paperTemplateSpec = {
+  version: "2.0",
+  document: {
+    version: "1.0",
+    metadata: { title: "한국가상학술지 논문 서식 (데모)" },
+    styles: Object.fromEntries(paperRoles.map(([name, style]) => [name, { font_family: paperFont, ...style }])),
+    sections: [{
+      blocks: paperRoles.map(([name, , text]) => ({ type: "paragraph", style: name, runs: [{ type: "text", text }] })),
+    }],
+  },
+};
+const paperTemplateSpecPath = join(fixturesDir, "_paper-template-demo.spec.json");
+writeFileSync(paperTemplateSpecPath, JSON.stringify(paperTemplateSpec));
+specs.push({ spec: paperTemplateSpecPath, out: "paper-template-demo.hwpx" });
+
 for (const { spec, out } of specs) {
   const target = join(fixturesDir, out);
   execFileSync(BIN, ["compose", spec, "-o", target], {
@@ -256,6 +301,7 @@ rmSync(selectionSpecPath, { force: true });
 rmSync(hwpSelectionSpecPath, { force: true });
 rmSync(stylesSpecPath, { force: true });
 rmSync(stylesPlainSpecPath, { force: true });
+rmSync(paperTemplateSpecPath, { force: true });
 
 // Use the CLI's canonical official template for a stable no-error lint case.
 execFileSync(BIN, ["new", "--template", "gongmun-basic", "-o", join(fixturesDir, "official-demo.hwpx")], {
@@ -273,10 +319,17 @@ execFileSync(BIN, ["new", "--from", listBreakMd, "-o", join(fixturesDir, "list-b
 });
 rmSync(listBreakMd, { force: true });
 
+// #190 T2 / #208 WP2: keep the authored Markdown source outside the generated
+// fixture directory so the core parser tests and playground seed share bytes.
+const paperManuscript = readFileSync(join(appDir, "manuscripts", "paper-manuscript-demo.md"), "utf8");
+writeFileSync(join(fixturesDir, "paper-manuscript-demo.md"), paperManuscript);
+
 // Approved Hancom-authored grade-D fixture; no private corpus documents are read.
 cpSync(join(appDir, "..", "..", "packages", "server", "test", "fixtures", "form-g5.hwpx"), join(fixturesDir, "form-binding-demo.hwpx"));
 
 const fixtures = readdirSync(fixturesDir).filter((f) => /\.hwpx?$/.test(f)).sort();
 for (const f of fixtures) cpSync(join(fixturesDir, f), join(publicDir, f));
-writeFileSync(join(publicDir, "manifest.json"), JSON.stringify({ fixtures }, null, 2));
+const manuscripts = readdirSync(fixturesDir).filter((f) => /\.md$/.test(f) && !f.startsWith("_")).sort();
+for (const f of manuscripts) cpSync(join(fixturesDir, f), join(publicDir, f));
+writeFileSync(join(publicDir, "manifest.json"), JSON.stringify({ fixtures, manuscripts }, null, 2));
 console.log(`fixtures: ${fixtures.join(", ")}`);

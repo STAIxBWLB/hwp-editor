@@ -161,7 +161,8 @@ Findings need an evidence-based disposition. Merges follow the owner's instructi
 - Check that dry run returns no native bytes and cannot change the editor, apply
   uses the reviewed plan, and source/input changes retire the preview. Existing
   fill/slots behavior stays unchanged.
-- `packages/server/test/form-binding.test.ts` exercises the released 2.0.0 binary
+- `packages/server/test/form-binding.test.ts` exercises any released binary in the supported 2.x window
+  (`inReleased2xWindow`: >= 2.0.0, below the engine maximum)
   and the approved small Hancom-authored grade-D fixture. Playground seed includes
   `form-binding-demo.hwpx`. Grade-C corpus checks are local only; never add source
   names, bytes, hashes or text to reports or commits. Semantic checks do not

@@ -14,7 +14,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { HwpEngineError, refusalCodesSupported } from "@hwp-editor/core";
 import type { DocumentHandle, DocumentSpecV2, EditOp } from "@hwp-editor/core";
 
-import { createCliEngine, HwpCliError } from "../src/cli-engine.js";
+import { createCliEngine, HwpCliError, readVersionToken } from "../src/cli-engine.js";
 import { createHwpEditorHandler } from "../src/routes.js";
 import { BIN, describeBin, multipartRequest, resolveTestBin, sampleSpec } from "./helpers.js";
 import { createFakeBin, disposeFakeBins } from "./fake-bin.js";
@@ -755,4 +755,50 @@ describe("body-stats probe deadline and cache (#130)", () => {
     await engine.read(doc);
     expect(probes(counter)).toBe(1);
   }, 20_000);
+});
+
+describe("version token (#201)", () => {
+  it("keeps a prerelease suffix: no formBindings, full version, form apply refused naming it", async () => {
+    const { bin } = createFakeBin({ version: "2.0.0-rc.1" });
+    const engine = createCliEngine({ bin });
+    const caps = await engine.capabilities();
+    expect(caps.version).toBe("2.0.0-rc.1");
+    expect(caps).not.toHaveProperty("formBindings");
+    await expect(engine.binaryInfo()).resolves.toMatchObject({ version: "2.0.0-rc.1" });
+    const plan = { version: 1, source_sha256: "a".repeat(64), structural_sha256: "b".repeat(64), bindings: [] } as never;
+    const refused = engine.applyFormBindings({ name: "f.hwpx", data: new Uint8Array([1]) }, plan, {});
+    await expect(refused).rejects.toThrow(/agent-hwp 2\.0\.0-rc\.1 found.*install a released agent-hwp 2\.x/);
+  });
+
+  it("leaves a plain x.y.z version unchanged", async () => {
+    const { bin } = createFakeBin({ version: "2.4.0" });
+    const caps = await createCliEngine({ bin }).capabilities();
+    expect(caps.version).toBe("2.4.0");
+    expect(caps.formBindings).toBe("v1");
+  });
+});
+
+describe("version refusals name the full token (#203)", () => {
+  it.each([
+    ["0.19.0-beta.2", /agent-hwp 0\.19\.0-beta\.2 is too old/],
+    ["3.0.0-rc.1", /agent-hwp 3\.0\.0-rc\.1 is newer than this engine supports/],
+  ])("%s", async (version, message) => {
+    const { bin } = createFakeBin({ version });
+    await expect(createCliEngine({ bin }).capabilities()).rejects.toThrow(message);
+  });
+
+  it.each(["2.0.0rc1", "2.0.0-rc_1", "2.0.0-rc.1_x", "2.0.0-rc.1~git5", "2.4.0+build_7", "2.0.0rc1 (core 2.4.0)"])(
+    "refuses %s as unparseable rather than reading a released prefix",
+    async (version) => {
+      const { bin } = createFakeBin({ version });
+      await expect(createCliEngine({ bin }).capabilities()).rejects.toThrow(/cannot parse a semver.*install a released agent-hwp/);
+    },
+  );
+
+  it("readVersionToken returns null for those and keeps valid tokens", () => {
+    for (const text of ["ahwp 2.0.0-rc_1", "ahwp 2.0.0-rc.1_x", "ahwp 2.0.0-rc.1~git5", "ahwp 2.4.0+build_7", "ahwp 2.0.0rc1 (core 2.4.0)"])
+      expect(readVersionToken(text)).toBeNull();
+    expect(readVersionToken("ahwp 2.0.0-rc.1")).toMatchObject({ token: "2.0.0-rc.1", prerelease: true });
+    expect(readVersionToken("ahwp v2.4.0+build-7, built x")).toMatchObject({ token: "2.4.0+build-7", prerelease: false });
+  });
 });

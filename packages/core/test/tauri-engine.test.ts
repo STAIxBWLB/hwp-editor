@@ -12,6 +12,8 @@ import type { DocumentHandle, EditOp, HwpErrorCode } from "../src/index.js";
 import { HwpEngineError, isHwpEngineError } from "../src/index.js";
 import { createTauriEngine, type TauriInvoke } from "../src/tauri.js";
 import { DISTRIBUTION_NEXT_STEP, NO_ENGINE_CAUSE, PROTECTED_NEXT_STEP, STOPPED_WITHOUT_DIAGNOSTIC } from "../src/index.js";
+import { parsePaperBuildReport, paperBuildVersionSupported } from "../src/paper-build.js";
+import { parsePaperMap } from "../src/paper.js";
 import { FONT_TYPE_INFO, UNRESOLVABLE_ADDRESS, DRIFT, MIXED_CONFLICT, RANGE_TAG, RUN_CONFLICT, UNMATCHED } from "./fixtures/refusal-stderr.js";
 
 interface Call {
@@ -40,6 +42,59 @@ const doc: DocumentHandle = {
   name: "회의록.hwpx",
   data: new TextEncoder().encode("bytes"),
 };
+
+describe("Tauri paper build command", () => {
+  const map = parsePaperMap(JSON.parse(readFileSync(new URL("./fixtures/paper-map-v1.json", import.meta.url), "utf8")));
+  const report = {
+    contract: "paper-build-report-v1",
+    variant: "final",
+    roles_used: { title: 1, body: 2 },
+    roles_missing: [],
+    omitted_blocks: [],
+    page_count: 2,
+  };
+
+  it("sends the paper build payload and decodes the result", async () => {
+    const bytes = new Uint8Array([7, 8, 9]);
+    const { invoke, calls } = mockInvoke({
+      hwped_paper_build: { name: "built.hwpx", dataBase64: base64.encode(bytes), report },
+    });
+    const engine = createTauriEngine(invoke, { workspaceRoot: "/work" });
+    const manuscript = "---\ntitle: A\n---\nBody\n";
+    const result = await engine.paperBuild!({ template: doc, map, manuscript, variant: "final" });
+    expect(calls[0]).toEqual({
+      cmd: "hwped_paper_build",
+      args: {
+        template: { name: doc.name, dataBase64: base64.encode(doc.data) },
+        map,
+        manuscript,
+        variant: "final",
+        workspaceRoot: "/work",
+      },
+    });
+    expect(result).toEqual({ document: bytes, report: parsePaperBuildReport(report) });
+  });
+
+  it("names the required command and engine version when an older host lacks it", async () => {
+    const invoke: TauriInvoke = async <T>(cmd: string): Promise<T> => {
+      if (cmd === "hwped_paper_build") throw new Error("unknown command hwped_paper_build");
+      throw new Error(`unexpected command ${cmd}`);
+    };
+    const engine = createTauriEngine(invoke);
+    const error = await engine.paperBuild!({ template: doc, map, manuscript: "---\ntitle: A\n---\nBody", variant: "final" })
+      .then(() => null, reason => reason as Error & { code?: string });
+    expect(error?.code).toBe("unavailable");
+    expect(error?.message).toMatch(/agent-hwp 2\.6\.0 paper-build-report-v1 support/);
+  });
+
+  it("filters an untrusted build capability below stable 2.6.0", async () => {
+    const old = createTauriEngine(mockInvoke({ hwped_capabilities: {
+      version: "2.5.0", editable: true, formats: ["hwpx"], paperMethods: ["inspect", "build"],
+    } }).invoke);
+    await expect(old.capabilities()).resolves.toMatchObject({ paperMethods: ["inspect"] });
+    expect(paperBuildVersionSupported("2.6.0-rc.1")).toBe(false);
+  });
+});
 
 describe("createTauriEngine transfer convention", () => {
   it("sends workspace-relative paths when pathOf resolves one", async () => {
@@ -281,7 +336,7 @@ describe("createTauriEngine commands", () => {
     const caps = { version: "0.16.0", editable: true, formats: ["hwp", "hwpx"] };
     const { invoke, calls } = mockInvoke({ hwped_capabilities: caps });
     const engine = createTauriEngine(invoke);
-    await expect(engine.capabilities()).resolves.toEqual({ ...caps, templateMethods: [] });
+    await expect(engine.capabilities()).resolves.toEqual({ ...caps, templateMethods: [], paperMethods: [] });
     expect(calls[0]).toEqual({ cmd: "hwped_capabilities", args: {} });
   });
 });

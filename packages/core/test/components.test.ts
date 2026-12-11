@@ -89,10 +89,27 @@ if (!HAS_BIN) {
   );
 }
 
+/**
+ * #203: HWP_EDITOR_REQUIRE_BIN=1 (set only in the e2e real-binary step) fails
+ * the compose suite instead of skipping it. A local copy of the server test
+ * helper, which core cannot import. Unset, nothing changes.
+ */
+const REQUIRE_BIN = process.env.HWP_EDITOR_REQUIRE_BIN === "1";
+
 const describeBin = HAS_BIN
   ? describe
-  : (name: string, fn: () => void) =>
-      describe.skip(`${name} [skipped: no runnable engine binary at ${BIN}]`, fn);
+  : REQUIRE_BIN
+    ? (name: string, _fn: () => void) =>
+        describe(name, () => {
+          it("requires the engine binary (HWP_EDITOR_REQUIRE_BIN=1)", () => {
+            throw new Error(
+              `HWP_EDITOR_REQUIRE_BIN=1 but no runnable engine binary at ${BIN}. Install agent-hwp so \`ahwp\` is on PATH, ` +
+                "or point HWP_EDITOR_BIN at a released 2.x executable, then rerun.",
+            );
+          });
+        })
+    : (name: string, fn: () => void) =>
+        describe.skip(`${name} [skipped: no runnable engine binary at ${BIN}]`, fn);
 
 /**
  * The helper above runs once at import, so these cases call it directly with a

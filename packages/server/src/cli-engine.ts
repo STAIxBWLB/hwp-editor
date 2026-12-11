@@ -1,7 +1,7 @@
 import { createFormCommands } from "./form-engine.js";
 import { formBindingSupported, type FormDiscovery, type FormBindingPlan, type FormApplyOptions, type FormApplyResult } from "@hwp-editor/core";
-import { createTemplateCommands } from "./template-engine.js";
-import { classifyEditRefusal, classifyInsertionRefusal, editRefusalMarker, engineErrorReason, FILE_LINE_HEAD, insertionRefusalLine, STOPPED_WITHOUT_DIAGNOSTIC, unclassifiedEditLine, type EditRefusalKind, type InsertionRefusal, TEMPLATE_METHODS, templateVersionSupported, parseEditReport, refusalCodesSupported, reportRefusalFields, sanitizeEditReport, presetBatchOptions, readPresetBatch, type EditReport, type TemplateInputs, type FillResult, type LintReport, type LintProfile, type EmbeddedTemplate, type TemplateSpecV1, type TemplateDataV1 } from "@hwp-editor/core";
+import { createPaperCommands, createTemplateCommands } from "./template-engine.js";
+import { classifyEditRefusal, classifyInsertionRefusal, editRefusalMarker, engineErrorReason, withoutPaths, FILE_LINE_HEAD, insertionRefusalLine, STOPPED_WITHOUT_DIAGNOSTIC, unclassifiedEditLine, type EditRefusalKind, type InsertionRefusal, TEMPLATE_METHODS, templateVersionSupported, PAPER_METHODS, paperVersionSupported, PAPER_BUILD_MIN_VERSION, paperBuildVersionSupported, parseEditReport, refusalCodesSupported, reportRefusalFields, sanitizeEditReport, presetBatchOptions, readPresetBatch, type EditReport, type TemplateInputs, type FillResult, type LintReport, type LintProfile, type EmbeddedTemplate, type TemplateSpecV1, type TemplateDataV1, type PaperMapV1, type PaperBuildRequest, type PaperBuildResult } from "@hwp-editor/core";
 /**
  * CliEngine — HwpEngine implementation that shells out to the hwp-cli binary.
  *
@@ -357,6 +357,10 @@ export interface CliEngine extends HwpEngine {
    * the binary does not have.
    */
   styles(document: DocumentHandle, call?: CliCallOptions): Promise<StyleTable>;
+  /** Paper-map inspection requires agent-hwp >= 2.5.0. */
+  paperInspect(document: DocumentHandle, call?: CliCallOptions): Promise<PaperMapV1>;
+  /** Paper manuscript build requires a stable agent-hwp >= 2.6.0. */
+  paperBuild(request: PaperBuildRequest, call?: CliCallOptions): Promise<PaperBuildResult>;
 
   /**
    * Full read pipeline: cat --with-segments plus fields/bookmarks/slots/info.
@@ -602,10 +606,38 @@ async function runCliOk(
   return result;
 }
 
-function parseVersion(stdout: string): [number, number, number] | null {
-  const match = stdout.match(/(\d+)\.(\d+)\.(\d+)/);
+/**
+ * The one version-token reader (#201). Unanchored: tolerates a leading `v`, a
+ * command name before it and trailing text after it (`ahwp 2.4.0, built x`).
+ * Returns the full `x.y.z[-pre][+build]` token, its numbers, and whether a
+ * prerelease part exists. Build metadata may contain hyphens; only a `-`
+ * directly after the patch number starts a prerelease. A token glued to a
+ * version-continuation character on either side (`2.0.0rc1`, `2.0.0.rc1`,
+ * `2.4.0.1`) is not a version: null, rather than a released-looking prefix
+ * (#203).
+ */
+export function readVersionToken(text: string): { token: string; numbers: [number, number, number]; prerelease: boolean } | null {
+  // Only the first x.y.z candidate counts: a glued or malformed first version
+  // must not fall through to a later one (`ahwp 2.0.0rc1 (core 2.4.0)`).
+  const first = /(?<![0-9.])\d+\.\d+\.\d+/.exec(text);
+  if (first === null) return null;
+  // Sticky at that candidate. The lookahead also excludes `-` and `+`, so a
+  // prerelease or build part the grammar cannot take whole (`-rc_1`,
+  // `-rc.1~git5`, `+build_7`) makes the token null instead of backtracking to
+  // a bare, released-looking x.y.z.
+  const token = /(\d+)\.(\d+)\.(\d+)(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?(?![0-9A-Za-z._~+-])/y;
+  token.lastIndex = first.index;
+  const match = token.exec(text);
   if (match === null) return null;
-  return [Number(match[1]), Number(match[2]), Number(match[3])];
+  return {
+    token: match[0],
+    numbers: [Number(match[1]), Number(match[2]), Number(match[3])],
+    prerelease: match[4] !== undefined,
+  };
+}
+
+function parseVersion(stdout: string): [number, number, number] | null {
+  return readVersionToken(stdout)?.numbers ?? null;
 }
 
 function versionAtLeast(v: [number, number, number], min: readonly [number, number, number]): boolean {
@@ -614,6 +646,20 @@ function versionAtLeast(v: [number, number, number], min: readonly [number, numb
     if (v[i]! < min[i]!) return false;
   }
   return true;
+}
+
+/**
+ * Whether `--version` output names a released 2.x engine inside the accepted
+ * window: >= 2.0.0 and below MAX_VERSION_EXCLUSIVE, prereleases excluded.
+ * Real-binary suites gate on it (#195, #199); not part of the package's public
+ * index. The token comes from readVersionToken, the engine's one reader; a
+ * prerelease part is rejected because a suite pinned to a released engine
+ * must not run against a release candidate.
+ */
+export function inReleased2xWindow(versionStdout: string): boolean {
+  const read = readVersionToken(versionStdout);
+  if (read === null || read.prerelease) return false;
+  return versionAtLeast(read.numbers, [2, 0, 0]) && !versionAtLeast(read.numbers, MAX_VERSION_EXCLUSIVE);
 }
 
 function sha256(data: Uint8Array): string {
@@ -1293,11 +1339,12 @@ export function createCliEngine(opts: CliEngineOptions = {}): CliEngine {
           detailFor(bin, result.stderr),
         );
       }
-      const version = parseVersion(result.stdout);
-      if (version === null) {
+      const read = readVersionToken(result.stdout);
+      const version = read?.numbers ?? null;
+      if (read === null || version === null) {
         throw new HwpCliError(
           "version",
-          "cannot parse a semver from the ahwp --version output",
+          "cannot parse a semver from the ahwp --version output; install a released agent-hwp, or point HWP_EDITOR_BIN at one, then retry",
           undefined,
           detailFor(bin, result.stdout),
         );
@@ -1307,7 +1354,7 @@ export function createCliEngine(opts: CliEngineOptions = {}): CliEngine {
       if (!versionAtLeast(version, MIN_VERSION)) {
         throw new HwpCliError(
           "version",
-          `agent-hwp ${version.join(".")} is too old; >= ${MIN_VERSION.join(".")} required`,
+          `agent-hwp ${read.token} is too old; >= ${MIN_VERSION.join(".")} required`,
           undefined,
           detailFor(bin),
         );
@@ -1315,7 +1362,7 @@ export function createCliEngine(opts: CliEngineOptions = {}): CliEngine {
       if (versionAtLeast(version, MAX_VERSION_EXCLUSIVE)) {
         throw new HwpCliError(
           "version",
-          `agent-hwp ${version.join(".")} is newer than this engine supports; ` +
+          `agent-hwp ${read.token} is newer than this engine supports; ` +
             `< ${MAX_VERSION_EXCLUSIVE.join(".")} required`,
           undefined,
           detailFor(bin),
@@ -1339,13 +1386,16 @@ export function createCliEngine(opts: CliEngineOptions = {}): CliEngine {
       if (missing.length > 0) {
         throw new HwpCliError(
           "version",
-          `agent-hwp ${version.join(".")} does not accept ${missing.join(", ")} on edit; ` +
+          `agent-hwp ${read.token} does not accept ${missing.join(", ")} on edit; ` +
             "the binary does not match this engine's edit grammar",
           undefined,
           detailFor(bin),
         );
       }
-      return version.join(".");
+      // The full token (#201): a prerelease suffix must reach capabilities,
+      // binaryInfo and the form gate, which reject a 2.0.0 release candidate.
+      // The MIN/MAX checks above stay numeric.
+      return read.token;
     })();
     return verifiedVersion;
   }
@@ -1524,6 +1574,31 @@ export function createCliEngine(opts: CliEngineOptions = {}): CliEngine {
       return result.stdout;
     },
   });
+  const paperCommands = createPaperCommands({
+    version: ensureVersion, work: withWorkDir, stage,
+    async run(args, call) {
+      const result = await runCliOk(await binPath(), args, timeoutMs, opts.locale, call?.signal).catch(error => {
+        try { return rethrowProtected(error); }
+        catch (failure) {
+          if (failure instanceof HwpCliError && failure.reason === "failed") {
+            if (args[1] === "build") {
+              const stderr = failure.stderr ?? "";
+              const firstLine = stderr.split(/\r?\n/u).find(line => line.trim() !== "") ?? "";
+              const cause = engineErrorReason(stderr)
+                ?? (firstLine === "" ? undefined : withoutPaths(firstLine).replace(/^ahwp: command failed:\s*/u, "").trim());
+              const message = cause === undefined
+                ? `ahwp paper build failed without an engine cause; correct the manuscript, template or map, then retry with agent-hwp ${PAPER_BUILD_MIN_VERSION}.`
+                : `ahwp paper build failed: ${cause}. Correct the manuscript or refresh the map from the current template, then retry with agent-hwp ${PAPER_BUILD_MIN_VERSION}.`;
+              throw new HwpCliError("failed", message, failure.stderr, failure.detail);
+            }
+            throw new HwpCliError("failed", "ahwp paper inspect could not inspect this template; check that it opens with ahwp info, then retry with agent-hwp 2.5.0.", failure.stderr, failure.detail);
+          }
+          throw failure;
+        }
+      });
+      return result.stdout;
+    },
+  });
   const formCommands = createFormCommands({
     version: ensureVersion, work: withWorkDir, stage,
     async run(args, call) {
@@ -1532,6 +1607,7 @@ export function createCliEngine(opts: CliEngineOptions = {}): CliEngine {
   });
   const engine: CliEngine = {
     ...templateCommands,
+    ...paperCommands,
     ...formCommands,
     async read(document, call) {
       return (await describe(document, call)).envelope;
@@ -1940,6 +2016,9 @@ export function createCliEngine(opts: CliEngineOptions = {}): CliEngine {
         ...(stylesVersionSupported(version) ? { styles: "v1" as const } : {}),
         formats: ["hwp", "hwpx"],
         templateMethods: templateVersionSupported(version) ? [...TEMPLATE_METHODS] : [],
+        paperMethods: PAPER_METHODS.filter(method => method === "inspect"
+          ? paperVersionSupported(version)
+          : paperBuildVersionSupported(version)),
         // Gated like templateMethods (#58 item 9): the upload grammar was
         // verified against 1.4.0 only, so an older host must not advertise it.
         ...(imageAssetsVersionSupported(version) ? { imageAssets: "v1" as const } : {}),

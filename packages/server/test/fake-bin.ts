@@ -129,6 +129,10 @@ export interface FakeBinOptions {
   editRefusalReport?: string;
   /** Create a report directory to emulate host metadata that cannot be read. */
   editRefusalReportUnreadable?: boolean;
+  /** `paper build --report` JSON printed by the fake binary. */
+  paperBuildReport?: string;
+  /** `Error:` line written when the fake paper build refuses. */
+  paperBuildStderr?: string;
 }
 
 const dirs: string[] = [];
@@ -264,6 +268,11 @@ export function createFakeBin(opts: FakeBinOptions = {}): { bin: string; log: ()
         *)
         ${opts.slowPlainInfoMs === undefined ? "" : `${sleepSlices(opts.slowPlainInfoMs).join("; ")};`}
         ${opts.info === undefined ? "exit 0" : `printf '%s' ${JSON.stringify(opts.info)}; exit 0`} ;; esac ;;`]),
+      ...(opts.paperBuildReport === undefined && opts.paperBuildStderr === undefined ? [] : [
+        `  paper) if [ "$2" = "build" ]; then prev=""; template=""; out=""; for a in "$@"; do case "$prev" in --template) template="$a" ;; -o) out="$a" ;; esac; prev="$a"; done; ${opts.paperBuildStderr === undefined
+          ? `cp "$template" "$out" || exit 5; printf '%s' ${shellLiteral(opts.paperBuildReport ?? "{}")} ; exit 0`
+          : `printf '%s\\n' ${shellLiteral(opts.paperBuildStderr)} >&2; exit 3`}; else exit 0; fi ;;`,
+      ]),
       ...(opts.failTemplateCommand === undefined ? [] : [
         `  slots) ${fail("slots").length ? fail("slots").join("; ") : opts.failTemplateCommand === "fill" ? "printf '%s' '{\"placeholders\":[{\"name\":\"title\",\"occurrences\":1}],\"fields\":[]}'; exit 0" : "printf '%s' '{\"placeholders\":[],\"fields\":[]}'; exit 0"} ;;`,
         `  fields) ${fail("fields").length ? fail("fields").join("; ") : opts.failTemplateCommand === "edit" ? "printf '%s' '[{\"name\":\"approval\",\"kind\":\"text\",\"ctrl_id\":\"1\",\"value\":\"\"}]'; exit 0" : "printf '%s' '[]'; exit 0"} ;;`,

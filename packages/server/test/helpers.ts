@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { sep } from "node:path";
 
-import { describe } from "vitest";
+import { describe, it } from "vitest";
 
 /**
  * Which binary the real-binary integration suites run against.
@@ -76,11 +76,36 @@ if (!HAS_BIN) {
   );
 }
 
-/** describe block that skips with a clear message when the binary is absent. */
+/**
+ * HWP_EDITOR_REQUIRE_BIN=1 (#199) turns "no engine" from a skip into a
+ * failure. Only the e2e job's real-binary step sets it, so a run that was
+ * meant to exercise the engine cannot go green by skipping. Unset, nothing
+ * changes.
+ */
+export const REQUIRE_BIN = process.env.HWP_EDITOR_REQUIRE_BIN === "1";
+
+/** A failing stand-in for a suite that REQUIRE_BIN says must run. */
+export function requiredSuiteFailure(name: string, cause: string): void {
+  describe(name, () => {
+    it("requires the engine binary (HWP_EDITOR_REQUIRE_BIN=1)", () => {
+      throw new Error(
+        `HWP_EDITOR_REQUIRE_BIN=1 but ${cause}. Install agent-hwp so \`ahwp\` is on PATH, ` +
+          "or point HWP_EDITOR_BIN at a released 2.x executable, then rerun.",
+      );
+    });
+  });
+}
+
+/**
+ * describe block for real-binary suites: skips with a clear message when the
+ * binary is absent, or fails when HWP_EDITOR_REQUIRE_BIN=1.
+ */
 export const describeBin = HAS_BIN
   ? describe
-  : (name: string, fn: () => void) =>
-      describe.skip(`${name} [skipped: no runnable hwp binary at ${BIN}]`, fn);
+  : REQUIRE_BIN
+    ? (name: string, _fn: () => void) => requiredSuiteFailure(name, `no runnable engine binary at ${BIN}`)
+    : (name: string, fn: () => void) =>
+        describe.skip(`${name} [skipped: no runnable hwp binary at ${BIN}]`, fn);
 
 /** DocumentSpec v2 fixture: one replaceable paragraph + one 2x2 table. */
 export function sampleSpec() {
@@ -178,15 +203,17 @@ export function multipartRequest(
   const parts: BlobPart[] = [];
   const text = (s: string) => parts.push(encoder.encode(s));
   for (const [key, value] of Object.entries(fields)) {
-    if (key === "file" || typeof value !== "string") continue;
-    text(`--${boundary}\r\nContent-Disposition: form-data; name="${key}"\r\n\r\n${value}\r\n`);
-  }
-  if (fields.file !== undefined) {
+    if (typeof value === "string") {
+      text(`--${boundary}\r\nContent-Disposition: form-data; name="${key}"\r\n\r\n${value}\r\n`);
+      continue;
+    }
+    if (key !== "file" && key !== "template") continue;
+    if (typeof value !== "object" || value === null || !("name" in value) || !("data" in value)) continue;
     text(
-      `--${boundary}\r\nContent-Disposition: form-data; name="file"; ` +
-        `filename="${fields.file.name}"\r\nContent-Type: application/octet-stream\r\n\r\n`,
+      `--${boundary}\r\nContent-Disposition: form-data; name="${key}"; ` +
+        `filename="${String(value.name)}"\r\nContent-Type: application/octet-stream\r\n\r\n`,
     );
-    parts.push(fields.file.data as BlobPart);
+    parts.push(value.data as BlobPart);
     text("\r\n");
   }
   text(`--${boundary}--\r\n`);
