@@ -19,6 +19,7 @@ export interface PaperBuildControlsProps {
   map: PaperMapV1 | null;
   mapBuildable: boolean;
   manuscript: string | null;
+  onManuscriptChange?: (manuscript: string | null) => void;
   onPaperBuild?: (result: PaperBuildResult) => void;
 }
 
@@ -52,6 +53,7 @@ export function PaperBuildControls({
   map,
   mapBuildable,
   manuscript,
+  onManuscriptChange,
   onPaperBuild,
 }: PaperBuildControlsProps): JSX.Element | null {
   const { engine, capabilities, onError, t, store } = useHwpEditorContext();
@@ -63,9 +65,12 @@ export function PaperBuildControls({
   const [busy, setBusy] = useState(false);
   const [buildResult, setBuildResult] = useState<PaperBuildResult | null>(null);
   const [error, setError] = useState<ReturnType<typeof toEditorError> | null>(null);
+  const synchronizedManuscript = useRef(manuscript);
   const generation = useRef(0);
 
   useEffect(() => {
+    if (manuscript === synchronizedManuscript.current) return;
+    synchronizedManuscript.current = manuscript;
     setSource(manuscript);
     setKeywordDrafts(keywordDraftsFrom(manuscript));
     setBuildResult(null);
@@ -89,7 +94,10 @@ export function PaperBuildControls({
   const editFrontMatter = (update: (frontMatter: PaperFrontMatter) => PaperFrontMatter): void => {
     if (source === null || parsed.value === null) return;
     try {
-      setSource(writePaperFrontMatter(source, update(parsed.value.frontMatter)));
+      const nextSource = writePaperFrontMatter(source, update(parsed.value.frontMatter));
+      synchronizedManuscript.current = nextSource;
+      setSource(nextSource);
+      onManuscriptChange?.(nextSource);
       setBuildResult(null);
       setError(null);
     } catch (cause) {

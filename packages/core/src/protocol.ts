@@ -16,6 +16,8 @@
  *   POST {base}/paper-inspect multipart: file=<document>            -> PaperMapV1
  *   POST {base}/paper-build   multipart: template, map, manuscript, variant -> PaperBuildResponse
  *   POST {base}/paper-anonymize multipart: file, map?, names, copy -> PaperAnonymizeResponse
+ *     The input file name is not checked: the server stages it as `in.<ext>`.
+ *     A returned copy uses the neutral name `blind-review.<ext>`.
  *   POST {base}/compose      JSON: ComposeRequest                  -> ComposeResponse
  *   POST {base}/slots        multipart: file=<document>            -> SlotsResponse
  *   POST {base}/fill         multipart: file=<document>, values=<JSON> -> FillResponse
@@ -133,7 +135,10 @@ export interface PaperBuildResponse {
   report: PaperBuildReportV1;
 }
 
-/** POST /paper-anonymize response — validated report and optional blind-review copy. */
+/**
+ * POST /paper-anonymize response — validated report and optional blind-review copy.
+ * `name` is always neutral; the original file name was not checked by the engine.
+ */
 export interface PaperAnonymizeResponse {
   report: AnonymizeReportV1;
   name: string | null;

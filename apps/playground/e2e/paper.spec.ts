@@ -96,7 +96,10 @@ test("checks the final paper and downloads a blind-review copy without replacing
 
   inspectResponse = page.waitForResponse(response => response.url().endsWith("/paper-inspect"));
   await inspect.click();
-  expect((await inspectResponse).ok()).toBe(true);
+  const finalMapResponse = await inspectResponse;
+  expect(finalMapResponse.ok()).toBe(true);
+  const finalDocumentMap = await finalMapResponse.json();
+  expect(finalDocumentMap.template_sha256).toBeTruthy();
   const anonymizeSection = panel.getByRole("region", { name: en["paper.anonymizeSection"], exact: true });
   await anonymizeSection.getByRole("button", { name: en["paper.anonymizeFillNames"], exact: true }).click();
   await expect(anonymizeSection.getByLabel(en["paper.anonymizeNamesLabel"])).toHaveValue(/홍길동/);
@@ -128,5 +131,13 @@ test("checks the final paper and downloads a blind-review copy without replacing
   const copyPath = await copyDownload.path();
   if (copyPath === null) throw new Error("blind-review copy has no saved file");
   expect(await readFile(copyPath)).not.toEqual(finalBytes);
+  await expect(page.locator(".hwped-title")).toHaveText("paper-template-demo-final.hwp");
+
+  inspectResponse = page.waitForResponse(response => response.url().endsWith("/paper-inspect"));
+  await inspect.click();
+  const afterCopyMapResponse = await inspectResponse;
+  expect(afterCopyMapResponse.ok()).toBe(true);
+  const afterCopyMap = await afterCopyMapResponse.json();
+  expect(afterCopyMap.template_sha256).toBe(finalDocumentMap.template_sha256);
   await expect(page.locator(".hwped-title")).toHaveText("paper-template-demo-final.hwp");
 });

@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { parsePaperFrontMatter } from "@hwp-editor/core";
-import type { AnonymizeReportV1, Capabilities, HwpEngine, PaperAnonymizeRequest, PaperAnonymizeResult, PaperBuildRequest, PaperBuildResult, PaperMapV1 } from "@hwp-editor/core";
+import type { AnonymizeReportV1, Capabilities, HwpEngine, PaperAnonymizeFinding, PaperAnonymizeRequest, PaperAnonymizeResult, PaperBuildRequest, PaperBuildResult, PaperMapV1, PaperAnonymizeRole } from "@hwp-editor/core";
 import { HwpEditor } from "../src/HwpEditor.js";
-import { en } from "../src/messages.js";
+import { en, ko } from "../src/messages.js";
 import { clientYForPara, createMockEngine, makeEnvelope } from "./mock-engine.js";
 
 afterEach(cleanup);
@@ -37,6 +37,32 @@ const anonymizeHistory: AnonymizeReportV1 = {
 const anonymizePreviewImage: AnonymizeReportV1 = {
   contract: "anonymize-report-v1", needles: 1, unresolved_roles: [], scrubbed: null,
   findings: [{ kind: "preview_image" }], clean: false,
+};
+const anonymizeAllFindings: AnonymizeReportV1 = {
+  contract: "anonymize-report-v1",
+  needles: 1,
+  unresolved_roles: ["author_en", "bio"],
+  scrubbed: null,
+  findings: [
+    { kind: "summary", field: "author" },
+    { kind: "summary", field: "last_saved_by" },
+    { kind: "summary", field: "title" },
+    { kind: "summary", field: "subject" },
+    { kind: "summary", field: "keywords" },
+    { kind: "summary", field: "description" },
+    { kind: "document_history", count: 1 },
+    { kind: "memos", count: 1 },
+    { kind: "track_change_authors", count: 1 },
+    { kind: "role_paragraph", role: "author_en", address: "0.1" },
+    { kind: "literal", needle: 0, address: "0.1", occurrences: 1 },
+    { kind: "file_name", needle: 0 },
+    { kind: "unsupported_location", location: "caption", address: "0.1", needle: 0 },
+    { kind: "unsupported_location", location: "raw_list", address: "0.1", role: "bio_heading" },
+    { kind: "preview_text", needle: 0 },
+    { kind: "stored_bytes", needle: 0 },
+    { kind: "preview_image" },
+  ],
+  clean: false,
 };
 const anonymizeClean: AnonymizeReportV1 = {
   contract: "anonymize-report-v1", needles: 1, unresolved_roles: [],
@@ -76,6 +102,55 @@ describe("paper setup panel", () => {
     expect(screen.getByLabelText(en["paper.tagSelectionRole"])).toBeTruthy();
     expect(screen.queryByRole("button", { name: `${en["paper.confirmRole"]} title_en` })).toBeNull();
     expect(screen.queryByRole("button", { name: en["paper.exportMap"] })).toBeNull();
+  });
+
+  it("localizes every anonymize kind, summary field, location and role without engine tokens", () => {
+    const kinds: PaperAnonymizeFinding["kind"][] = [
+      "summary", "document_history", "memos", "track_change_authors", "role_paragraph",
+      "literal", "file_name", "unsupported_location", "preview_text", "stored_bytes", "preview_image",
+    ];
+    const fields: Extract<PaperAnonymizeFinding, { kind: "summary" }>["field"][] = [
+      "author", "last_saved_by", "title", "subject", "keywords", "description",
+    ];
+    const locations: Extract<PaperAnonymizeFinding, { kind: "unsupported_location" }>["location"][] = ["caption", "raw_list"];
+    const roles: PaperAnonymizeRole[] = [
+      "author", "author_en", "affiliation", "affiliation_en", "acknowledgement", "bio_heading", "bio",
+    ];
+
+    for (const kind of kinds) {
+      expect(en["paper.anonymizeFindingKindLabel"]({ kind })).not.toContain("_");
+      expect(ko["paper.anonymizeFindingKindLabel"]({ kind })).not.toMatch(/[A-Za-z_]/u);
+    }
+    for (const field of fields) {
+      expect(en["paper.anonymizeSummaryFieldLabel"]({ field })).not.toContain("_");
+      expect(ko["paper.anonymizeSummaryFieldLabel"]({ field })).not.toMatch(/[A-Za-z_]/u);
+    }
+    for (const location of locations) {
+      expect(en["paper.anonymizeLocationLabel"]({ location })).not.toContain("_");
+      expect(ko["paper.anonymizeLocationLabel"]({ location })).not.toMatch(/[A-Za-z_]/u);
+    }
+    for (const role of roles) {
+      expect(en["paper.anonymizeRoleLabel"]({ role })).not.toContain("_");
+      expect(ko["paper.anonymizeRoleLabel"]({ role })).not.toMatch(/[A-Za-z_]/u);
+    }
+  });
+
+  it.each([["en", en], ["ko", ko]] as const)("renders every anonymize finding in plain %s text", async (locale, messages) => {
+    const engine = paperEngine("2.6.0", ["inspect", "anonymize"]);
+    engine.paperAnonymize = vi.fn(async (): Promise<PaperAnonymizeResult> => ({ report: anonymizeAllFindings, document: null }));
+    render(<HwpEditor engine={engine} file={document} locale={locale} />);
+    fireEvent.click(await screen.findByRole("tab", { name: messages["tabs.paper"] }));
+    fireEvent.change(screen.getByLabelText(messages["paper.anonymizeNamesLabel"]), { target: { value: "Synthetic Name" } });
+    fireEvent.click(screen.getByRole("button", { name: messages["paper.anonymizeCheck"] }));
+
+    const report = await screen.findByRole("region", { name: messages["paper.anonymizeReport"] });
+    const visible = report.textContent ?? "";
+    for (const token of ["last_saved_by", "track_change_authors", "role_paragraph", "file_name", "unsupported_location", "raw_list", "preview_text", "stored_bytes", "preview_image", "author_en", "bio_heading"]) {
+      expect(visible).not.toContain(token);
+    }
+    expect(visible).toContain(messages["paper.anonymizeSummaryFieldLabel"]({ field: "last_saved_by" }));
+    expect(visible).toContain(messages["paper.anonymizeLocationLabel"]({ location: "raw_list" }));
+    expect(visible).toContain(messages["paper.anonymizeRoleLabel"]({ role: "author_en" }));
   });
 
   it("keeps role tagging disabled without a map and for an unmapped role", async () => {
@@ -407,14 +482,19 @@ describe("paper setup panel", () => {
     fireEvent.click(await screen.findByRole("tab", { name: en["tabs.paper"] }));
     fireEvent.click(screen.getByRole("button", { name: en["paper.inspect"] }));
     await screen.findByText("title_en", { selector: "strong" });
+    fireEvent.change(screen.getByLabelText(en["paper.authorNameLabel"]), { target: { value: "Updated Synthetic Author" } });
     fireEvent.click(screen.getByRole("button", { name: en["paper.anonymizeFillNames"] }));
     const names = screen.getByLabelText(en["paper.anonymizeNamesLabel"]) as HTMLTextAreaElement;
-    expect(names.value).toBe("Synthetic Author\nSynthetic Author EN");
-    fireEvent.change(names, { target: { value: "Synthetic Author" } });
+    expect(names.value).toBe("Updated Synthetic Author\nSynthetic Author EN");
+    fireEvent.change(names, { target: { value: "Updated Synthetic Author" } });
     fireEvent.click(screen.getByRole("button", { name: en["paper.anonymizeCheck"] }));
     await screen.findByRole("region", { name: en["paper.anonymizeReport"] });
-    expect(paperAnonymize).toHaveBeenCalledWith({ document, map: paperMap, names: ["Synthetic Author"], copy: false });
-    const finding = screen.getByRole("button", { name: en["paper.anonymizeFindingLiteral"]({ name: "Synthetic Author", count: 1 }) });
+    expect(paperAnonymize).toHaveBeenCalledWith({ document, map: paperMap, names: ["Updated Synthetic Author"], copy: false });
+    const finding = screen.getByRole("button", { name: en["paper.anonymizeFindingLiteral"]({
+      kind: en["paper.anonymizeFindingKindLabel"]({ kind: "literal" }),
+      name: "Updated Synthetic Author",
+      count: 1,
+    }) });
     fireEvent.click(finding);
     fireEvent.click(screen.getByRole("tab", { name: en["tabs.para"] }));
     const selected = screen.getAllByRole("option").filter(option => option.getAttribute("aria-selected") === "true");
@@ -435,6 +515,7 @@ describe("paper setup panel", () => {
     fireEvent.click(screen.getByRole("button", { name: en["paper.anonymizeFillNames"] }));
     fireEvent.click(screen.getByRole("button", { name: en["paper.anonymizeSave"] }));
     await waitFor(() => expect(onPaperAnonymize).toHaveBeenCalledWith(copy, cleanForTwoNames));
+    expect(screen.getByText(en["paper.anonymizeFileNameNotChecked"])).toBeTruthy();
     expect(paperAnonymize).toHaveBeenCalledWith({ document, names: ["Synthetic Author", "Synthetic Author EN"], copy: true });
     copyView.unmount();
 
@@ -448,7 +529,11 @@ describe("paper setup panel", () => {
     expect(await screen.findByText(en["paper.anonymizeNextHistory"])).toBeTruthy();
     expect(screen.getByText(en["paper.anonymizeCopyNotWritten"])).toBeTruthy();
     expect(refusedCallback).not.toHaveBeenCalled();
-    expect(screen.queryByRole("button", { name: en["paper.anonymizeFindingLiteral"]({ name: "Synthetic Author", count: 1 }) })).toBeNull();
+    expect(screen.queryByRole("button", { name: en["paper.anonymizeFindingLiteral"]({
+      kind: en["paper.anonymizeFindingKindLabel"]({ kind: "literal" }),
+      name: "Synthetic Author",
+      count: 1,
+    }) })).toBeNull();
     refusedView.unmount();
   });
 
@@ -464,6 +549,7 @@ describe("paper setup panel", () => {
     await screen.findByRole("region", { name: en["paper.anonymizeReport"] });
     expect(screen.getByText(en["paper.anonymizeMapNotChecked"])).toBeTruthy();
     expect(screen.getByText(en["paper.anonymizeNamesNotChecked"])).toBeTruthy();
+    expect(screen.getByText(en["paper.anonymizeFileNameNotChecked"])).toBeTruthy();
     expect(screen.queryByText(en["paper.anonymizeClean"])).toBeNull();
   });
 

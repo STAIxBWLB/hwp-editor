@@ -449,6 +449,13 @@ describe("paper anonymize multipart contract", () => {
       report: { clean: true }, document: { name: "blind-review.hwp", data: bytes },
     });
 
+    const missingScrubDetails = createHttpEngine("/api", { fetch: stubFetch(JSON.stringify({
+      name: null,
+      dataBase64: null,
+      report: { ...copyReport, scrubbed: null },
+    }), { status: 200 }) });
+    await expect(missingScrubDetails.paperAnonymize!({ document: doc, names, copy: true })).rejects.toThrow(/clean copy has no scrubbed details/);
+
     const scanEngine = createHttpEngine("/api", { fetch: stubFetch(JSON.stringify({
       name: "unexpected.hwp", dataBase64: base64.encode(bytes), report,
     }), { status: 200 }) });

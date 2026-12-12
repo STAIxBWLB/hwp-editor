@@ -59,19 +59,38 @@ function segmentForAddress(envelope: ReturnType<typeof useHwpEditorContext>["env
 
 function findingText(finding: PaperAnonymizeFinding, names: readonly string[], t: ReturnType<typeof useHwpEditorContext>["t"]): string {
   switch (finding.kind) {
-    case "summary": return t("paper.anonymizeFindingSummary", { field: finding.field });
+    case "summary": return t("paper.anonymizeFindingSummary", {
+      field: t("paper.anonymizeSummaryFieldLabel", { field: finding.field }),
+    });
     case "document_history": case "memos": case "track_change_authors":
-      return t("paper.anonymizeFindingCount", { kind: finding.kind, count: finding.count });
-    case "role_paragraph": return t("paper.anonymizeFindingRole", { role: finding.role });
-    case "literal": return t("paper.anonymizeFindingLiteral", { name: names[finding.needle] ?? "", count: finding.occurrences });
-    case "file_name": return t("paper.anonymizeFindingNeedle", { kind: finding.kind, name: names[finding.needle] ?? "" });
+      return t("paper.anonymizeFindingCount", {
+        kind: t("paper.anonymizeFindingKindLabel", { kind: finding.kind }),
+        count: finding.count,
+      });
+    case "role_paragraph": return t("paper.anonymizeFindingRole", {
+      role: t("paper.anonymizeRoleLabel", { role: finding.role }),
+    });
+    case "literal": return t("paper.anonymizeFindingLiteral", {
+      kind: t("paper.anonymizeFindingKindLabel", { kind: finding.kind }),
+      name: names[finding.needle] ?? "",
+      count: finding.occurrences,
+    });
+    case "file_name": return t("paper.anonymizeFindingNeedle", {
+      kind: t("paper.anonymizeFindingKindLabel", { kind: finding.kind }),
+      name: names[finding.needle] ?? "",
+    });
     case "unsupported_location":
       return t("paper.anonymizeFindingUnsupported", {
-        location: finding.location,
-        target: "needle" in finding ? names[finding.needle] ?? "" : finding.role,
+        location: t("paper.anonymizeLocationLabel", { location: finding.location }),
+        target: "needle" in finding
+          ? names[finding.needle] ?? ""
+          : t("paper.anonymizeRoleLabel", { role: finding.role }),
       });
     case "preview_text": case "stored_bytes":
-      return t("paper.anonymizeFindingNeedle", { kind: finding.kind, name: names[finding.needle] ?? "" });
+      return t("paper.anonymizeFindingNeedle", {
+        kind: t("paper.anonymizeFindingKindLabel", { kind: finding.kind }),
+        name: names[finding.needle] ?? "",
+      });
     case "preview_image": return t("paper.anonymizeFindingPreviewImage");
   }
 }
@@ -222,9 +241,12 @@ export function PaperAnonymizeControls({
           {result.report.unresolved_roles.length > 0 && (
             <section aria-label={t("paper.anonymizeUnresolvedRoles")}>
               <h5>{t("paper.anonymizeUnresolvedRoles")}</h5>
-              <ul className="hwped-fields">{result.report.unresolved_roles.map(role => <li className="hwped-field-item" key={role}>{role}</li>)}</ul>
+              <ul className="hwped-fields">{result.report.unresolved_roles.map(role => (
+                <li className="hwped-field-item" key={role}>{t("paper.anonymizeRoleLabel", { role })}</li>
+              ))}</ul>
             </section>
           )}
+          <p className="hwped-hint">{t("paper.anonymizeFileNameNotChecked")}</p>
           {result.report.findings.length > 0 && (
             <section aria-label={t("paper.anonymizeFindings", { count: result.report.findings.length })}>
               <h5>{t("paper.anonymizeFindings", { count: result.report.findings.length })}</h5>

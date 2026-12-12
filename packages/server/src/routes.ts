@@ -368,21 +368,21 @@ async function formPaperBuildRequest(req: Request): Promise<PaperBuildRequest> {
 async function formPaperAnonymizeRequest(req: Request): Promise<PaperAnonymizeRequest> {
   let form: FormData;
   try { form = await req.formData(); }
-  catch { throw new HwpCliError("bad_request", "expected multipart/form-data with file, names and copy fields"); }
+  catch { throw new HwpCliError("bad_request", "expected multipart/form-data with one HWP or HWPX file, names and copy fields; upload a valid document and retry."); }
 
   const allowed = new Set(["file", "map", "names", "copy"]);
   form.forEach((_value, key) => {
     if (!allowed.has(key)) throw new HwpCliError("bad_request", "Unexpected paper anonymize field; send file, optional map, names and copy only.");
   });
   const files = form.getAll("file");
-  if (files.length !== 1 || typeof files[0] === "string") throw new HwpCliError("bad_request", 'multipart field "file" must contain exactly one HWP or HWPX document');
+  if (files.length !== 1 || typeof files[0] === "string") throw new HwpCliError("bad_request", 'multipart field "file" must contain exactly one HWP or HWPX document; upload one valid file and retry.');
   const blob = files[0] as Blob;
-  if (blob.size === 0) throw new HwpCliError("bad_request", 'multipart field "file" is empty');
+  if (blob.size === 0) throw new HwpCliError("bad_request", 'multipart field "file" is empty; upload a non-empty document and retry.');
   const document = { name: "name" in blob && typeof (blob as { name?: unknown }).name === "string" && (blob as File).name !== "" ? (blob as File).name : "document.hwpx", data: new Uint8Array(await blob.arrayBuffer()) };
-  if (sniffFormat(document.data) === null) throw new HwpCliError("bad_request", 'multipart field "file" is not an HWP or HWPX document');
+  if (sniffFormat(document.data) === null) throw new HwpCliError("bad_request", 'multipart field "file" is not an HWP or HWPX document; upload a valid HWP or HWPX file and retry.');
 
   const mapValues = form.getAll("map");
-  if (mapValues.length > 1 || (mapValues.length === 1 && typeof mapValues[0] !== "string")) throw new HwpCliError("bad_request", 'multipart field "map" must be one JSON string when supplied');
+  if (mapValues.length > 1 || (mapValues.length === 1 && typeof mapValues[0] !== "string")) throw new HwpCliError("bad_request", 'multipart field "map" must be one JSON string when supplied; send one inspected map or omit it and retry.');
   let map: PaperMapV1 | undefined;
   if (mapValues.length === 1) {
     try { map = parsePaperMap(JSON.parse(mapValues[0] as string)); }
@@ -390,7 +390,7 @@ async function formPaperAnonymizeRequest(req: Request): Promise<PaperAnonymizeRe
   }
 
   const nameValues = form.getAll("names");
-  if (nameValues.length !== 1 || typeof nameValues[0] !== "string") throw new HwpCliError("bad_request", 'multipart field "names" must contain one JSON array of strings');
+  if (nameValues.length !== 1 || typeof nameValues[0] !== "string") throw new HwpCliError("bad_request", 'multipart field "names" must contain one JSON array of strings; send the names array and retry.');
   let rawNames: unknown;
   try { rawNames = JSON.parse(nameValues[0] as string); }
   catch { throw new HwpCliError("bad_request", 'multipart field "names" is invalid JSON; send a JSON array of plain strings and retry.'); }
@@ -406,7 +406,7 @@ async function formPaperAnonymizeRequest(req: Request): Promise<PaperAnonymizeRe
   if (normalized.length !== names.length) throw new HwpCliError("bad_request", "Paper names must already be normalized; remove blanks and duplicates, then retry.");
 
   const copyValues = form.getAll("copy");
-  if (copyValues.length !== 1 || (copyValues[0] !== "true" && copyValues[0] !== "false")) throw new HwpCliError("bad_request", 'multipart field "copy" must be "true" or "false"');
+  if (copyValues.length !== 1 || (copyValues[0] !== "true" && copyValues[0] !== "false")) throw new HwpCliError("bad_request", 'multipart field "copy" must be "true" or "false"; choose whether to save a copy and retry.');
   return { document, ...(map === undefined ? {} : { map }), names: normalized, copy: copyValues[0] === "true" };
 }
 

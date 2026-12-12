@@ -75,9 +75,12 @@ export function PaperPanel({ onPaperMap, manuscript = null, onPaperBuild, onPape
   const status = paperInspectStatus(engine, capabilities);
   const reviewStatus = paperReviewStatus(capabilities);
   const [map, setMap] = useState<PaperMapV1 | null>(null);
+  const [currentManuscript, setCurrentManuscript] = useState<string | null>(manuscript);
   const [inspectedTemplate, setInspectedTemplate] = useState<DocumentHandle | null>(null);
   const [selectedStyleIds, setSelectedStyleIds] = useState<Partial<Record<PaperRole, string>>>({});
   const [roleForSelection, setRoleForSelection] = useState<PaperRole | "">("");
+
+  useEffect(() => setCurrentManuscript(manuscript), [manuscript]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ReturnType<typeof toEditorError> | null>(null);
   const generation = useRef(0);
@@ -345,15 +348,16 @@ export function PaperPanel({ onPaperMap, manuscript = null, onPaperBuild, onPape
             template={inspectedTemplate}
             map={map}
             mapBuildable={!exportBlocked}
-            manuscript={manuscript}
-          {...(onPaperBuild === undefined ? {} : { onPaperBuild })}
+            manuscript={currentManuscript}
+            onManuscriptChange={setCurrentManuscript}
+            {...(onPaperBuild === undefined ? {} : { onPaperBuild })}
           />
         </>
       )}
       <PaperAnonymizeControls
         document={document}
         map={map}
-        manuscript={manuscript}
+        manuscript={currentManuscript}
         {...(onPaperAnonymize === undefined ? {} : { onPaperAnonymize })}
       />
       {error !== null && <ErrorLine prefix={t("error.prefix.paper")} {...error} />}

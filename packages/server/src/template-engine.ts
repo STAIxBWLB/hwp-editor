@@ -233,6 +233,19 @@ function anonymizeFailure(result: { stderr: string; stdout: string; code: number
   return new HwpCliError("failed", message, redactNames(withoutPaths(result.stderr, dir), names));
 }
 
+function parseAnonymizeStdout(stdout: string): ReturnType<typeof parseAnonymizeReport> {
+  let raw: unknown;
+  try { raw = JSON.parse(stdout); }
+  catch {
+    throw new HwpCliError("failed", `ahwp paper anonymize returned invalid JSON; check that HWP_EDITOR_BIN uses agent-hwp ${PAPER_ANONYMIZE_MIN_VERSION}, then retry.`);
+  }
+  try { return parseAnonymizeReport(raw); }
+  catch (cause) {
+    const problem = cause instanceof Error ? cause.message : `Invalid paper anonymize report; upgrade to agent-hwp ${PAPER_ANONYMIZE_MIN_VERSION} and retry.`;
+    throw new HwpCliError("failed", `${problem} Check that HWP_EDITOR_BIN uses agent-hwp ${PAPER_ANONYMIZE_MIN_VERSION}, then retry.`);
+  }
+}
+
 export function createPaperCommands(deps: PaperDependencies) {
   async function requireVersion(): Promise<void> {
     if (!paperVersionSupported(await deps.version())) {
@@ -318,16 +331,10 @@ export function createPaperCommands(deps: PaperDependencies) {
         args.push("--json", input);
 
         const result = await deps.runDetailed(args, call);
-        let report: ReturnType<typeof parseAnonymizeReport> | null = null;
-        if (result.code === 0 || result.code === 1) {
-          try { report = parseAnonymizeReport(JSON.parse(result.stdout)); }
-          catch (cause) {
-            if (result.code === 0) {
-              throw new HwpCliError("failed", cause instanceof Error ? cause.message : `Invalid anonymize report; upgrade agent-hwp to ${PAPER_ANONYMIZE_MIN_VERSION} and retry.`);
-            }
-          }
-        }
-        if (report === null || (result.code === 0) !== report.clean) throw anonymizeFailure(result, dir, names);
+        if (result.code === 1 && result.stdout.trim() === "") throw anonymizeFailure(result, dir, names);
+        if (result.code !== 0 && result.code !== 1) throw anonymizeFailure(result, dir, names);
+        const report = parseAnonymizeStdout(result.stdout);
+        if ((result.code === 0) !== report.clean) throw anonymizeFailure(result, dir, names);
         if (!request.copy && report.scrubbed !== null) throw anonymizeFailure(result, dir, names);
         if (request.copy && report.clean && report.scrubbed === null) throw anonymizeFailure(result, dir, names);
         if (!request.copy || report.scrubbed === null) return { report, document: null };

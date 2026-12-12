@@ -209,6 +209,19 @@ describe("paper anonymize CLI", () => {
     expect(JSON.stringify(result)).not.toContain("/private/tmp");
   });
 
+  it.each([0, 1])("names malformed JSON reports on exit %i without echoing stdout", async exitCode => {
+    const malformed = `{"author":"${syntheticNames[0]}",`;
+    const { bin } = createFakeBin({
+      version: "2.6.0",
+      paperAnonymizeReport: malformed,
+      paperAnonymizeExitCode: exitCode,
+    });
+    const error = await createCliEngine({ bin }).paperAnonymize({ document, names: syntheticNames, copy: false })
+      .then(() => null, cause => cause as Error);
+    expect(error?.message).toMatch(/returned invalid JSON/);
+    expect(error?.message).not.toContain(syntheticNames[0]);
+  });
+
   it("uses the same neutral output name for a clean copy and redacts a hard failure", async () => {
     const { bin, log } = createFakeBin({ version: "2.6.0", paperAnonymizeReport: JSON.stringify(anonymizeCopyReport) });
     const result = await createCliEngine({ bin }).paperAnonymize({ document, names: syntheticNames, copy: true });
@@ -325,6 +338,21 @@ describe("paper anonymize route", () => {
     const { bin, log } = createFakeBin({ version: "2.6.0" });
     const handler = createHwpEditorHandler({ bin, sessions: false });
     const response = await handler(multipartRequest(`${base}/paper-anonymize`, { file: document, ...fields }));
+    expect(response.status).toBe(400);
+    const message = (await response.json()).error.message as string;
+    expect(message).toMatch(error);
+    expect(message).toMatch(/retry/);
+    expect(log().split("\n").some(line => line.startsWith("paper anonymize "))).toBe(false);
+  });
+
+  it.each([
+    { label: "a missing file", fields: { names: JSON.stringify(syntheticNames), copy: "false" }, error: /upload one valid file/ },
+    { label: "an empty upload", fields: { file: { name: "empty.hwpx", data: new Uint8Array() }, names: JSON.stringify(syntheticNames), copy: "false" }, error: /non-empty document/ },
+    { label: "an unsupported upload", fields: { file: { name: "unsupported.txt", data: new Uint8Array([1, 2, 3]) }, names: JSON.stringify(syntheticNames), copy: "false" }, error: /upload a valid HWP or HWPX/ },
+  ])("gives a next step for $label", async ({ fields, error }) => {
+    const { bin, log } = createFakeBin({ version: "2.6.0" });
+    const handler = createHwpEditorHandler({ bin, sessions: false });
+    const response = await handler(multipartRequest(`${base}/paper-anonymize`, fields));
     expect(response.status).toBe(400);
     expect((await response.json()).error.message).toMatch(error);
     expect(log().split("\n").some(line => line.startsWith("paper anonymize "))).toBe(false);

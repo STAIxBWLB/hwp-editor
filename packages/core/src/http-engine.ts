@@ -243,6 +243,9 @@ export function decodePaperAnonymizeResponse(
   if (report.needles !== expectedNeedles) {
     throw new Error("Invalid paper anonymize response: needles do not match the normalized names sent; retry with the same names.");
   }
+  if (copy && report.clean && report.scrubbed === null) {
+    throw new Error("Invalid paper anonymize response: a clean copy has no scrubbed details; upgrade the host adapter to the agent-hwp 2.6.0 anonymize-report-v1 API and retry.");
+  }
   const wantsFile = copy && report.scrubbed !== null;
   if (!wantsFile) {
     if (!copy && report.scrubbed !== null) {
