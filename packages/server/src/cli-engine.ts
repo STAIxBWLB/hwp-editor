@@ -1,7 +1,7 @@
 import { createFormCommands } from "./form-engine.js";
 import { formBindingSupported, type FormDiscovery, type FormBindingPlan, type FormApplyOptions, type FormApplyResult } from "@hwp-editor/core";
 import { createPaperCommands, createTemplateCommands } from "./template-engine.js";
-import { classifyEditRefusal, classifyInsertionRefusal, editRefusalMarker, engineErrorReason, withoutPaths, FILE_LINE_HEAD, insertionRefusalLine, STOPPED_WITHOUT_DIAGNOSTIC, unclassifiedEditLine, type EditRefusalKind, type InsertionRefusal, TEMPLATE_METHODS, templateVersionSupported, PAPER_METHODS, paperVersionSupported, PAPER_BUILD_MIN_VERSION, paperBuildVersionSupported, parseEditReport, refusalCodesSupported, reportRefusalFields, sanitizeEditReport, presetBatchOptions, readPresetBatch, type EditReport, type TemplateInputs, type FillResult, type LintReport, type LintProfile, type EmbeddedTemplate, type TemplateSpecV1, type TemplateDataV1, type PaperMapV1, type PaperBuildRequest, type PaperBuildResult } from "@hwp-editor/core";
+import { classifyEditRefusal, classifyInsertionRefusal, editRefusalMarker, engineErrorReason, withoutPaths, FILE_LINE_HEAD, insertionRefusalLine, STOPPED_WITHOUT_DIAGNOSTIC, unclassifiedEditLine, type EditRefusalKind, type InsertionRefusal, TEMPLATE_METHODS, templateVersionSupported, PAPER_METHODS, paperVersionSupported, PAPER_BUILD_MIN_VERSION, paperBuildVersionSupported, paperAnonymizeVersionSupported, parseEditReport, refusalCodesSupported, reportRefusalFields, sanitizeEditReport, presetBatchOptions, readPresetBatch, type EditReport, type TemplateInputs, type FillResult, type LintReport, type LintProfile, type EmbeddedTemplate, type TemplateSpecV1, type TemplateDataV1, type PaperMapV1, type PaperBuildRequest, type PaperBuildResult, type PaperAnonymizeRequest, type PaperAnonymizeResult } from "@hwp-editor/core";
 /**
  * CliEngine — HwpEngine implementation that shells out to the hwp-cli binary.
  *
@@ -361,6 +361,8 @@ export interface CliEngine extends HwpEngine {
   paperInspect(document: DocumentHandle, call?: CliCallOptions): Promise<PaperMapV1>;
   /** Paper manuscript build requires a stable agent-hwp >= 2.6.0. */
   paperBuild(request: PaperBuildRequest, call?: CliCallOptions): Promise<PaperBuildResult>;
+  /** Blind-review scanning and copy generation require stable agent-hwp >= 2.6.0. */
+  paperAnonymize(request: PaperAnonymizeRequest, call?: CliCallOptions): Promise<PaperAnonymizeResult>;
 
   /**
    * Full read pipeline: cat --with-segments plus fields/bookmarks/slots/info.
@@ -1598,6 +1600,9 @@ export function createCliEngine(opts: CliEngineOptions = {}): CliEngine {
       });
       return result.stdout;
     },
+    async runDetailed(args, call) {
+      return runCli(await binPath(), args, timeoutMs, opts.locale, call?.signal);
+    },
   });
   const formCommands = createFormCommands({
     version: ensureVersion, work: withWorkDir, stage,
@@ -2018,7 +2023,9 @@ export function createCliEngine(opts: CliEngineOptions = {}): CliEngine {
         templateMethods: templateVersionSupported(version) ? [...TEMPLATE_METHODS] : [],
         paperMethods: PAPER_METHODS.filter(method => method === "inspect"
           ? paperVersionSupported(version)
-          : paperBuildVersionSupported(version)),
+          : method === "build"
+            ? paperBuildVersionSupported(version)
+            : paperAnonymizeVersionSupported(version)),
         // Gated like templateMethods (#58 item 9): the upload grammar was
         // verified against 1.4.0 only, so an older host must not advertise it.
         ...(imageAssetsVersionSupported(version) ? { imageAssets: "v1" as const } : {}),

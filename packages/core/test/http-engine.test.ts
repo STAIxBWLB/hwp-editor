@@ -15,6 +15,7 @@ import type { DocumentHandle } from "../src/engine.js";
 import { NO_ENGINE_CAUSE, STOPPED_WITHOUT_DIAGNOSTIC } from "../src/insertion-refusals.js";
 import type { EditOp } from "../src/ops.js";
 import { parsePaperBuildReport } from "../src/paper-build.js";
+import { parseAnonymizeReport } from "../src/paper-anonymize.js";
 import { parsePaperMap } from "../src/paper.js";
 
 const doc: DocumentHandle = {
@@ -377,10 +378,88 @@ describe("paper build multipart contract", () => {
         version: "2.5.0",
         editable: true,
         formats: ["hwpx"],
-        paperMethods: ["inspect", "build"],
+        paperMethods: ["inspect", "build", "anonymize"],
       }), { status: 200 }),
     });
     await expect(engine.capabilities()).resolves.toMatchObject({ paperMethods: ["inspect"] });
+  });
+});
+
+describe("paper anonymize multipart contract", () => {
+  const paperMap = parsePaperMap(JSON.parse(readFileSync(new URL("./fixtures/paper-map-v1.json", import.meta.url), "utf8")));
+  const names = ["Synthetic, Author", "A: Synthetic Author", "-Leading Synthetic"];
+  const report = {
+    contract: "anonymize-report-v1",
+    input: "/private/tmp/input.hwpx",
+    output: null,
+    needles: 3,
+    unresolved_roles: [],
+    scrubbed: null,
+    findings: [{ kind: "literal", needle: 0, address: "0.1", occurrences: 1 }],
+    clean: false,
+  };
+
+  it("sends normalized names and the optional map, then parses the report without paths", async () => {
+    let captured: FormData | null = null;
+    const engine = createHttpEngine("/api", {
+      fetch: ((_url: string, init: RequestInit) => {
+        captured = init.body as FormData;
+        return Promise.resolve(new Response(JSON.stringify({ name: null, dataBase64: null, report })));
+      }) as unknown as typeof fetch,
+    });
+    const result = await engine.paperAnonymize!({
+      document: doc,
+      map: paperMap,
+      names: ["  Synthetic, Author ", "A: Synthetic Author", "-Leading Synthetic"],
+      copy: false,
+    });
+
+    const form = (): FormData => {
+      if (captured === null) throw new Error("fetch was never called");
+      return captured;
+    };
+    expect(form().get("file")).toBeInstanceOf(File);
+    expect(form().get("map")).toBe(JSON.stringify(paperMap));
+    expect(form().get("names")).toBe(JSON.stringify(names));
+    expect(form().get("copy")).toBe("false");
+    expect(result).toEqual({ report: parseAnonymizeReport(report), document: null });
+    expect(JSON.stringify(result)).not.toContain("/private/tmp");
+  });
+
+  it("refuses a report whose needle indices belong to a different names list", async () => {
+    const engine = createHttpEngine("/api", {
+      fetch: stubFetch(JSON.stringify({ name: null, dataBase64: null, report: { ...report, needles: 2 } }), { status: 200 }),
+    });
+    await expect(engine.paperAnonymize!({ document: doc, names, copy: false })).rejects.toThrow(/needles do not match/);
+  });
+
+  it("decodes only a clean scrubbed copy and refuses copy bytes on a scan", async () => {
+    const copyReport = {
+      ...report,
+      output: "/private/tmp/blind-review.hwp",
+      scrubbed: { deleted_paragraphs: 7, removed_strings: 6, metadata: {} },
+      findings: [],
+      clean: true,
+    };
+    const bytes = new Uint8Array([1, 2, 3]);
+    const copyEngine = createHttpEngine("/api", { fetch: stubFetch(JSON.stringify({
+      name: "blind-review.hwp", dataBase64: base64.encode(bytes), report: copyReport,
+    }), { status: 200 }) });
+    await expect(copyEngine.paperAnonymize!({ document: doc, names, copy: true })).resolves.toMatchObject({
+      report: { clean: true }, document: { name: "blind-review.hwp", data: bytes },
+    });
+
+    const missingScrubDetails = createHttpEngine("/api", { fetch: stubFetch(JSON.stringify({
+      name: null,
+      dataBase64: null,
+      report: { ...copyReport, scrubbed: null },
+    }), { status: 200 }) });
+    await expect(missingScrubDetails.paperAnonymize!({ document: doc, names, copy: true })).rejects.toThrow(/clean copy has no scrubbed details/);
+
+    const scanEngine = createHttpEngine("/api", { fetch: stubFetch(JSON.stringify({
+      name: "unexpected.hwp", dataBase64: base64.encode(bytes), report,
+    }), { status: 200 }) });
+    await expect(scanEngine.paperAnonymize!({ document: doc, names, copy: false })).rejects.toThrow(/unexpected copy data/);
   });
 });
 

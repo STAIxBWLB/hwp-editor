@@ -44,6 +44,11 @@ import {
   PAPER_BUILD_MIN_VERSION,
   paperBuildVersionSupported,
   parsePaperBuildReport,
+  PAPER_ANONYMIZE_MIN_VERSION,
+  paperAnonymizeVersionSupported,
+  normalizePaperNames,
+  parseAnonymizeReport,
+  type PaperAnonymizeRequest,
   type ImageAsset,
   type EditReport,
   type PaperBuildRequest,
@@ -74,7 +79,7 @@ import { createSessionStore, SessionNotFoundError, type SessionStore } from "./s
 import { assertPaperBuildManuscriptSupported } from "./template-engine.js";
 
 /** Supported actions; the runtime guard and `HwpAction` share this list. */
-const ACTION_LIST = ["form-discovery", "form-bindings", "read", "render", "edit", "compose", "validate", "capabilities", "styles", "paper-inspect", "paper-build", "slots", "fill", "lint", "template", "templates", "create"] as const;
+const ACTION_LIST = ["form-discovery", "form-bindings", "read", "render", "edit", "compose", "validate", "capabilities", "styles", "paper-inspect", "paper-build", "paper-anonymize", "slots", "fill", "lint", "template", "templates", "create"] as const;
 
 /** One supported action name the handler dispatches on. */
 export type HwpAction = (typeof ACTION_LIST)[number];
@@ -360,6 +365,51 @@ async function formPaperBuildRequest(req: Request): Promise<PaperBuildRequest> {
   return { template: { name: templateName, data: templateBytes }, map, manuscript, variant: variants[0] as "review" | "final" };
 }
 
+async function formPaperAnonymizeRequest(req: Request): Promise<PaperAnonymizeRequest> {
+  let form: FormData;
+  try { form = await req.formData(); }
+  catch { throw new HwpCliError("bad_request", "expected multipart/form-data with one HWP or HWPX file, names and copy fields; upload a valid document and retry."); }
+
+  const allowed = new Set(["file", "map", "names", "copy"]);
+  form.forEach((_value, key) => {
+    if (!allowed.has(key)) throw new HwpCliError("bad_request", "Unexpected paper anonymize field; send file, optional map, names and copy only.");
+  });
+  const files = form.getAll("file");
+  if (files.length !== 1 || typeof files[0] === "string") throw new HwpCliError("bad_request", 'multipart field "file" must contain exactly one HWP or HWPX document; upload one valid file and retry.');
+  const blob = files[0] as Blob;
+  if (blob.size === 0) throw new HwpCliError("bad_request", 'multipart field "file" is empty; upload a non-empty document and retry.');
+  const document = { name: "name" in blob && typeof (blob as { name?: unknown }).name === "string" && (blob as File).name !== "" ? (blob as File).name : "document.hwpx", data: new Uint8Array(await blob.arrayBuffer()) };
+  if (sniffFormat(document.data) === null) throw new HwpCliError("bad_request", 'multipart field "file" is not an HWP or HWPX document; upload a valid HWP or HWPX file and retry.');
+
+  const mapValues = form.getAll("map");
+  if (mapValues.length > 1 || (mapValues.length === 1 && typeof mapValues[0] !== "string")) throw new HwpCliError("bad_request", 'multipart field "map" must be one JSON string when supplied; send one inspected map or omit it and retry.');
+  let map: PaperMapV1 | undefined;
+  if (mapValues.length === 1) {
+    try { map = parsePaperMap(JSON.parse(mapValues[0] as string)); }
+    catch { throw new HwpCliError("bad_request", 'multipart field "map" is invalid; inspect the document again and retry.'); }
+  }
+
+  const nameValues = form.getAll("names");
+  if (nameValues.length !== 1 || typeof nameValues[0] !== "string") throw new HwpCliError("bad_request", 'multipart field "names" must contain one JSON array of strings; send the names array and retry.');
+  let rawNames: unknown;
+  try { rawNames = JSON.parse(nameValues[0] as string); }
+  catch { throw new HwpCliError("bad_request", 'multipart field "names" is invalid JSON; send a JSON array of plain strings and retry.'); }
+  if (!Array.isArray(rawNames) || !rawNames.every(name => typeof name === "string")) throw new HwpCliError("bad_request", 'Paper names must be a JSON array of strings; correct the names field and retry.');
+  if (rawNames.length > 200) throw new HwpCliError("bad_request", "Paper anonymize accepts at most 200 names; shorten the names list and retry.");
+  const names = rawNames as string[];
+  if (names.some(name => name === "" || name !== name.trim() || name.length > 200 || /[\p{Cc}\p{Zl}\p{Zp}]/u.test(name))) {
+    throw new HwpCliError("bad_request", "Each paper name must be trimmed, non-empty, at most 200 characters, and contain no control or line-separator characters; correct the names field and retry.");
+  }
+  if (new Set(names).size !== names.length) throw new HwpCliError("bad_request", "Paper names must not contain duplicates; remove repeated names and retry.");
+  // Normalize through the same helper used by both clients and the CLI engine.
+  const normalized = normalizePaperNames(names);
+  if (normalized.length !== names.length) throw new HwpCliError("bad_request", "Paper names must already be normalized; remove blanks and duplicates, then retry.");
+
+  const copyValues = form.getAll("copy");
+  if (copyValues.length !== 1 || (copyValues[0] !== "true" && copyValues[0] !== "false")) throw new HwpCliError("bad_request", 'multipart field "copy" must be "true" or "false"; choose whether to save a copy and retry.');
+  return { document, ...(map === undefined ? {} : { map }), names: normalized, copy: copyValues[0] === "true" };
+}
+
 function paperBuildOutputName(name: string, document: Uint8Array): string {
   const leaf = name.replace(/^.*[\\/]/u, "").replace(/\.(?:hwp|hwpx)$/iu, "");
   const safe = leaf.replace(/[^\w.-]/gu, "_");
@@ -637,6 +687,33 @@ export function createHwpEditorHandler(opts: RoutesOptions = {}): HwpEditorHandl
     });
   }
 
+  async function requirePaperAnonymize(): Promise<void> {
+    if (typeof engine.paperAnonymize !== "function") throw new HwpCliError("unavailable", "paper anonymize is unsupported by this host; upgrade the host adapter to agent-hwp 2.6.0 anonymize-report-v1 support.");
+    const caps = await engine.capabilities();
+    if (!paperAnonymizeVersionSupported(caps.version) || (caps.paperMethods !== undefined && !caps.paperMethods.includes("anonymize"))) {
+      throw new HwpCliError("unavailable", `paper anonymize requires stable agent-hwp ${PAPER_ANONYMIZE_MIN_VERSION} or newer and host command support; upgrade the binary and host adapter, then retry.`);
+    }
+  }
+
+  async function handlePaperAnonymize(req: Request, scope: string): Promise<Response> {
+    await requirePaperAnonymize();
+    const anonymizeRequest = await formPaperAnonymizeRequest(req);
+    const result = cli !== null
+      ? await cli.paperAnonymize(anonymizeRequest, { signal: req.signal, scope })
+      : await engine.paperAnonymize!(anonymizeRequest);
+    const report = validated(result.report, parseAnonymizeReport);
+    if (report.needles !== anonymizeRequest.names.length) throw new HwpCliError("failed", "Paper anonymize report does not match the normalized names sent; retry with the same names.");
+    const wantsCopy = anonymizeRequest.copy && report.scrubbed !== null;
+    if ((result.document !== null) !== wantsCopy || (!anonymizeRequest.copy && report.scrubbed !== null)) {
+      throw new HwpCliError("failed", "Paper anonymize copy result disagrees with the request; inspect the document and retry.");
+    }
+    if (result.document === null) return json({ report, name: null, dataBase64: null });
+    const inputExtension = sniffFormat(anonymizeRequest.document.data);
+    const outputExtension = sniffFormat(result.document.data);
+    if (inputExtension === null || outputExtension !== inputExtension) throw new HwpCliError("failed", "Paper anonymize returned an unexpected document format; check the engine output and retry.");
+    return json({ report, name: `blind-review${inputExtension}`, dataBase64: toBase64(result.document.data) });
+  }
+
   async function handleCapabilities(): Promise<Response> {
     const caps = await engine.capabilities();
     const body: Capabilities = {
@@ -647,9 +724,13 @@ export function createHwpEditorHandler(opts: RoutesOptions = {}): HwpEditorHandl
         ? paperVersionSupported(caps.version)
           && typeof engine.paperInspect === "function"
           && (caps.paperMethods === undefined || caps.paperMethods.includes("inspect"))
-        : paperBuildVersionSupported(caps.version)
-          && typeof engine.paperBuild === "function"
-          && (caps.paperMethods === undefined || caps.paperMethods.includes("build"))),
+        : method === "build"
+          ? paperBuildVersionSupported(caps.version)
+            && typeof engine.paperBuild === "function"
+            && (caps.paperMethods === undefined || caps.paperMethods.includes("build"))
+          : paperAnonymizeVersionSupported(caps.version)
+            && typeof engine.paperAnonymize === "function"
+            && (caps.paperMethods === undefined || caps.paperMethods.includes("anonymize"))),
     };
     // Both halves must hold: a binary at the floor AND an engine that answers
     // the method. A host claiming `styles` without the method would leave the
@@ -819,6 +900,8 @@ export function createHwpEditorHandler(opts: RoutesOptions = {}): HwpEditorHandl
           return await handlePaperInspect(req, scope);
         case "paper-build":
           return await handlePaperBuild(req, scope);
+        case "paper-anonymize":
+          return await handlePaperAnonymize(req, scope);
         case "render":
           return await handleRender(req, scope);
         case "edit":

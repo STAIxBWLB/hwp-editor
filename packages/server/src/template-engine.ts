@@ -4,11 +4,14 @@ import {
   TEMPLATE_MIN_VERSION, templateVersionSupported,
   PAPER_MIN_VERSION, paperVersionSupported, parsePaperMap,
   PAPER_BUILD_MIN_VERSION, paperBuildVersionSupported, parsePaperBuildReport,
+  PAPER_ANONYMIZE_MIN_VERSION, paperAnonymizeVersionSupported, parseAnonymizeReport, normalizePaperNames, sniffDocumentFormat,
+  engineErrorReason, withoutPaths,
   parseFillReport, parseLintReport, parseTemplateReport, parseTemplateInputs, reportSchemaVersion, reportArray, reportCount, reportObject, reportString,
   opsToJson,
   type ComposeResult, type DocumentHandle, type EmbeddedTemplate, type FillResult,
   type PaperMapV1,
   type PaperBuildRequest, type PaperBuildResult,
+  type PaperAnonymizeRequest, type PaperAnonymizeResult,
   type LintProfile, type LintReport, type TemplateInputs, type TemplateSpecV1, type TemplateDataV1,
 } from "@hwp-editor/core";
 import { HwpCliError, type CliCallOptions } from "./cli-engine.js";
@@ -18,6 +21,10 @@ interface Dependencies {
   work<T>(fn: (dir: string) => Promise<T>): Promise<T>;
   stage(dir: string, document: DocumentHandle): Promise<string>;
   run(args: string[], call?: CliCallOptions): Promise<string>;
+}
+
+interface PaperDependencies extends Dependencies {
+  runDetailed(args: string[], call?: CliCallOptions): Promise<{ stdout: string; stderr: string; code: number }>;
 }
 
 function bad(message: string): never {
@@ -211,7 +218,35 @@ export function createTemplateCommands(deps: Dependencies) {
   };
 }
 
-export function createPaperCommands(deps: Dependencies) {
+function redactNames(text: string, names: readonly string[]): string {
+  return names.reduce((safe, name) => name === "" ? safe : safe.split(name).join("[redacted]"), text);
+}
+
+function anonymizeFailure(result: { stderr: string; stdout: string; code: number }, dir: string, names: readonly string[]): HwpCliError {
+  const firstLine = result.stderr.split(/\r?\n/u).find(line => line.trim() !== "") ?? "";
+  const rawCause = engineErrorReason(result.stderr, dir)
+    ?? (firstLine === "" ? undefined : withoutPaths(firstLine, dir).replace(/^ahwp: command failed:\s*/u, "").trim());
+  const cause = rawCause === undefined ? undefined : redactNames(rawCause, names);
+  const message = cause === undefined || cause === ""
+    ? `ahwp paper anonymize failed without an engine cause; check that the document opens with ahwp info, then retry with agent-hwp ${PAPER_ANONYMIZE_MIN_VERSION}.`
+    : `ahwp paper anonymize failed: ${cause}. Check the document and map, remove remaining identifiers in Hancom, then retry with agent-hwp ${PAPER_ANONYMIZE_MIN_VERSION}.`;
+  return new HwpCliError("failed", message, redactNames(withoutPaths(result.stderr, dir), names));
+}
+
+function parseAnonymizeStdout(stdout: string): ReturnType<typeof parseAnonymizeReport> {
+  let raw: unknown;
+  try { raw = JSON.parse(stdout); }
+  catch {
+    throw new HwpCliError("failed", `ahwp paper anonymize returned invalid JSON; check that HWP_EDITOR_BIN uses agent-hwp ${PAPER_ANONYMIZE_MIN_VERSION}, then retry.`);
+  }
+  try { return parseAnonymizeReport(raw); }
+  catch (cause) {
+    const problem = cause instanceof Error ? cause.message : `Invalid paper anonymize report; upgrade to agent-hwp ${PAPER_ANONYMIZE_MIN_VERSION} and retry.`;
+    throw new HwpCliError("failed", `${problem} Check that HWP_EDITOR_BIN uses agent-hwp ${PAPER_ANONYMIZE_MIN_VERSION}, then retry.`);
+  }
+}
+
+export function createPaperCommands(deps: PaperDependencies) {
   async function requireVersion(): Promise<void> {
     if (!paperVersionSupported(await deps.version())) {
       throw new HwpCliError("version", `Paper inspection requires agent-hwp >= ${PAPER_MIN_VERSION}; upgrade HWP_EDITOR_BIN and retry.`);
@@ -261,6 +296,53 @@ export function createPaperCommands(deps: Dependencies) {
           }
         })();
         return { document: new Uint8Array(await readFile(output)), report };
+      });
+    },
+    async paperAnonymize(request: PaperAnonymizeRequest, call?: CliCallOptions): Promise<PaperAnonymizeResult> {
+      if (typeof request.copy !== "boolean") bad("Paper anonymize copy must be true or false; choose scan or save a blind-review copy and retry.");
+      const names = normalizePaperNames(request.names);
+      const map = request.map === undefined ? undefined : parsePaperMap(request.map);
+      if (!paperAnonymizeVersionSupported(await deps.version())) {
+        throw new HwpCliError("version", `Paper anonymize requires stable agent-hwp ${PAPER_ANONYMIZE_MIN_VERSION} or newer; upgrade HWP_EDITOR_BIN and retry.`);
+      }
+      return deps.work(async dir => {
+        const input = await deps.stage(dir, request.document);
+        const args = ["paper", "anonymize"];
+        if (map !== undefined) {
+          const mapFile = path.join(dir, "paper-map.json");
+          await writeFile(mapFile, JSON.stringify(map), { mode: 0o600 });
+          args.push("--map", mapFile);
+        }
+        if (names.length > 0) {
+          const authorsFile = path.join(dir, "authors.md");
+          const frontMatter = `---\n${JSON.stringify({ authors: names.map(name => ({ name })) })}\n---\n`;
+          await writeFile(authorsFile, frontMatter, { mode: 0o600 });
+          args.push("--from", authorsFile);
+        }
+        let output = "";
+        let outputName = "";
+        if (request.copy) {
+          const format = sniffDocumentFormat(request.document.data);
+          if (format === null) bad("Paper anonymize requires a valid HWP or HWPX document; upload a supported document and retry.");
+          outputName = `blind-review.${format}`;
+          output = path.join(dir, outputName);
+          args.push("-o", output);
+        }
+        args.push("--json", input);
+
+        const result = await deps.runDetailed(args, call);
+        if (result.code === 1 && result.stdout.trim() === "") throw anonymizeFailure(result, dir, names);
+        if (result.code !== 0 && result.code !== 1) throw anonymizeFailure(result, dir, names);
+        const report = parseAnonymizeStdout(result.stdout);
+        if ((result.code === 0) !== report.clean) throw anonymizeFailure(result, dir, names);
+        if (!request.copy && report.scrubbed !== null) throw anonymizeFailure(result, dir, names);
+        if (request.copy && report.clean && report.scrubbed === null) throw anonymizeFailure(result, dir, names);
+        if (!request.copy || report.scrubbed === null) return { report, document: null };
+        try {
+          return { report, document: { name: outputName, data: new Uint8Array(await readFile(output)) } };
+        } catch {
+          throw new HwpCliError("failed", `ahwp paper anonymize reported a clean copy but wrote no file; check that the document opens with ahwp info, then retry with agent-hwp ${PAPER_ANONYMIZE_MIN_VERSION}.`);
+        }
       });
     },
   };

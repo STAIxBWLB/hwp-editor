@@ -14,6 +14,7 @@ import type { CSSProperties, JSX, KeyboardEvent } from "react";
 import type {
   Capabilities,
   CatEnvelope,
+  AnonymizeReportV1,
   Component,
   DocumentHandle,
   EditReport,
@@ -106,6 +107,8 @@ export interface HwpEditorProps {
   paperManuscript?: string | null;
   /** Called when the engine builds a manuscript; the host owns opening and saving the returned bytes. */
   onPaperBuild?: (result: PaperBuildResult) => void;
+  /** Called with a scrubbed blind-review copy and its engine report. */
+  onPaperAnonymize?: (document: DocumentHandle, report: AnonymizeReportV1) => void;
   /** Called when the dirty flag (pending ops queued) changes. */
   onDirtyChange?: (dirty: boolean) => void;
   className?: string;
@@ -241,6 +244,7 @@ export const HwpEditor = forwardRef<HwpEditorHandle, HwpEditorProps>(
       onPaperMap,
       paperManuscript,
       onPaperBuild,
+      onPaperAnonymize,
       onDirtyChange,
       className,
       style,
@@ -259,13 +263,13 @@ export const HwpEditor = forwardRef<HwpEditorHandle, HwpEditorProps>(
      * validate) against the same document, which is worst on exactly the
      * multi-megabyte documents BUG-06's chunked codec was added to serve.
      */
-    const cbRef = useRef({ onReady, onError, onChange, onDirtyChange, onPaperMap, onPaperBuild });
+    const cbRef = useRef({ onReady, onError, onChange, onDirtyChange, onPaperMap, onPaperBuild, onPaperAnonymize });
     // No dependency array on purpose: this runs after EVERY render, so a
     // dispatcher fired later always reaches the host's latest identity rather
     // than a mount-time closure. Declared above the load effect because React
     // runs a component's effects in declaration order.
     useEffect(() => {
-      cbRef.current = { onReady, onError, onChange, onDirtyChange, onPaperMap, onPaperBuild };
+      cbRef.current = { onReady, onError, onChange, onDirtyChange, onPaperMap, onPaperBuild, onPaperAnonymize };
     });
 
     // Forward-only dispatchers, stable for the component's lifetime. They
@@ -288,6 +292,9 @@ export const HwpEditor = forwardRef<HwpEditorHandle, HwpEditorProps>(
     }, []);
     const emitPaperBuild = useCallback((result: PaperBuildResult): void => {
       cbRef.current.onPaperBuild?.(result);
+    }, []);
+    const emitPaperAnonymize = useCallback((document: DocumentHandle, report: AnonymizeReportV1): void => {
+      cbRef.current.onPaperAnonymize?.(document, report);
     }, []);
 
     const t = useMemo(() => createT(locale, messages), [locale, messages]);
@@ -1685,6 +1692,7 @@ export const HwpEditor = forwardRef<HwpEditorHandle, HwpEditorProps>(
                     onPaperMap={emitPaperMap}
                     manuscript={paperManuscript ?? null}
                     {...(onPaperBuild === undefined ? {} : { onPaperBuild: emitPaperBuild })}
+                    {...(onPaperAnonymize === undefined ? {} : { onPaperAnonymize: emitPaperAnonymize })}
                   />
                 </div>
               )}

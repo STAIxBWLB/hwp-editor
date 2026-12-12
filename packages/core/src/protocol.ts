@@ -15,6 +15,9 @@
  *   POST {base}/styles       multipart: file=<document>            -> StylesResponse
  *   POST {base}/paper-inspect multipart: file=<document>            -> PaperMapV1
  *   POST {base}/paper-build   multipart: template, map, manuscript, variant -> PaperBuildResponse
+ *   POST {base}/paper-anonymize multipart: file, map?, names, copy -> PaperAnonymizeResponse
+ *     The input file name is not checked: the server stages it as `in.<ext>`.
+ *     A returned copy uses the neutral name `blind-review.<ext>`.
  *   POST {base}/compose      JSON: ComposeRequest                  -> ComposeResponse
  *   POST {base}/slots        multipart: file=<document>            -> SlotsResponse
  *   POST {base}/fill         multipart: file=<document>, values=<JSON> -> FillResponse
@@ -45,6 +48,7 @@ import type { EmbeddedTemplate, FillReport, LintReport, TemplateInputs, Template
 import type { StyleTable } from "./styles.js";
 import type { PaperMapV1 } from "./paper.js";
 import type { PaperBuildReportV1 } from "./paper-build.js";
+import type { AnonymizeReportV1 } from "./paper-anonymize.js";
 
 /** POST /read response — the `hwp cat --with-segments` envelope verbatim. */
 export type ReadResponse = CatEnvelope;
@@ -129,6 +133,16 @@ export interface PaperBuildResponse {
   name: string;
   dataBase64: string;
   report: PaperBuildReportV1;
+}
+
+/**
+ * POST /paper-anonymize response — validated report and optional blind-review copy.
+ * `name` is always neutral; the original file name was not checked by the engine.
+ */
+export interface PaperAnonymizeResponse {
+  report: AnonymizeReportV1;
+  name: string | null;
+  dataBase64: string | null;
 }
 
 /** POST /validate response. */

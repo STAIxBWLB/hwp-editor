@@ -31,6 +31,87 @@
 // message already carries, so a host that reads text and the editor that reads
 // the marker cannot print two different accounts of one failure (#91).
 import { MAX_IMAGE_ASSET_MIB, NO_ENGINE_CAUSE, STOPPED_WITHOUT_DIAGNOSTIC } from "@hwp-editor/core";
+import type { PaperAnonymizeFinding, PaperAnonymizeRole } from "@hwp-editor/core";
+
+type AnonymizeFindingKind = PaperAnonymizeFinding["kind"];
+type AnonymizeSummaryField = Extract<PaperAnonymizeFinding, { kind: "summary" }>["field"];
+type AnonymizeLocation = Extract<PaperAnonymizeFinding, { kind: "unsupported_location" }>["location"];
+
+const anonymizeFindingKindsEn: Record<AnonymizeFindingKind, string> = {
+  summary: "document summary",
+  document_history: "document history",
+  memos: "document comments",
+  track_change_authors: "authors in tracked changes",
+  role_paragraph: "identifying role paragraph",
+  literal: "text identifier",
+  file_name: "file name",
+  unsupported_location: "uneditable document location",
+  preview_text: "preview text",
+  stored_bytes: "stored document text",
+  preview_image: "preview image",
+};
+
+const anonymizeSummaryFieldsEn: Record<AnonymizeSummaryField, string> = {
+  author: "author",
+  last_saved_by: "last saved by",
+  title: "title",
+  subject: "subject",
+  keywords: "keywords",
+  description: "description",
+};
+
+const anonymizeRolesEn: Record<PaperAnonymizeRole, string> = {
+  author: "author",
+  author_en: "English author",
+  affiliation: "affiliation",
+  affiliation_en: "English affiliation",
+  acknowledgement: "acknowledgement",
+  bio_heading: "biography heading",
+  bio: "biography",
+};
+
+const anonymizeLocationsEn: Record<AnonymizeLocation, string> = {
+  caption: "caption",
+  raw_list: "list content the engine cannot edit",
+};
+
+const anonymizeFindingKindsKo: Record<AnonymizeFindingKind, string> = {
+  summary: "문서 요약",
+  document_history: "문서 이력",
+  memos: "문서 메모",
+  track_change_authors: "변경 기록 작성자",
+  role_paragraph: "역할 지정 문단",
+  literal: "입력한 식별 문구",
+  file_name: "파일 이름",
+  unsupported_location: "직접 수정할 수 없는 위치",
+  preview_text: "미리보기 텍스트",
+  stored_bytes: "문서에 저장된 텍스트",
+  preview_image: "미리보기 이미지",
+};
+
+const anonymizeSummaryFieldsKo: Record<AnonymizeSummaryField, string> = {
+  author: "작성자",
+  last_saved_by: "마지막 저장자",
+  title: "제목",
+  subject: "주제",
+  keywords: "키워드",
+  description: "설명",
+};
+
+const anonymizeRolesKo: Record<PaperAnonymizeRole, string> = {
+  author: "저자",
+  author_en: "영문 저자명",
+  affiliation: "소속",
+  affiliation_en: "영문 소속",
+  acknowledgement: "사사",
+  bio_heading: "약력 제목",
+  bio: "약력",
+};
+
+const anonymizeLocationsKo: Record<AnonymizeLocation, string> = {
+  caption: "캡션",
+  raw_list: "엔진이 수정할 수 없는 목록 내용",
+};
 
 export const en = {
   "forms.engineRefused": "The engine refused the form command without a supported structured cause code.",
@@ -588,6 +669,44 @@ export const en = {
   "paper.noRolesMissing": "No roles are missing.",
   "paper.reportOmittedBlocks": "Omitted blocks",
   "paper.noBlocksOmitted": "No blocks were omitted.",
+  "paper.anonymizeVersionRequired": (p: { version: string }): string => `Blind-review checks require ahwp ${p.version} or newer. Upgrade ahwp and the host adapter to enable them.`,
+  "paper.anonymizeCommandMissing": "This host does not provide blind-review checks. Upgrade its adapter to the agent-hwp 2.6.0 anonymize-report-v1 API.",
+  "paper.anonymizeCommandUnadvertised": "This host has not advertised blind-review checks. Update its capabilities to advertise anonymize, then retry.",
+  "paper.anonymizeOpenDocument": "Open a document before checking or saving a blind-review copy.",
+  "paper.anonymizePendingEdits": "Apply or discard pending edits before checking or saving a blind-review copy.",
+  "paper.anonymizeHostMissing": "This host has no callback to receive the blind-review copy. Add onPaperAnonymize to enable saving.",
+  "paper.anonymizeSection": "Blind-review copy",
+  "paper.anonymizeNamesLabel": "Author identifiers, one per line",
+  "paper.anonymizeFillNames": "Fill from manuscript authors",
+  "paper.anonymizeCheck": "Check",
+  "paper.anonymizeChecking": "Checking...",
+  "paper.anonymizeSave": "Save blind-review copy",
+  "paper.anonymizeSaving": "Saving...",
+  "paper.anonymizeMapNotChecked": "No paper map is available. Run paper template inspection first. Author, affiliation, acknowledgement and biography paragraphs are not checked until the map is available.",
+  "paper.anonymizeNamesNotChecked": "No identifiers were supplied. Names and emails in the body are not checked until you add them.",
+  "paper.anonymizeFileNameNotChecked": "This check did not inspect the document's own file name. Any saved blind-review copy uses a neutral file name.",
+  "paper.anonymizeReport": "Blind-review check report",
+  "paper.anonymizeClean": "No identifying findings remain in the checked content.",
+  "paper.anonymizeNoFindings": "No findings were returned for the checks that ran.",
+  "paper.anonymizeFindings": (p: { count: number }): string => `Findings (${p.count})`,
+  "paper.anonymizeUnresolvedRoles": "Paper roles that could not be checked",
+  "paper.anonymizeFindingKindLabel": (p: { kind: AnonymizeFindingKind }): string => anonymizeFindingKindsEn[p.kind] ?? "other finding type",
+  "paper.anonymizeSummaryFieldLabel": (p: { field: AnonymizeSummaryField }): string => anonymizeSummaryFieldsEn[p.field] ?? "metadata field",
+  "paper.anonymizeRoleLabel": (p: { role: PaperAnonymizeRole }): string => anonymizeRolesEn[p.role] ?? "other paper role",
+  "paper.anonymizeLocationLabel": (p: { location: AnonymizeLocation }): string => anonymizeLocationsEn[p.location] ?? "uneditable location",
+  "paper.anonymizeFindingSummary": (p: { field: string }): string => `Document summary contains identifying ${p.field} metadata.`,
+  "paper.anonymizeFindingCount": (p: { kind: string; count: number }): string => `${p.kind}: ${p.count}`,
+  "paper.anonymizeFindingRole": (p: { role: string }): string => `Identifying ${p.role} paragraph.`,
+  "paper.anonymizeFindingLiteral": (p: { kind: string; name: string; count: number }): string => `${p.kind} "${p.name}" appears ${p.count} time(s).`,
+  "paper.anonymizeFindingNeedle": (p: { kind: string; name: string }): string => `${p.kind} contains "${p.name}".`,
+  "paper.anonymizeFindingUnsupported": (p: { location: string; target: string }): string => `Potential identifier in ${p.location}: ${p.target}.`,
+  "paper.anonymizeFindingPreviewImage": "The document contains a preview image that cannot be checked.",
+  "paper.anonymizePreviewImageNote": "A preview image cannot be checked for identifying information. Saving a blind-review copy rebuilds it; checking that saved copy later will list its regenerated preview image again.",
+  "paper.anonymizeSaved": (p: { paragraphs: number }): string => `Blind-review copy saved. ${p.paragraphs} identifying paragraph(s) were deleted.`,
+  "paper.anonymizeCopyNotWritten": "No blind-review copy was written because identifying findings remain.",
+  "paper.anonymizeNextHistory": "Delete the document history in Hancom, then check again.",
+  "paper.anonymizeNextRoles": "Run paper template inspection again to refresh the remaining roles, then check again.",
+  "paper.anonymizeNextManual": "Remove the remaining identifying content in Hancom, then check again.",
   "paper.tagSelection": "Tag selection as role",
   "paper.tagSelectionHint": "Apply the inspected paragraph style for a mapped role to the selected paragraphs.",
   "paper.tagSelectionRole": "Role",
@@ -1255,6 +1374,44 @@ export const ko: MessageTable = {
   "paper.noRolesMissing": "누락된 역할이 없습니다.",
   "paper.reportOmittedBlocks": "생략 블록",
   "paper.noBlocksOmitted": "생략된 블록이 없습니다.",
+  "paper.anonymizeVersionRequired": (p) => `블라인드 심사 검사는 ahwp ${p.version} 이상이 필요합니다. 검사를 사용하려면 ahwp와 호스트 어댑터를 업그레이드하세요.`,
+  "paper.anonymizeCommandMissing": "호스트가 블라인드 심사 검사 기능을 제공하지 않습니다. agent-hwp 2.6.0 anonymize-report-v1 API를 지원하는 어댑터로 업데이트하세요.",
+  "paper.anonymizeCommandUnadvertised": "호스트가 블라인드 심사 검사 지원을 알리지 않았습니다. capability에 anonymize를 광고하도록 업데이트한 뒤 재시도하세요.",
+  "paper.anonymizeOpenDocument": "블라인드 심사 사본을 검사하거나 저장하기 전에 문서를 여세요.",
+  "paper.anonymizePendingEdits": "블라인드 심사 사본을 검사하거나 저장하기 전에 대기 중인 편집을 적용하거나 버리세요.",
+  "paper.anonymizeHostMissing": "블라인드 심사 사본을 받을 호스트 callback이 없습니다. 저장하려면 onPaperAnonymize를 추가하세요.",
+  "paper.anonymizeSection": "블라인드 심사 사본",
+  "paper.anonymizeNamesLabel": "저자 식별 정보, 한 줄에 하나씩",
+  "paper.anonymizeFillNames": "원고 저자 정보에서 채우기",
+  "paper.anonymizeCheck": "검사",
+  "paper.anonymizeChecking": "검사 중...",
+  "paper.anonymizeSave": "블라인드 심사 사본 저장",
+  "paper.anonymizeSaving": "저장 중...",
+  "paper.anonymizeMapNotChecked": "논문 맵이 없습니다. 먼저 논문 양식 살펴보기를 실행해 주세요. 맵이 준비될 때까지 저자, 소속, 사사, 약력 문단은 확인하지 않습니다.",
+  "paper.anonymizeNamesNotChecked": "식별 정보가 없습니다. 추가하기 전까지 본문에 있는 이름과 이메일은 확인하지 않습니다.",
+  "paper.anonymizeFileNameNotChecked": "이 검사는 문서 자체의 파일 이름을 확인하지 않습니다. 저장되는 블라인드 심사 사본에는 중립적인 파일 이름을 사용합니다.",
+  "paper.anonymizeReport": "블라인드 심사 검사 보고서",
+  "paper.anonymizeClean": "검사한 내용에서 식별 정보가 남아 있지 않습니다.",
+  "paper.anonymizeNoFindings": "실행한 검사에서 발견 사항이 없습니다.",
+  "paper.anonymizeFindings": (p) => `발견 사항 (${p.count})`,
+  "paper.anonymizeUnresolvedRoles": "확인할 수 없는 논문 역할",
+  "paper.anonymizeFindingKindLabel": (p) => anonymizeFindingKindsKo[p.kind] ?? "기타 발견 유형",
+  "paper.anonymizeSummaryFieldLabel": (p) => anonymizeSummaryFieldsKo[p.field] ?? "메타데이터 항목",
+  "paper.anonymizeRoleLabel": (p) => anonymizeRolesKo[p.role] ?? "기타 논문 역할",
+  "paper.anonymizeLocationLabel": (p) => anonymizeLocationsKo[p.location] ?? "수정할 수 없는 위치",
+  "paper.anonymizeFindingSummary": (p) => `문서 요약의 ${p.field} 메타데이터에 식별 정보가 있습니다.`,
+  "paper.anonymizeFindingCount": (p) => `${p.kind}: ${p.count}건`,
+  "paper.anonymizeFindingRole": (p) => `식별 정보가 있는 ${p.role} 문단입니다.`,
+  "paper.anonymizeFindingLiteral": (p) => `${p.kind} "${p.name}"이(가) ${p.count}회 있습니다.`,
+  "paper.anonymizeFindingNeedle": (p) => `${p.kind}에 "${p.name}"이(가) 있습니다.`,
+  "paper.anonymizeFindingUnsupported": (p) => `${p.location}에서 식별 정보를 확인했습니다: ${p.target}.`,
+  "paper.anonymizeFindingPreviewImage": "확인할 수 없는 미리보기 이미지가 문서에 있습니다.",
+  "paper.anonymizePreviewImageNote": "미리보기 이미지에 식별 정보가 있는지는 검사할 수 없습니다. 블라인드 심사 사본을 저장하면 이미지를 다시 생성하며, 저장한 사본을 다시 검사하면 재생성된 미리보기 이미지가 다시 표시됩니다.",
+  "paper.anonymizeSaved": (p) => `블라인드 심사 사본을 저장했습니다. 식별 문단 ${p.paragraphs}개를 삭제했습니다.`,
+  "paper.anonymizeCopyNotWritten": "식별 정보가 남아 있어 블라인드 심사 사본을 만들지 않았습니다.",
+  "paper.anonymizeNextHistory": "한글에서 문서 이력을 삭제한 뒤 다시 검사하세요.",
+  "paper.anonymizeNextRoles": "남은 역할을 갱신하려면 논문 양식 살펴보기를 다시 실행한 뒤 블라인드 심사 검사를 다시 하세요.",
+  "paper.anonymizeNextManual": "한글에서 남은 식별 내용을 지운 뒤 다시 검사하세요.",
   "paper.tagSelection": "선택 문단에 역할 태그 적용",
   "paper.tagSelectionHint": "매핑된 역할의 문단 스타일을 선택한 문단에 적용합니다.",
   "paper.tagSelectionRole": "역할",

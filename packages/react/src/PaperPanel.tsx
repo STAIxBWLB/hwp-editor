@@ -1,12 +1,13 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { JSX } from "react";
 import { PAPER_ROLES, paragraphAddress, selectedParagraphs } from "@hwp-editor/core";
-import type { DocumentHandle, PaperBuildResult, PaperMapV1, PaperRole, PaperRoleProposal, PaperStyle } from "@hwp-editor/core";
+import type { AnonymizeReportV1, DocumentHandle, PaperBuildResult, PaperMapV1, PaperRole, PaperRoleProposal, PaperStyle } from "@hwp-editor/core";
 import { ErrorLine } from "./ErrorLine.js";
 import { toEditorError } from "./errors.js";
 import { useHwpEditorContext } from "./context.js";
 import { paperInspectStatus, paperReviewStatus, paperReviewStatusReason, paperStatusReason } from "./template-support.js";
 import { PaperBuildControls } from "./PaperBuildControls.js";
+import { PaperAnonymizeControls } from "./PaperAnonymizeControls.js";
 
 export interface PaperPanelProps {
   /** Called with the unchanged engine map after inspection and with corrections only after Export map is clicked. */
@@ -15,6 +16,8 @@ export interface PaperPanelProps {
   manuscript?: string | null;
   /** Called with built bytes and the engine report. */
   onPaperBuild?: (result: PaperBuildResult) => void;
+  /** Called with a scrubbed copy and its engine report. */
+  onPaperAnonymize?: (document: DocumentHandle, report: AnonymizeReportV1) => void;
 }
 
 const BUILD_CONSTRAINED_ROLES = new Set<PaperRole>([
@@ -67,14 +70,17 @@ function selectionsForMap(map: PaperMapV1): Partial<Record<PaperRole, string>> {
   return selections;
 }
 
-export function PaperPanel({ onPaperMap, manuscript = null, onPaperBuild }: PaperPanelProps = {}): JSX.Element {
+export function PaperPanel({ onPaperMap, manuscript = null, onPaperBuild, onPaperAnonymize }: PaperPanelProps = {}): JSX.Element {
   const { engine, store, state, envelope, capabilities, editable, onError, t } = useHwpEditorContext();
   const status = paperInspectStatus(engine, capabilities);
   const reviewStatus = paperReviewStatus(capabilities);
   const [map, setMap] = useState<PaperMapV1 | null>(null);
+  const [currentManuscript, setCurrentManuscript] = useState<string | null>(manuscript);
   const [inspectedTemplate, setInspectedTemplate] = useState<DocumentHandle | null>(null);
   const [selectedStyleIds, setSelectedStyleIds] = useState<Partial<Record<PaperRole, string>>>({});
   const [roleForSelection, setRoleForSelection] = useState<PaperRole | "">("");
+
+  useEffect(() => setCurrentManuscript(manuscript), [manuscript]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ReturnType<typeof toEditorError> | null>(null);
   const generation = useRef(0);
@@ -342,11 +348,18 @@ export function PaperPanel({ onPaperMap, manuscript = null, onPaperBuild }: Pape
             template={inspectedTemplate}
             map={map}
             mapBuildable={!exportBlocked}
-            manuscript={manuscript}
-          {...(onPaperBuild === undefined ? {} : { onPaperBuild })}
+            manuscript={currentManuscript}
+            onManuscriptChange={setCurrentManuscript}
+            {...(onPaperBuild === undefined ? {} : { onPaperBuild })}
           />
         </>
       )}
+      <PaperAnonymizeControls
+        document={document}
+        map={map}
+        manuscript={currentManuscript}
+        {...(onPaperAnonymize === undefined ? {} : { onPaperAnonymize })}
+      />
       {error !== null && <ErrorLine prefix={t("error.prefix.paper")} {...error} />}
     </div>
   );

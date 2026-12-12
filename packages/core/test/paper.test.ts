@@ -77,7 +77,7 @@ describe("paper-map-v1", () => {
 describe("paper inspection capability", () => {
   it("gates on the stable 2.5.0 release", () => {
     expect(PAPER_MIN_VERSION).toBe("2.5.0");
-    expect(PAPER_METHODS).toEqual(["inspect", "build"]);
+    expect(PAPER_METHODS).toEqual(["inspect", "build", "anonymize"]);
     expect(PAPER_ROLES).toContain("caption_figure");
     expect(paperVersionSupported("2.4.9")).toBe(false);
     expect(paperVersionSupported("2.5.0-rc.1")).toBe(false);

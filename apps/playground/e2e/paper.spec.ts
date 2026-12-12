@@ -68,3 +68,76 @@ test("builds final and review manuscripts with the real engine", async ({ page }
   await expect(buildSection.getByRole("heading", { name: en["paper.buildReport"], exact: true })).toBeVisible();
   await expect(buildSection.getByRole("list").getByText("authors", { exact: true })).toBeVisible();
 });
+
+test("checks the final paper and downloads a blind-review copy without replacing it", async ({ page }) => {
+  await page.goto("/editor");
+  await page.getByLabel("fixture", { exact: true }).selectOption("paper-template-demo.hwpx");
+  await expect(page.locator(".hwped-title")).toHaveText("paper-template-demo.hwpx");
+  await page.getByRole("tab", { name: en["tabs.paper"], exact: true }).click();
+
+  const panel = page.getByRole("region", { name: en["paper.panelAria"], exact: true });
+  const inspect = panel.getByRole("button", { name: en["paper.inspect"], exact: true });
+  let inspectResponse = page.waitForResponse(response => response.url().endsWith("/paper-inspect"));
+  await inspect.click();
+  expect((await inspectResponse).ok()).toBe(true);
+  await page.getByRole("button", { name: "Load seeded manuscript", exact: true }).click();
+
+  const buildSection = panel.getByRole("region", { name: en["paper.buildSection"], exact: true });
+  const buildResponse = page.waitForResponse(response => response.url().endsWith("/paper-build"));
+  const finalDownloadPromise = page.waitForEvent("download");
+  await buildSection.getByRole("button", { name: en["paper.build"], exact: true }).click();
+  expect((await buildResponse).ok()).toBe(true);
+  const finalDownload = await finalDownloadPromise;
+  expect(finalDownload.suggestedFilename()).toBe("paper-template-demo-final.hwp");
+  const finalPath = await finalDownload.path();
+  if (finalPath === null) throw new Error("final paper build has no saved file");
+  const finalBytes = await readFile(finalPath);
+  await expect(page.locator(".hwped-title")).toHaveText("paper-template-demo-final.hwp");
+
+  inspectResponse = page.waitForResponse(response => response.url().endsWith("/paper-inspect"));
+  await inspect.click();
+  const finalMapResponse = await inspectResponse;
+  expect(finalMapResponse.ok()).toBe(true);
+  const finalDocumentMap = await finalMapResponse.json();
+  expect(finalDocumentMap.template_sha256).toBeTruthy();
+  const anonymizeSection = panel.getByRole("region", { name: en["paper.anonymizeSection"], exact: true });
+  await anonymizeSection.getByRole("button", { name: en["paper.anonymizeFillNames"], exact: true }).click();
+  await expect(anonymizeSection.getByLabel(en["paper.anonymizeNamesLabel"])).toHaveValue(/홍길동/);
+
+  const scanResponsePromise = page.waitForResponse(response => response.url().endsWith("/paper-anonymize"));
+  await anonymizeSection.getByRole("button", { name: en["paper.anonymizeCheck"], exact: true }).click();
+  const scanResponse = await scanResponsePromise;
+  expect(scanResponse.ok()).toBe(true);
+  const scanBody = await scanResponse.json();
+  expect(scanBody.name).toBeNull();
+  expect(scanBody.dataBase64).toBeNull();
+  expect(scanBody.report).not.toHaveProperty("input");
+  expect(scanBody.report).not.toHaveProperty("output");
+  expect(scanBody.report.findings.some((finding: { kind: string }) => finding.kind === "role_paragraph")).toBe(true);
+  expect(scanBody.report.findings.some((finding: { kind: string }) => finding.kind === "literal")).toBe(true);
+  await expect(anonymizeSection.getByRole("heading", { name: en["paper.anonymizeFindings"]({ count: scanBody.report.findings.length }), exact: true })).toBeVisible();
+
+  const copyResponsePromise = page.waitForResponse(response => response.url().endsWith("/paper-anonymize"));
+  const copyDownloadPromise = page.waitForEvent("download");
+  await anonymizeSection.getByRole("button", { name: en["paper.anonymizeSave"], exact: true }).click();
+  const copyResponse = await copyResponsePromise;
+  expect(copyResponse.ok()).toBe(true);
+  const copyBody = await copyResponse.json();
+  expect(copyBody.report.clean).toBe(true);
+  expect(copyBody.report.scrubbed.deleted_paragraphs).toBe(7);
+  expect(copyBody.name).toBe("blind-review.hwp");
+  const copyDownload = await copyDownloadPromise;
+  expect(copyDownload.suggestedFilename()).toBe("blind-review.hwp");
+  const copyPath = await copyDownload.path();
+  if (copyPath === null) throw new Error("blind-review copy has no saved file");
+  expect(await readFile(copyPath)).not.toEqual(finalBytes);
+  await expect(page.locator(".hwped-title")).toHaveText("paper-template-demo-final.hwp");
+
+  inspectResponse = page.waitForResponse(response => response.url().endsWith("/paper-inspect"));
+  await inspect.click();
+  const afterCopyMapResponse = await inspectResponse;
+  expect(afterCopyMapResponse.ok()).toBe(true);
+  const afterCopyMap = await afterCopyMapResponse.json();
+  expect(afterCopyMap.template_sha256).toBe(finalDocumentMap.template_sha256);
+  await expect(page.locator(".hwped-title")).toHaveText("paper-template-demo-final.hwp");
+});
