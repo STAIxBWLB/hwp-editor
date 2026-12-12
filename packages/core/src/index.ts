@@ -29,6 +29,8 @@ export type {
   PaperAnonymizeRole,
   PaperAnonymizeScrubbed,
 } from "./paper-anonymize.js";
+export { EXPORT_FORMATS, EXPORT_MIN_VERSION, exportBytesMatch, isExportFormat, supportedExportFormats } from "./export.js";
+export type { ExportFormat, ExportResult } from "./export.js";
 export { PAPER_MIN_VERSION, PAPER_REVIEW_MIN_VERSION, PAPER_METHODS, PAPER_ROLES, paperVersionSupported, paperReviewVersionSupported, parsePaperMap, parsePaperMethods } from "./paper.js";
 export {
   PAPER_BUILD_MIN_VERSION,
@@ -211,6 +213,7 @@ export type {
   ValidateResponse,
   PaperInspectResponse,
   PaperBuildResponse,
+  ExportResponse,
 } from "./protocol.js";
 
 export { parsePageLayout, parseRenderLayouts, RENDER_LAYOUT_NEXT_STEP } from "./layout.js";

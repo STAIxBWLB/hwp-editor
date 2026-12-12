@@ -8,6 +8,7 @@ import { useHwpEditorContext } from "./context.js";
 import { paperInspectStatus, paperReviewStatus, paperReviewStatusReason, paperStatusReason } from "./template-support.js";
 import { PaperBuildControls } from "./PaperBuildControls.js";
 import { PaperAnonymizeControls } from "./PaperAnonymizeControls.js";
+import { PaperExportControls } from "./PaperExportControls.js";
 
 export interface PaperPanelProps {
   /** Called with the unchanged engine map after inspection and with corrections only after Export map is clicked. */
@@ -20,6 +21,8 @@ export interface PaperPanelProps {
   onPaperManuscript?: (manuscript: string, images: ImageAsset[]) => void;
   /** Called with a scrubbed copy and its engine report. */
   onPaperAnonymize?: (document: DocumentHandle, report: AnonymizeReportV1) => void;
+  /** Receives each exported file; the open document is not replaced. */
+  onPaperExport?: (document: DocumentHandle) => void;
 }
 
 const BUILD_CONSTRAINED_ROLES = new Set<PaperRole>([
@@ -72,7 +75,7 @@ function selectionsForMap(map: PaperMapV1): Partial<Record<PaperRole, string>> {
   return selections;
 }
 
-export function PaperPanel({ onPaperMap, manuscript = null, onPaperBuild, onPaperManuscript, onPaperAnonymize }: PaperPanelProps = {}): JSX.Element {
+export function PaperPanel({ onPaperMap, manuscript = null, onPaperBuild, onPaperManuscript, onPaperAnonymize, onPaperExport }: PaperPanelProps = {}): JSX.Element {
   const { engine, store, state, envelope, capabilities, editable, onError, t } = useHwpEditorContext();
   const status = paperInspectStatus(engine, capabilities);
   const reviewStatus = paperReviewStatus(capabilities);
@@ -363,6 +366,7 @@ export function PaperPanel({ onPaperMap, manuscript = null, onPaperBuild, onPape
         manuscript={currentManuscript}
         {...(onPaperAnonymize === undefined ? {} : { onPaperAnonymize })}
       />
+      <PaperExportControls document={document} {...(onPaperExport === undefined ? {} : { onPaperExport })} />
       {error !== null && <ErrorLine prefix={t("error.prefix.paper")} {...error} />}
     </div>
   );

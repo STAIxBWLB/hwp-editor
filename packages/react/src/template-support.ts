@@ -1,5 +1,5 @@
-import type { Capabilities, HwpEngine } from "@hwp-editor/core";
-import { PAPER_ANONYMIZE_MIN_VERSION, PAPER_BUILD_MIN_VERSION, PAPER_MIN_VERSION, PAPER_REVIEW_MIN_VERSION, paperAnonymizeVersionSupported, paperBuildVersionSupported, paperReviewVersionSupported, paperVersionSupported, templateVersionSupported } from "@hwp-editor/core";
+import type { Capabilities, ExportFormat, HwpEngine } from "@hwp-editor/core";
+import { EXPORT_FORMATS, EXPORT_MIN_VERSION, supportedExportFormats, PAPER_ANONYMIZE_MIN_VERSION, PAPER_BUILD_MIN_VERSION, PAPER_MIN_VERSION, PAPER_REVIEW_MIN_VERSION, paperAnonymizeVersionSupported, paperBuildVersionSupported, paperReviewVersionSupported, paperVersionSupported, templateVersionSupported } from "@hwp-editor/core";
 import type { TemplateMethod } from "@hwp-editor/core";
 import { TEMPLATE_MIN_VERSION } from "@hwp-editor/core";
 import type { MessageKey, TFunction } from "./messages.js";
@@ -105,6 +105,25 @@ export function paperAnonymizeStatusReason(
   if (status.reason === "version") return t("paper.anonymizeVersionRequired", { version: PAPER_ANONYMIZE_MIN_VERSION });
   if (status.reason === "missing") return t("paper.anonymizeCommandMissing");
   if (status.reason === "unadvertised") return t("paper.anonymizeCommandUnadvertised");
+  return "";
+}
+
+export function exportStatus(
+  engine: HwpEngine,
+  capabilities: Capabilities | null,
+  format: ExportFormat,
+): { supported: boolean; reason: "version" | "missing" | "unadvertised" | null } {
+  const version = capabilities?.version ?? "";
+  if (supportedExportFormats(EXPORT_FORMATS, version).length === 0) return { supported: false, reason: "version" };
+  if (typeof engine.exportDocument !== "function") return { supported: false, reason: "missing" };
+  if (!supportedExportFormats(capabilities?.exportFormats, version).includes(format)) return { supported: false, reason: "unadvertised" };
+  return { supported: true, reason: null };
+}
+
+export function exportStatusReason(t: TFunction, status: ReturnType<typeof exportStatus>, format: ExportFormat): string {
+  if (status.reason === "version") return t("paper.exportVersionRequired", { version: EXPORT_MIN_VERSION });
+  if (status.reason === "missing") return t("paper.exportCommandMissing");
+  if (status.reason === "unadvertised") return t("paper.exportFormatUnadvertised", { format: format.toUpperCase() });
   return "";
 }
 

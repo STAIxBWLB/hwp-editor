@@ -53,6 +53,19 @@ test("builds final and review manuscripts with the real engine", async ({ page }
   await expect(page.getByLabel("fixture", { exact: true })).toHaveValue("");
   await expect(buildSection.getByRole("heading", { name: en["paper.buildReport"], exact: true })).toBeVisible();
 
+  const exportSection = panel.getByRole("region", { name: en["paper.exportSection"], exact: true });
+  await expect(exportSection.getByRole("button", { name: en["paper.exportHwp"], exact: true })).toBeDisabled();
+  await expect(exportSection.getByText(en["paper.exportAlreadyHwp"], { exact: true })).toBeVisible();
+  const pdfDownload = page.waitForEvent("download");
+  await exportSection.getByRole("button", { name: en["paper.exportPdf"], exact: true }).click();
+  const pdf = await pdfDownload;
+  expect(pdf.suggestedFilename()).toBe("paper-template-demo-final.pdf");
+  const pdfPath = await pdf.path();
+  if (pdfPath === null) throw new Error("exported PDF has no saved file");
+  expect((await readFile(pdfPath)).subarray(0, 5).toString()).toBe("%PDF-");
+  await expect(exportSection.getByText(en["paper.exported"]({ name: "paper-template-demo-final.pdf" }), { exact: true })).toBeVisible();
+  await expect(page.locator(".hwped-title")).toHaveText("paper-template-demo-final.hwp");
+
   await page.getByLabel("fixture", { exact: true }).selectOption("paper-template-demo.hwpx");
   await expect(page.locator(".hwped-title")).toHaveText("paper-template-demo.hwpx");
   inspectResponse = page.waitForResponse(response => response.url().endsWith("/paper-inspect"));

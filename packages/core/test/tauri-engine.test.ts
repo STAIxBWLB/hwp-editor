@@ -144,6 +144,32 @@ describe("Tauri paper anonymize command", () => {
   });
 });
 
+describe("Tauri document export command", () => {
+  it("sends the document and format, then decodes the bytes and warnings", async () => {
+    const pdf = new TextEncoder().encode("%PDF-1.4");
+    const { invoke, calls } = mockInvoke({ hwped_export: { name: "doc.pdf", dataBase64: base64.encode(pdf), warnings: ["w"] } });
+    const engine = createTauriEngine(invoke, { workspaceRoot: "/work" });
+    await expect(engine.exportDocument!(doc, "pdf")).resolves.toEqual({ document: { name: "doc.pdf", data: pdf }, warnings: ["w"] });
+    expect(calls).toEqual([{ cmd: "hwped_export", args: {
+      document: { name: doc.name, dataBase64: base64.encode(doc.data) }, format: "pdf", workspaceRoot: "/work",
+    } }]);
+    await expect(engine.exportDocument!(doc, "docx" as never)).rejects.toThrow(/PDF or HWP/);
+    await expect(engine.exportDocument!(doc, "hwp")).rejects.toThrow(/not HWP/);
+  });
+
+  it("narrows the advertised formats and reports a host that lacks the command", async () => {
+    const capabilities = (version: string) => createTauriEngine(mockInvoke({ hwped_capabilities: {
+      version, editable: true, formats: ["hwpx"], exportFormats: ["pdf", "docx"],
+    } }).invoke).capabilities();
+    expect((await capabilities("2.6.0")).exportFormats).toEqual(["pdf"]);
+    expect(await capabilities("2.5.0")).not.toHaveProperty("exportFormats");
+    const invoke: TauriInvoke = async <T>(cmd: string): Promise<T> => { throw new Error(`unknown command ${cmd}`); };
+    await expect(createTauriEngine(invoke).exportDocument!(doc, "pdf")).rejects.toMatchObject({
+      code: "unavailable", message: expect.stringMatching(/agent-hwp 2\.6\.0 export support/),
+    });
+  });
+});
+
 describe("createTauriEngine transfer convention", () => {
   it("sends workspace-relative paths when pathOf resolves one", async () => {
     const envelope = { markdown: "# 제목", segments: [] };

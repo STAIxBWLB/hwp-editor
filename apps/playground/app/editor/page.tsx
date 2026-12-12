@@ -79,7 +79,7 @@ export default function EditorPage() {
     download(name, result.document as BlobPart);
   }, [file]);
 
-  const receivePaperAnonymize = useCallback((document: DocumentHandle): void => {
+  const downloadDocument = useCallback((document: DocumentHandle): void => {
     download(document.name, document.data as BlobPart);
   }, []);
 
@@ -157,7 +157,8 @@ export default function EditorPage() {
           paperManuscript={paperManuscript}
           onPaperMap={downloadPaperMap}
           onPaperBuild={receivePaperBuild}
-          onPaperAnonymize={receivePaperAnonymize}
+          onPaperAnonymize={downloadDocument}
+          onPaperExport={downloadDocument}
           onPaperManuscript={savePaperManuscript}
         />
       </div>

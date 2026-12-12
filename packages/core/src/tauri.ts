@@ -9,7 +9,7 @@ import type { EditRefusalKind } from "./refusals.js";
  * HwpEngine client for Tauri hosts (e.g. maru). Calls Rust commands named
  * `hwped_read / hwped_render / hwped_edit / hwped_compose / hwped_validate /
  * hwped_capabilities`, optionally `hwped_styles` and `hwped_paper_inspect /
- * hwped_paper_build / hwped_paper_anonymize`; payloads mirror the
+ * hwped_paper_build / hwped_paper_anonymize / hwped_export`; payloads mirror the
  * protocol.ts wire shapes, with two Tauri-specific deltas:
  *
  *   - File transfer: a document that already lives in the workspace crosses
@@ -52,6 +52,7 @@ import { paperBuildVersionSupported } from "./paper-build.js";
 import { normalizePaperNames, paperAnonymizeVersionSupported, PAPER_ANONYMIZE_MIN_VERSION } from "./paper-anonymize.js";
 import type { PaperBuildRequest } from "./paper-build.js";
 import type { PaperAnonymizeRequest } from "./paper-anonymize.js";
+import { EXPORT_MIN_VERSION, supportedExportFormats } from "./export.js";
 import { parseEditReport, sanitizeEditReport, refusalCodesSupported } from "./edit-report.js";
 import type { EditReport } from "./edit-report.js";
 import type {
@@ -59,7 +60,7 @@ import type {
   EditResponse,
   RenderResponse,
 } from "./protocol.js";
-import { base64, decodePaperAnonymizeResponse, decodePaperBuildResponse, decodeTemplateDocument } from "./http-engine.js";
+import { assertExportFormat, base64, decodeExportResponse, decodePaperAnonymizeResponse, decodePaperBuildResponse, decodeTemplateDocument } from "./http-engine.js";
 import {
   HwpEngineError,
   protectedReasonFromDiagnostics,
@@ -133,7 +134,7 @@ const TEMPLATE_COMMANDS = new Set([
  * its own command rather than the template contract.
  */
 const STYLE_COMMANDS = new Set(["hwped_styles"]);
-const PAPER_COMMANDS = new Set(["hwped_paper_inspect", "hwped_paper_build", "hwped_paper_anonymize"]);
+const PAPER_COMMANDS = new Set(["hwped_paper_inspect", "hwped_paper_build", "hwped_paper_anonymize", "hwped_export"]);
 
 function isUnknownCommand(error: unknown): boolean {
   const detail = error instanceof Error ? error.message : String(error);
@@ -394,9 +395,9 @@ export function createTauriEngine(
         );
       }
       if (PAPER_COMMANDS.has(cmd) && isUnknownCommand(error)) {
-        const build = cmd === "hwped_paper_build";
-        const anonymize = cmd === "hwped_paper_anonymize";
-        const version = anonymize ? `${PAPER_ANONYMIZE_MIN_VERSION} anonymize-report-v1` : build ? "2.6.0 paper-build-report-v1" : "2.5.0 paper-map-v1";
+        const version = cmd === "hwped_export" ? `${EXPORT_MIN_VERSION} export`
+          : cmd === "hwped_paper_anonymize" ? `${PAPER_ANONYMIZE_MIN_VERSION} anonymize-report-v1`
+          : cmd === "hwped_paper_build" ? "2.6.0 paper-build-report-v1" : "2.5.0 paper-map-v1";
         throw new HwpEngineError(
           "unavailable",
           `${cmd} is unsupported by this host; upgrade the host to agent-hwp ${version} support and retry.`,
@@ -411,8 +412,9 @@ export function createTauriEngine(
     const raw = reportObject(await call<unknown>("hwped_capabilities", {}), "capabilities");
     const methods = raw.templateMethods === undefined ? [] : parseTemplateMethods(raw.templateMethods);
     const paperMethods = raw.paperMethods === undefined ? [] : parsePaperMethods(raw.paperMethods);
-    const { formBindings, editOps, paperImages, styles, ...rest } = raw as unknown as Capabilities;
+    const { formBindings, editOps, paperImages, styles, exportFormats: rawExportFormats, ...rest } = raw as unknown as Capabilities;
     delete rest.paperMethods;
+    const exportFormats = supportedExportFormats(rawExportFormats, String(raw.version));
     // This client has no image-byte Tauri edit command, even if a host claims one.
     delete rest.imageAssets;
     return {
@@ -425,6 +427,7 @@ export function createTauriEngine(
           : paperAnonymizeVersionSupported(String(raw.version))),
       ...(formBindings === "v1" && formBindingSupported(raw.version as string) ? { formBindings: "v1" as const } : {}),
       ...(paperImages === "v1" ? { paperImages: "v1" as const } : {}),
+      ...(exportFormats.length > 0 ? { exportFormats } : {}),
       ...(editOps === "v1" ? { editOps: "v1" as const } : {}),
       ...(styles === "v1" ? { styles: "v1" as const } : {}),
     };
@@ -506,6 +509,11 @@ export function createTauriEngine(
       return decodePaperAnonymizeResponse(await call<unknown>("hwped_paper_anonymize", {
         document: ref(request.document), ...(map === undefined ? {} : { map }), names, copy: request.copy, ...scope(),
       }), names.length, request.copy);
+    },
+
+    async exportDocument(document, format) {
+      assertExportFormat(format);
+      return decodeExportResponse(await call<unknown>("hwped_export", { document: ref(document), format, ...scope() }), format);
     },
 
     async render(document, options: RenderOptions = {}) {

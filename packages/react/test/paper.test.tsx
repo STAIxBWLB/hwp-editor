@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { parsePaperFrontMatter } from "@hwp-editor/core";
-import type { AnonymizeReportV1, Capabilities, HwpEngine, PaperAnonymizeFinding, PaperAnonymizeRequest, PaperAnonymizeResult, PaperBuildRequest, PaperBuildResult, PaperMapV1, PaperAnonymizeRole } from "@hwp-editor/core";
+import type { AnonymizeReportV1, Capabilities, DocumentHandle, ExportResult, HwpEngine, PaperAnonymizeFinding, PaperAnonymizeRequest, PaperAnonymizeResult, PaperBuildRequest, PaperBuildResult, PaperMapV1, PaperAnonymizeRole } from "@hwp-editor/core";
 import { HwpEditor } from "../src/HwpEditor.js";
 import { en, ko } from "../src/messages.js";
 import { clientYForPara, createMockEngine, makeEnvelope } from "./mock-engine.js";
@@ -584,6 +584,7 @@ describe("paper setup panel", () => {
     fireEvent.click(screen.getByRole("button", { name: en["paper.tagSelectionApply"] }));
 
     expect(await screen.findByText(en["paper.anonymizePendingEdits"])).toBeTruthy();
+    expect(screen.getByText(en["paper.exportPendingEdits"])).toBeTruthy();
     expect((screen.getByRole("button", { name: en["paper.anonymizeCheck"] }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole("button", { name: en["paper.anonymizeSave"] }) as HTMLButtonElement).disabled).toBe(true);
     expect(engine.paperAnonymize).not.toHaveBeenCalled();
@@ -616,6 +617,81 @@ describe("paper setup panel", () => {
     expect(await screen.findByText(en["paper.anonymizeFindingPreviewImage"])).toBeTruthy();
     expect(screen.getByText(en["paper.anonymizePreviewImageNote"])).toBeTruthy();
     expect(screen.queryByText(en["paper.anonymizeNextManual"])).toBeNull();
+  });
+});
+
+describe("paper export", () => {
+  const pdf = { name: "paper.pdf", data: new TextEncoder().encode("%PDF-1.4") };
+  const button = (key: "paper.exportPdf" | "paper.exportHwp" | "paper.exportDocx") => screen.getByRole<HTMLButtonElement>("button", { name: en[key] });
+  function exportEngine(formats: Capabilities["exportFormats"], version = "2.6.0"): HwpEngine {
+    const engine = createMockEngine();
+    vi.spyOn(engine, "capabilities").mockResolvedValue({ version, editable: true, formats: ["hwpx"], ...(formats === undefined ? {} : { exportFormats: formats }) });
+    engine.exportDocument = vi.fn(async (): Promise<ExportResult> => ({ document: pdf, warnings: [] }));
+    return engine;
+  }
+  async function open(engine: HwpEngine, file: typeof document | null = document, onPaperExport: (file: DocumentHandle) => void = vi.fn()) {
+    const props = { engine, onPaperExport };
+    const view = render(<HwpEditor {...props} file={file} />);
+    fireEvent.click(await screen.findByRole("tab", { name: en["tabs.paper"] }));
+    return { ...view, reopen: (next: typeof document) => view.rerender(<HwpEditor {...props} file={next} />) };
+  }
+
+  it("says why an export is disabled", async () => {
+    const missing = exportEngine(["pdf", "hwp"]);
+    delete missing.exportDocument;
+    const hwp = { name: "paper.hwp", data: new Uint8Array([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]) };
+    for (const [engine, file, reason, pdfEnabled] of [
+      [exportEngine(["pdf", "hwp"], "2.5.0"), document, en["paper.exportVersionRequired"]({ version: "2.6.0" }), false],
+      [missing, document, en["paper.exportCommandMissing"], false],
+      [exportEngine(undefined), document, en["paper.exportFormatUnadvertised"]({ format: "PDF" }), false],
+      [exportEngine(["pdf"]), document, en["paper.exportFormatUnadvertised"]({ format: "HWP" }), true],
+      [exportEngine(["pdf", "hwp"]), null, en["paper.exportOpenDocument"], false],
+      [exportEngine(["pdf", "hwp"]), hwp, en["paper.exportAlreadyHwp"], true],
+    ] as const) {
+      const view = await open(engine, file);
+      expect(await screen.findByText(reason)).toBeTruthy();
+      expect(button("paper.exportPdf").disabled).toBe(!pdfEnabled);
+      expect(button("paper.exportHwp").disabled).toBe(true);
+      expect(button("paper.exportDocx").disabled).toBe(true);
+      expect(screen.getByText(en["paper.exportDocxUnavailable"])).toBeTruthy();
+      view.unmount();
+    }
+    render(<HwpEditor engine={exportEngine(["pdf", "hwp"])} file={document} />);
+    fireEvent.click(await screen.findByRole("tab", { name: en["tabs.paper"] }));
+    expect(await screen.findByText(en["paper.exportHostMissing"])).toBeTruthy();
+    expect(button("paper.exportPdf").disabled).toBe(true);
+  });
+
+  it("hands the file to the host and shows the warnings, a replaced font in words", async () => {
+    const engine = exportEngine(["pdf", "hwp"]);
+    engine.exportDocument = vi.fn(async (): Promise<ExportResult> => ({ document: pdf, warnings: ["font_resolution/warning/font_substituted count=2", "other"] }));
+    const onPaperExport = vi.fn();
+    await open(engine, document, onPaperExport);
+    await waitFor(() => expect(button("paper.exportPdf").disabled).toBe(false));
+    fireEvent.click(button("paper.exportPdf"));
+    await waitFor(() => expect(onPaperExport).toHaveBeenCalledWith(pdf));
+    expect(engine.exportDocument).toHaveBeenCalledWith(document, "pdf");
+    expect(screen.getByText(en["paper.exportFontSubstituted"])).toBeTruthy();
+    expect(within(screen.getByRole("list", { name: en["paper.exportWarnings"] })).getAllByRole("listitem")).toHaveLength(2);
+  });
+
+  it("reports wrong bytes as an error and drops a result after the document changes", async () => {
+    const engine = exportEngine(["pdf", "hwp"]);
+    const onPaperExport = vi.fn();
+    const { reopen } = await open(engine, document, onPaperExport);
+    await waitFor(() => expect(button("paper.exportHwp").disabled).toBe(false));
+    fireEvent.click(button("paper.exportHwp"));
+    expect(await screen.findByText(/did not return a HWP file/)).toBeTruthy();
+
+    let resolve!: (result: ExportResult) => void;
+    engine.exportDocument = vi.fn(() => new Promise<ExportResult>(done => { resolve = done; }));
+    fireEvent.click(button("paper.exportPdf"));
+    expect(button("paper.exportHwp").disabled).toBe(true);
+    reopen({ ...document, name: "other.hwpx" });
+    await waitFor(() => expect(button("paper.exportPdf").disabled).toBe(false));
+    await act(async () => resolve({ document: pdf, warnings: [] }));
+    expect(onPaperExport).not.toHaveBeenCalled();
+    expect(screen.queryByText(en["paper.exported"]({ name: pdf.name }))).toBeNull();
   });
 });
 

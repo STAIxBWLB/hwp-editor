@@ -754,3 +754,46 @@ describe("refused edit reports across HTTP (#119)", () => {
     expect(error.insertion).toEqual({ kind: "layout_overflow", blockMm: 400, insertionMm: 170 });
   });
 });
+
+describe("document export contract", () => {
+  const pdf = new TextEncoder().encode("%PDF-1.4");
+  const body = { name: "doc.pdf", dataBase64: Buffer.from(pdf).toString("base64"), warnings: ["font_substituted"] };
+
+  it("sends the document and format, then decodes the bytes and warnings", async () => {
+    let url = "";
+    let form: FormData | undefined;
+    const engine = createHttpEngine("/api", { fetch: ((target: string, init: RequestInit) => {
+      url = target;
+      form = init.body as FormData;
+      return Promise.resolve(new Response(JSON.stringify(body)));
+    }) as unknown as typeof fetch });
+    const result = await engine.exportDocument!(doc, "pdf");
+    expect(url).toBe("/api/export");
+    expect(form?.get("file")).toBeInstanceOf(File);
+    expect(form?.getAll("format")).toEqual(["pdf"]);
+    expect(result).toEqual({ document: { name: "doc.pdf", data: pdf }, warnings: ["font_substituted"] });
+  });
+
+  it("refuses an unknown format before sending and a response that breaks the contract", async () => {
+    const fetch = vi.fn();
+    await expect(createHttpEngine("/api", { fetch }).exportDocument!(doc, "docx" as never)).rejects.toThrow(/PDF or HWP/);
+    expect(fetch).not.toHaveBeenCalled();
+    for (const [bad, message] of [
+      [{ ...body, name: "" }, /name/], [{ ...body, dataBase64: "%%" }, /dataBase64/],
+      [{ ...body, dataBase64: "UEsDBA==" }, /not PDF/], [{ ...body, warnings: [1] }, /warnings/],
+    ] as const) {
+      const engine = createHttpEngine("/api", { fetch: stubFetch(JSON.stringify(bad), { status: 200 }) });
+      await expect(engine.exportDocument!(doc, "pdf")).rejects.toThrow(message);
+    }
+  });
+
+  it("keeps only known formats on a supported engine and names a host without the route", async () => {
+    const capabilities = (version: string) => createHttpEngine("/api", {
+      fetch: stubFetch(JSON.stringify({ version, editable: true, formats: ["hwpx"], exportFormats: ["hwp", "docx", "pdf"] }), { status: 200 }),
+    }).capabilities();
+    expect((await capabilities("2.6.0")).exportFormats).toEqual(["pdf", "hwp"]);
+    expect(await capabilities("2.5.0")).not.toHaveProperty("exportFormats");
+    const missing = createHttpEngine("/api", { fetch: stubFetch(JSON.stringify({ error: { message: "not found" } }), { status: 404 }) });
+    await expect(missing.exportDocument!(doc, "pdf")).rejects.toMatchObject({ code: "unavailable", message: expect.stringMatching(/Export is unsupported/) });
+  });
+});
