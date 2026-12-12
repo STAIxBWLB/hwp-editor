@@ -35,6 +35,12 @@ export {
   parsePaperBuildReport,
   parsePaperFrontMatter,
   paperBuildVersionSupported,
+  paperFigureMarkdown,
+  paperImageReferences,
+  paperLabelIdValid,
+  paperLabels,
+  paperTableMarkdown,
+  writePaperBody,
   writePaperFrontMatter,
 } from "./paper-build.js";
 export type {
@@ -43,8 +49,11 @@ export type {
   PaperBuildRequest,
   PaperBuildResult,
   PaperBuildVariant,
+  PaperCaption,
   PaperFrontMatter,
   PaperHeader,
+  PaperImageReferences,
+  PaperLabelKind,
   PaperManuscript,
   PaperOmittedBlock,
 } from "./paper-build.js";
@@ -70,11 +79,13 @@ export {
   imageAssetMediaType,
   imageAssetsMatchOps,
   imageAssetsMismatch,
+  isImageAssetName,
   validateImageAssets,
   MAX_IMAGE_ASSET_BYTES,
   MAX_IMAGE_ASSET_MIB,
   MAX_IMAGE_ASSETS,
   MAX_IMAGE_ASSETS_TOTAL_BYTES,
+  MAX_PAPER_IMAGES,
 } from "./assets.js";
 export type { ImageAssetsMismatch } from "./assets.js";
 export {

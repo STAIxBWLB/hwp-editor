@@ -1,5 +1,6 @@
 import { parseDocument, stringify } from "yaml";
-import type { DocumentHandle } from "./engine.js";
+import { isImageAssetName } from "./assets.js";
+import type { DocumentHandle, ImageAsset } from "./engine.js";
 import { PAPER_ROLES, type PaperMapV1, type PaperRole } from "./paper.js";
 
 /** Manuscript building and its report contract were introduced in agent-hwp 2.6.0. */
@@ -69,6 +70,8 @@ export interface PaperBuildRequest {
   map: PaperMapV1;
   manuscript: string;
   variant: PaperBuildVariant;
+  /** Images the manuscript refers to by name. Needs `Capabilities.paperImages`. */
+  assets?: ImageAsset[];
 }
 
 export interface PaperBuildResult {
@@ -260,4 +263,82 @@ export function writePaperFrontMatter(markdown: string, frontMatter: PaperFrontM
   const validated = validateFrontMatter(frontMatter);
   const yaml = stringify(validated).replace(/\n/g, block.newline).replace(/(?:\r?\n)+$/, "");
   return `${block.bom}---${block.newline}${yaml}${block.newline}${block.closing}${block.closingNewline}${block.body}`;
+}
+
+/** Replace only the Markdown after the front matter; the YAML block is copied exactly. */
+export function writePaperBody(markdown: string, body: string): string {
+  const block = splitFrontMatter(markdown);
+  const text = body.replace(/\r\n|\r|\n/g, block.newline);
+  // A manuscript that ends at its closing delimiter has no line break there yet.
+  const closingNewline = block.closingNewline === "" && text !== "" ? block.newline : block.closingNewline;
+  return `${block.bom}---${block.newline}${block.yaml}${block.closing}${closingNewline}${text}`;
+}
+
+/**
+ * `![caption](name)`, the only image syntax a paper build accepts. A caption
+ * holds no line break and no backtick, and brackets, backslashes and `<` only
+ * as backslash escapes: a code span or inline HTML in a caption can move the
+ * closing bracket, and the engine then opens another path than the one checked.
+ */
+const IMAGE_REFERENCE = /!\[((?:[^[\]\\<`\r\n]|\\[!-/:-@[-_{-~])*)\]\(([A-Za-z0-9._-]+)\)/gu;
+const IMAGE_SYNTAX = /!\[|<\s*(?:[^\s<>/:]+:)?img\b/iu;
+
+export interface PaperImageReferences {
+  /** Image names in order of first use, without repeats. */
+  names: string[];
+  /** Image syntax is left that a build cannot check, such as a path, a URL or `<img>`. */
+  unsupported: boolean;
+}
+
+/** The images a manuscript refers to. The client and the server share this one grammar. */
+export function paperImageReferences(manuscript: string): PaperImageReferences {
+  const names = new Set<string>();
+  const rest = manuscript.replace(IMAGE_REFERENCE, (match, _caption: string, name: string) => {
+    if (!isImageAssetName(name)) return match;
+    names.add(name);
+    return "";
+  });
+  return { names: [...names], unsupported: IMAGE_SYNTAX.test(rest) };
+}
+
+const LABEL_ID = /^[A-Za-z0-9_.:-]*[A-Za-z0-9]$/;
+export type PaperLabelKind = "fig" | "tbl" | "eq" | "sec";
+
+/** Labels defined in the manuscript, as `kind:id`, in document order without repeats. */
+export function paperLabels(manuscript: string): string[] {
+  return [...new Set([...manuscript.matchAll(/\{#((?:fig|tbl|eq|sec):[A-Za-z0-9_.:-]+)(?=[\s}])/g)].map(match => match[1]!))];
+}
+
+/**
+ * The engine leaves any other character, Hangul included, as literal text without
+ * an error, and drops a trailing `_` from a reference, so an id ends in a letter or digit.
+ */
+export function paperLabelIdValid(id: string): boolean {
+  return LABEL_ID.test(id);
+}
+
+export interface PaperCaption {
+  caption: string;
+  captionEn?: string;
+  /** Label id without its kind, for example `flow` in `fig:flow`. */
+  id: string;
+}
+
+function labelAttribute(kind: PaperLabelKind, { captionEn, id }: PaperCaption): string {
+  if (!paperLabelIdValid(id)) throw new Error("Invalid paper label id; use ASCII letters, digits and _ . : - only, and end with a letter or digit.");
+  if (captionEn !== undefined && /["\r\n]/.test(captionEn)) throw new Error("Invalid English caption; remove double quotes and line breaks.");
+  return `{#${kind}:${id}${captionEn ? ` caption_en="${captionEn}"` : ""}}`;
+}
+
+/** A captioned figure line. The caption is escaped, so it stays literal text. */
+export function paperFigureMarkdown(name: string, caption: PaperCaption): string {
+  if (!isImageAssetName(name)) throw new Error("Invalid paper image name; attach a PNG or JPEG image and select it.");
+  if (/[`\r\n]/.test(caption.caption)) throw new Error("Invalid figure caption; remove backticks and line breaks.");
+  return `![${caption.caption.replace(/[!-/:-@[-_{-~]/g, "\\$&")}](${name})${labelAttribute("fig", caption)}`;
+}
+
+/** An empty 2 x 2 table with its caption line. The engine takes a table caption as literal text. */
+export function paperTableMarkdown(caption: PaperCaption): string {
+  if (/[\r\n]/.test(caption.caption)) throw new Error("Invalid table caption; remove line breaks.");
+  return `|  |  |\n| --- | --- |\n|  |  |\n\nTable: ${caption.caption} ${labelAttribute("tbl", caption)}`;
 }

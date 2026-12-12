@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { imageAssetMediaType, imageAssetsMatchOps, imageAssetsMismatch, validateImageAssets } from "../src/assets.js";
+import { imageAssetMediaType, imageAssetsMatchOps, imageAssetsMismatch, MAX_PAPER_IMAGES, validateImageAssets } from "../src/assets.js";
 
 const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0]);
 const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0, 0]);
@@ -26,6 +26,9 @@ describe("image assets", () => {
   it("rejects duplicate names, more than eight files, and oversized individual files", () => {
     expect(() => validateImageAssets([{ name: "a.png", data: png }, { name: "a.png", data: png }])).toThrow(/duplicate/);
     expect(() => validateImageAssets(Array.from({ length: 9 }, (_, i) => ({ name: `a${i}.png`, data: png })))).toThrow(/at most 8/);
+    const paper = (length: number) => Array.from({ length }, (_, i) => ({ name: `a${i}.png`, data: png }));
+    expect(() => validateImageAssets(paper(MAX_PAPER_IMAGES), MAX_PAPER_IMAGES)).not.toThrow();
+    expect(() => validateImageAssets(paper(MAX_PAPER_IMAGES + 1), MAX_PAPER_IMAGES)).toThrow(/at most 32/);
     const oversized = new Uint8Array(10 * 1024 * 1024 + 1);
     oversized.set(png.subarray(0, 8));
     expect(() => validateImageAssets([{ name: "large.png", data: oversized }])).toThrow(/exceeds/);

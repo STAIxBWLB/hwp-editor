@@ -99,6 +99,8 @@ export interface Capabilities {
   editOps?: "v1";
   /** Safe uploaded PNG/JPEG image asset staging is supported. */
   imageAssets?: "v1";
+  /** A paper build accepts the manuscript's images as uploaded PNG/JPEG assets. */
+  paperImages?: "v1";
   /** `hwp styles` + style ops + `--style-tables` are supported (hwp-cli 1.4.0+). */
   styles?: "v1";
   /** Paper inspect/build commands supported by this host. */

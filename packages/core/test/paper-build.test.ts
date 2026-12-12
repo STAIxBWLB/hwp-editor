@@ -2,9 +2,15 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   PAPER_BUILD_MIN_VERSION,
+  paperFigureMarkdown,
+  paperImageReferences,
+  paperLabelIdValid,
+  paperLabels,
+  paperTableMarkdown,
   parsePaperBuildReport,
   parsePaperFrontMatter,
   paperBuildVersionSupported,
+  writePaperBody,
   writePaperFrontMatter,
 } from "../src/paper-build.js";
 
@@ -89,6 +95,65 @@ describe("paper manuscript front matter", () => {
     const changed = writePaperFrontMatter(source, { ...parsed.frontMatter, title: "제목 변경" });
     expect(Buffer.from(parsePaperFrontMatter(changed).body, "utf8")).toEqual(Buffer.from(parsed.body, "utf8"));
     expect(PAPER_BUILD_MIN_VERSION).toBe("2.6.0");
+  });
+});
+
+describe("paper manuscript body", () => {
+  it("replaces the body only, with the manuscript's own line ends", () => {
+    const source = "\uFEFF---\r\ntitle: \"A\"  # keep\r\n---\r\nOld\r\n";
+    expect(writePaperBody(source, "New\n\nText\n")).toBe("\uFEFF---\r\ntitle: \"A\"  # keep\r\n---\r\nNew\r\n\r\nText\r\n");
+    expect(writePaperBody(source, "")).toBe("\uFEFF---\r\ntitle: \"A\"  # keep\r\n---\r\n");
+    const bare = "---\ntitle: A\n---";
+    expect(writePaperBody(bare, "")).toBe(bare);
+    expect(parsePaperFrontMatter(writePaperBody(bare, "Body")).body).toBe("Body");
+  });
+});
+
+describe("paper image references", () => {
+  it.each([
+    ["![a](flow.png)", ["flow.png"]],
+    ["![](flow.png){#fig:a}", ["flow.png"]],
+    ["![가 \\[1\\] \\< \\\\](flow.JPEG)", ["flow.JPEG"]],
+    ["![a](one.png)![b](two.png) ![c](one.png)", ["one.png", "two.png"]],
+    ["No image here [link](/etc/hosts).", []],
+  ])("accepts %s", (manuscript, names) => {
+    expect(paperImageReferences(manuscript)).toEqual({ names, unsupported: false });
+  });
+
+  it.each([
+    "![a](dir/flow.png)", "![a](../flow.png)", "![a](/private/secret.png)", "![a](https://example.org/a.png)",
+    "![a](a..b.png)", "![a](flow.svg)", "![a](flow.png \"title\")", "![a](<flow.png>)", "![a][ref]\n\n[ref]: /private/secret.png",
+    "<img src=\"flow.png\">", "<IMG\nsrc=x>", "<x:img src=\"a\"/>", "![a\nb](flow.png)", "![a [b] c](flow.png)",
+    // A code span or inline HTML can move the closing bracket to another path.
+    "![a `](flow.png) `](</private/secret.png>)", "![a <i x=\"](flow.png) \"> ](</private/secret.png>)",
+    "![a \\\\<i x=\"](flow.png) \"> ](</private/secret.png>)",
+  ])("marks %s as unsupported", manuscript => {
+    expect(paperImageReferences(manuscript).unsupported).toBe(true);
+  });
+});
+
+describe("paper captions and labels", () => {
+  it("writes a figure whose caption stays literal and whose reference passes the check", () => {
+    const line = paperFigureMarkdown("flow.png", { caption: "흐름 [1] <b> \\ *x* ![z](q.png)", captionEn: "Flow", id: "arch" });
+    expect(line).toBe("![흐름 \\[1\\] \\<b\\> \\\\ \\*x\\* \\!\\[z\\]\\(q\\.png\\)](flow.png){#fig:arch caption_en=\"Flow\"}");
+    expect(paperImageReferences(line)).toEqual({ names: ["flow.png"], unsupported: false });
+    expect(paperLabels(line)).toEqual(["fig:arch"]);
+  });
+
+  it("writes an empty table with its caption and lists every label once", () => {
+    const table = paperTableMarkdown({ caption: "결과", id: "result" });
+    expect(table).toBe("|  |  |\n| --- | --- |\n|  |  |\n\nTable: 결과 {#tbl:result}");
+    expect(paperLabels(`# A {#sec:intro}\n\n${table}\n\n$$x$$ {#eq:e.1}\n{#tbl:result} {#fig:한글}`)).toEqual(["sec:intro", "tbl:result", "eq:e.1"]);
+  });
+
+  it("refuses input the engine would drop or read differently", () => {
+    for (const id of ["a", "a.b:c-1", "_x1"]) expect(paperLabelIdValid(id)).toBe(true);
+    for (const id of ["", "그림", "a b", "arch_", "arch.", "a}"]) expect(paperLabelIdValid(id)).toBe(false);
+    expect(() => paperFigureMarkdown("../a.png", { caption: "a", id: "a" })).toThrow(/image name/);
+    expect(() => paperFigureMarkdown("a.png", { caption: "a`b", id: "a" })).toThrow(/backticks/);
+    expect(() => paperFigureMarkdown("a.png", { caption: "a", captionEn: 'a"b', id: "a" })).toThrow(/double quotes/);
+    expect(() => paperTableMarkdown({ caption: "a\nb", id: "a" })).toThrow(/line breaks/);
+    expect(() => paperTableMarkdown({ caption: "a", id: "한글" })).toThrow(/label id/);
   });
 });
 

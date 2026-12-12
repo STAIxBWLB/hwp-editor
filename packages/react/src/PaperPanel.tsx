@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { JSX } from "react";
 import { PAPER_ROLES, paragraphAddress, selectedParagraphs } from "@hwp-editor/core";
-import type { AnonymizeReportV1, DocumentHandle, PaperBuildResult, PaperMapV1, PaperRole, PaperRoleProposal, PaperStyle } from "@hwp-editor/core";
+import type { AnonymizeReportV1, DocumentHandle, ImageAsset, PaperBuildResult, PaperMapV1, PaperRole, PaperRoleProposal, PaperStyle } from "@hwp-editor/core";
 import { ErrorLine } from "./ErrorLine.js";
 import { toEditorError } from "./errors.js";
 import { useHwpEditorContext } from "./context.js";
@@ -16,6 +16,8 @@ export interface PaperPanelProps {
   manuscript?: string | null;
   /** Called with built bytes and the engine report. */
   onPaperBuild?: (result: PaperBuildResult) => void;
+  /** Called with the current manuscript text and its attached images when the user saves them. */
+  onPaperManuscript?: (manuscript: string, images: ImageAsset[]) => void;
   /** Called with a scrubbed copy and its engine report. */
   onPaperAnonymize?: (document: DocumentHandle, report: AnonymizeReportV1) => void;
 }
@@ -70,7 +72,7 @@ function selectionsForMap(map: PaperMapV1): Partial<Record<PaperRole, string>> {
   return selections;
 }
 
-export function PaperPanel({ onPaperMap, manuscript = null, onPaperBuild, onPaperAnonymize }: PaperPanelProps = {}): JSX.Element {
+export function PaperPanel({ onPaperMap, manuscript = null, onPaperBuild, onPaperManuscript, onPaperAnonymize }: PaperPanelProps = {}): JSX.Element {
   const { engine, store, state, envelope, capabilities, editable, onError, t } = useHwpEditorContext();
   const status = paperInspectStatus(engine, capabilities);
   const reviewStatus = paperReviewStatus(capabilities);
@@ -351,6 +353,7 @@ export function PaperPanel({ onPaperMap, manuscript = null, onPaperBuild, onPape
             manuscript={currentManuscript}
             onManuscriptChange={setCurrentManuscript}
             {...(onPaperBuild === undefined ? {} : { onPaperBuild })}
+            {...(onPaperManuscript === undefined ? {} : { onPaperManuscript })}
           />
         </>
       )}

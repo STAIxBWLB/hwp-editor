@@ -6,6 +6,7 @@ import {
   PAPER_BUILD_MIN_VERSION, paperBuildVersionSupported, parsePaperBuildReport,
   PAPER_ANONYMIZE_MIN_VERSION, paperAnonymizeVersionSupported, parseAnonymizeReport, normalizePaperNames, sniffDocumentFormat,
   engineErrorReason, withoutPaths,
+  MAX_PAPER_IMAGES, paperImageReferences, validateImageAssets,
   parseFillReport, parseLintReport, parseTemplateReport, parseTemplateInputs, reportSchemaVersion, reportArray, reportCount, reportObject, reportString,
   opsToJson,
   type ComposeResult, type DocumentHandle, type EmbeddedTemplate, type FillResult,
@@ -32,14 +33,21 @@ function bad(message: string): never {
 }
 
 /**
- * WP2 accepts image-free manuscripts only. agent-hwp 2.6.0 resolves Markdown
- * image paths without sandbox roots, so reject image syntax before invoking
- * `paper build` rather than letting the engine read a host-local path.
+ * Every image a paper build opens must be one the caller uploaded. agent-hwp
+ * 2.6.0 resolves Markdown image paths without sandbox roots, so a path, a URL
+ * or HTML image syntax is refused here, before the engine can read a host file.
  */
-export function assertPaperBuildManuscriptSupported(manuscript: string): void {
-  if (/!\[/u.test(manuscript) || /<\s*(?:[^\s<>\/:]+:)?img\b/iu.test(manuscript)) {
-    bad("Image references are not supported in a WP2 paper build; remove them and retry. Image support arrives in WP3.");
-  }
+export function assertPaperBuildImages({ manuscript, assets = [] }: Pick<PaperBuildRequest, "manuscript" | "assets">): void {
+  validateImageAssets(assets, MAX_PAPER_IMAGES);
+  const { names, unsupported } = paperImageReferences(manuscript);
+  if (unsupported) bad("The manuscript has an image reference this build cannot use; write each image as ![caption](name.png) with the name of an uploaded PNG or JPEG image, and retry.");
+  const uploaded = new Set(assets.map(asset => asset.name));
+  const missing = names.filter(name => !uploaded.has(name));
+  if (missing.length > 0) bad(`The manuscript names images that were not uploaded: ${missing.join(", ")}. Attach them or remove the references, and retry.`);
+  const unused = assets.filter(asset => !names.includes(asset.name)).map(asset => asset.name);
+  if (unused.length > 0) bad(`The manuscript does not use these uploaded images: ${unused.join(", ")}. Remove them or add a reference, and retry.`);
+  // A case-insensitive file system would keep one staged file for both names.
+  if (new Set(assets.map(asset => asset.name.toLowerCase())).size !== assets.length) bad("Two uploaded images have names that differ only in letter case; rename one and retry.");
 }
 /**
  * Parse a template-family command's JSON output. `command` is the hwp
@@ -270,7 +278,7 @@ export function createPaperCommands(deps: PaperDependencies) {
     },
     async paperBuild(request: PaperBuildRequest, call?: CliCallOptions): Promise<PaperBuildResult> {
       if (typeof request.manuscript !== "string") bad("Paper manuscript must be Markdown text; open a .md file and retry.");
-      assertPaperBuildManuscriptSupported(request.manuscript);
+      assertPaperBuildImages(request);
       if (!paperBuildVersionSupported(await deps.version())) {
         throw new HwpCliError("version", `Paper build requires agent-hwp >= ${PAPER_BUILD_MIN_VERSION}; upgrade HWP_EDITOR_BIN and retry.`);
       }
@@ -283,6 +291,8 @@ export function createPaperCommands(deps: PaperDependencies) {
         const output = path.join(dir, "paper-build.hwpx");
         await writeFile(mapFile, JSON.stringify(map), { mode: 0o600 });
         await writeFile(manuscriptFile, request.manuscript, { mode: 0o600 });
+        // The engine resolves a relative image path from the manuscript's directory.
+        for (const asset of request.assets ?? []) await writeFile(path.join(dir, asset.name), asset.data, { mode: 0o600 });
         const stdout = await deps.run([
           "paper", "build", "--template", template, "--map", mapFile,
           "--from", manuscriptFile, "-o", output, "--variant", request.variant, "--report",
