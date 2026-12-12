@@ -703,8 +703,8 @@ export function createHwpEditorHandler(opts: RoutesOptions = {}): HwpEditorHandl
       : await engine.paperAnonymize!(anonymizeRequest);
     const report = validated(result.report, parseAnonymizeReport);
     if (report.needles !== anonymizeRequest.names.length) throw new HwpCliError("failed", "Paper anonymize report does not match the normalized names sent; retry with the same names.");
-    const wantsCopy = anonymizeRequest.copy && report.scrubbed !== null;
-    if ((result.document !== null) !== wantsCopy || (!anonymizeRequest.copy && report.scrubbed !== null)) {
+    const expectsCopy = anonymizeRequest.copy && report.clean;
+    if ((result.document !== null) !== expectsCopy || (report.scrubbed !== null) !== expectsCopy) {
       throw new HwpCliError("failed", "Paper anonymize copy result disagrees with the request; inspect the document and retry.");
     }
     if (result.document === null) return json({ report, name: null, dataBase64: null });
