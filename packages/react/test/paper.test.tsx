@@ -537,6 +537,19 @@ describe("paper setup panel", () => {
     refusedView.unmount();
   });
 
+  it("reports an error instead of a saved copy when a clean result carries no copy", async () => {
+    const engine = paperEngine("2.6.0", ["inspect", "anonymize"]);
+    engine.paperAnonymize = vi.fn(async (): Promise<PaperAnonymizeResult> => ({ report: { ...anonymizeClean, scrubbed: null }, document: null }));
+    const onPaperAnonymize = vi.fn();
+    render(<HwpEditor engine={engine} file={document} onPaperAnonymize={onPaperAnonymize} />);
+    fireEvent.click(await screen.findByRole("tab", { name: en["tabs.paper"] }));
+    fireEvent.change(screen.getByLabelText(en["paper.anonymizeNamesLabel"]), { target: { value: "Synthetic Author" } });
+    fireEvent.click(screen.getByRole("button", { name: en["paper.anonymizeSave"] }));
+    expect(await screen.findByText(/copy result disagrees with the request/)).toBeTruthy();
+    expect(screen.queryByText(en["paper.anonymizeSaved"]({ paragraphs: 0 }))).toBeNull();
+    expect(onPaperAnonymize).not.toHaveBeenCalled();
+  });
+
   it("keeps missing-map and missing-name scans marked as not checked", async () => {
     const cleanWithoutCoverage: AnonymizeReportV1 = { ...anonymizeClean, needles: 0, scrubbed: null };
     const engine = paperEngine("2.6.0", ["inspect", "anonymize"]);

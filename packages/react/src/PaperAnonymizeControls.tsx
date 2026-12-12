@@ -161,8 +161,8 @@ export function PaperAnonymizeControls({
       });
       const report = parseAnonymizeReport(response.report);
       if (report.needles !== names.length) throw new Error("Paper anonymize report does not match the normalized names sent; retry with the same names.");
-      const shouldReturnCopy = copy && report.scrubbed !== null;
-      if ((response.document !== null) !== shouldReturnCopy || (!copy && report.scrubbed !== null)) {
+      const expectsCopy = copy && report.clean;
+      if ((response.document !== null) !== expectsCopy || (report.scrubbed !== null) !== expectsCopy) {
         throw new Error("Paper anonymize copy result disagrees with the request; inspect the document and retry.");
       }
       copyDocument = response.document;
