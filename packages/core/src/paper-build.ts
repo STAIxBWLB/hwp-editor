@@ -304,14 +304,40 @@ export function paperImageReferences(manuscript: string): PaperImageReferences {
 const LABEL_ID = /^[A-Za-z0-9_.:-]*[A-Za-z0-9]$/;
 export type PaperLabelKind = "fig" | "tbl" | "eq" | "sec";
 
-// The engine reads no label in code. An unclosed fence runs to the end; a code
-// span may cross lines, but not a blank line or a heading.
-const CODE_FENCE = /^ {0,3}(`{3,}(?!.*`)|~{3,}(?!~)).*\r?\n(?:[\s\S]*?^ {0,3}\1[`~]*[ \t]*\r?$|[\s\S]*)/gm;
-const CODE_SPAN = /(?<![`\\])(`+)(?!`)(?:(?!\n(?:[ \t]*\r?\n| {0,3}#{1,6}[ \t]))[\s\S])*?(?<!`)\1(?!`)/g;
+const CONTAINER = /^(?:[ \t]*(?:>|(?:[-+*]|\d{1,9}[.)])(?=[ \t])))*[ \t]*/;
+/** A code span may cross lines, but not a blank line or a heading. */
+const CODE_SPAN = /(?<![`\\])(`+)(?!`)(?:(?!\n(?:[ \t]*\n| {0,3}#{1,6}[ \t]))[\s\S])*?(?<!`)\1(?!`)/g;
+
+/**
+ * The Markdown with code blanked out, because the engine reads no label there.
+ * ponytail: follows fences line by line, not a Markdown parser. A quote or list
+ * that ends inside an unclosed fence does not end the fence, and raw HTML is
+ * kept; use a parser if that matters.
+ */
+function withoutCode(markdown: string): string {
+  let fence: { mark: string; indent: number } | null = null;
+  let list = false;
+  return markdown.split(/\r?\n/).map(line => {
+    if (fence !== null) {
+      const close = /^([ \t>]*)(`+|~+)[ \t]*$/.exec(line);
+      if (close !== null && close[2]!.startsWith(fence.mark) && close[1]!.length < fence.indent + 4) fence = null;
+      return "";
+    }
+    const lead = CONTAINER.exec(line)![0];
+    if (/[-+*.)]/.test(lead)) list = true;
+    else if (line !== "" && lead === "") list = false;
+    // Four spaces outside a list are an indented code block, so a fence there is text.
+    if (!list && /^(?: {4}| {0,3}\t)/.test(line)) return "";
+    const open = /^(?:`{3,}(?=[^`]*$)|~{3,})/.exec(line.slice(lead.length));
+    if (open === null) return line;
+    fence = { mark: open[0], indent: lead.length };
+    return "";
+  }).join("\n").replace(CODE_SPAN, "");
+}
 
 /** Labels defined in the manuscript outside code, as `kind:id`, in document order without repeats. */
 export function paperLabels(manuscript: string): string[] {
-  return [...new Set([...manuscript.replace(CODE_FENCE, "\n").replace(CODE_SPAN, "").matchAll(/\{#((?:fig|tbl|eq|sec):[A-Za-z0-9_.:-]+)(?=[\s}])/g)].map(match => match[1]!))];
+  return [...new Set([...withoutCode(manuscript).matchAll(/\{#((?:fig|tbl|eq|sec):[A-Za-z0-9_.:-]+)(?=[\s}])/g)].map(match => match[1]!))];
 }
 
 /**

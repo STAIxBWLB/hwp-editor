@@ -149,6 +149,13 @@ describe("paper captions and labels", () => {
       expect(paperLabels(`${text}![a](a.png){#fig:real}\n# B {#sec:b}\n`)).toEqual(["fig:real", "sec:b"]);
     }
     expect(paperLabels("stray `\n# H {#sec:h} `x`\n\n`\n\n{#fig:z} `")).toEqual(["sec:h", "fig:z"]);
+    // Each case was checked against ahwp 2.6.0: the engine reads the label only where this lists it.
+    const figure = "![a](a.png){#fig:x}";
+    for (const [text, listed] of [
+      ["```\n```~~~\n@\n```", false], ["```\n    ```\n@\n```", false], ["````\n```\n@\n````", false],
+      ["- a\n\n      ```\n      @\n      ```", false], ["> ```\n> @\n> ```", false], ["para\n\n    @", false],
+      ["a `two\n@` b", false], ["> @", true], ["- @", true], ["- a\n\n  @", true], ["para\n\n    ```\n\n@", true],
+    ] as const) expect(paperLabels(text.replace("@", figure)), text).toEqual(listed ? ["fig:x"] : []);
     expect(paperLabels("{#fig:a}\n```\n{#fig:open}")).toEqual(["fig:a"]);
   });
 
