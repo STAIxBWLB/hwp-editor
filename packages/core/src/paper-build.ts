@@ -304,9 +304,12 @@ export function paperImageReferences(manuscript: string): PaperImageReferences {
 const LABEL_ID = /^[A-Za-z0-9_.:-]*[A-Za-z0-9]$/;
 export type PaperLabelKind = "fig" | "tbl" | "eq" | "sec";
 
-/** Labels defined in the manuscript, as `kind:id`, in document order without repeats. */
+/** Fenced code blocks (an unclosed one runs to the end), then code spans: the engine reads no label there. */
+const CODE = /^ {0,3}(`{3,}(?!.*`)|~{3,}(?!~)).*\r?\n(?:[\s\S]*?^ {0,3}\1[`~]*[ \t]*\r?$|[\s\S]*)|(?<!`)(`+)(?!`).*?(?<!`)\2(?!`)/gm;
+
+/** Labels defined in the manuscript outside code, as `kind:id`, in document order without repeats. */
 export function paperLabels(manuscript: string): string[] {
-  return [...new Set([...manuscript.matchAll(/\{#((?:fig|tbl|eq|sec):[A-Za-z0-9_.:-]+)(?=[\s}])/g)].map(match => match[1]!))];
+  return [...new Set([...manuscript.replace(CODE, "").matchAll(/\{#((?:fig|tbl|eq|sec):[A-Za-z0-9_.:-]+)(?=[\s}])/g)].map(match => match[1]!))];
 }
 
 /**

@@ -144,6 +144,11 @@ describe("paper captions and labels", () => {
     const table = paperTableMarkdown({ caption: "결과", id: "result" });
     expect(table).toBe("|  |  |\n| --- | --- |\n|  |  |\n\nTable: 결과 {#tbl:result}");
     expect(paperLabels(`# A {#sec:intro}\n\n${table}\n\n$$x$$ {#eq:e.1}\n{#tbl:result} {#fig:한글}`)).toEqual(["sec:intro", "tbl:result", "eq:e.1"]);
+    const code = "```md\n![a](a.png){#fig:demo}\n```\n~~~~\n~~~\n{#fig:tilde}\n~~~~\nUse `{#fig:span}` or ``{#fig:a`b}``.\n```x``` text\n";
+    for (const text of [code, code.replace(/\n/g, "\r\n")]) {
+      expect(paperLabels(`${text}![a](a.png){#fig:real}\n# B {#sec:b}\n`)).toEqual(["fig:real", "sec:b"]);
+    }
+    expect(paperLabels("{#fig:a}\n```\n{#fig:open}")).toEqual(["fig:a"]);
   });
 
   it("refuses input the engine would drop or read differently", () => {
