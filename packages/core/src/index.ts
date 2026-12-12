@@ -213,6 +213,7 @@ export type {
   ValidateResponse,
   PaperInspectResponse,
   PaperBuildResponse,
+  ExportResponse,
 } from "./protocol.js";
 
 export { parsePageLayout, parseRenderLayouts, RENDER_LAYOUT_NEXT_STEP } from "./layout.js";
