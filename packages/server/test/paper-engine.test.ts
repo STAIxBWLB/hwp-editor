@@ -5,7 +5,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, describe, expect, it } from "vitest";
-import { normalizePaperNames, parsePaperFrontMatter, paperReviewVersionSupported, paperVersionSupported, paperBuildVersionSupported, type PaperMapV1, type PaperRole } from "@hwp-editor/core";
+import { normalizePaperNames, parseAnonymizeReport, parsePaperFrontMatter, paperReviewVersionSupported, paperVersionSupported, paperBuildVersionSupported, type HwpEngine, type PaperMapV1, type PaperRole } from "@hwp-editor/core";
 import { createCliEngine, readVersionToken } from "../src/cli-engine.js";
 import { createHwpEditorHandler } from "../src/routes.js";
 import { createFakeBin, disposeFakeBins } from "./fake-bin.js";
@@ -285,6 +285,23 @@ describe("paper anonymize route", () => {
     expect(Buffer.from(copy.dataBase64, "base64")).toEqual(Buffer.from(document.data));
     expect(JSON.stringify(copy)).not.toContain("/private/tmp");
     expect(JSON.stringify(copy)).not.toContain("Synthetic");
+  });
+
+  it.each([
+    { label: "nothing", scrubbed: null, returned: null },
+    { label: "a document without scrub details", scrubbed: null, returned: document },
+    { label: "scrub details without a document", scrubbed: anonymizeCopyReport.scrubbed, returned: null },
+  ])("refuses a clean copy result from a custom engine that returns $label", async ({ scrubbed, returned }) => {
+    const { bin } = createFakeBin({ version: "2.6.0" });
+    const engine: HwpEngine = {
+      ...createCliEngine({ bin }),
+      paperAnonymize: async () => ({ report: { ...parseAnonymizeReport(anonymizeCopyReport), scrubbed }, document: returned }),
+    };
+    const response = await createHwpEditorHandler({ engine, sessions: false })(multipartRequest(`${base}/paper-anonymize`, {
+      file: document, names: JSON.stringify(syntheticNames), copy: "true",
+    }));
+    expect(response.status).toBe(422);
+    expect((await response.json()).error.message).toContain("copy result disagrees with the request");
   });
 
   it("rejects malformed name lists and keeps an empty-stdout engine failure distinct from findings", async () => {
