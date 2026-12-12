@@ -368,8 +368,34 @@ describe("paper build multipart contract", () => {
     expect(captured.body.get("map")).toBe(JSON.stringify(paperMap));
     expect(captured.body.get("manuscript")).toBe("---\ntitle: A\n---\nBody\n");
     expect(captured.body.get("variant")).toBe("review");
+    expect(captured.body.getAll("asset")).toEqual([]);
     expect(result.document).toEqual(new Uint8Array([1, 2, 3]));
     expect(result.report).toEqual(parsePaperBuildReport(report));
+  });
+
+  it("sends each paper image as an asset part and refuses an invalid one before the request", async () => {
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const bodies: FormData[] = [];
+    const engine = createHttpEngine("/api", {
+      fetch: ((_url: string, init: RequestInit) => {
+        bodies.push(init.body as FormData);
+        return Promise.resolve(new Response(JSON.stringify({ name: "built.hwpx", dataBase64: base64.encode(new Uint8Array([1])), report })));
+      }) as unknown as typeof fetch,
+    });
+    const request = { template: doc, map: paperMap, manuscript: "---\ntitle: A\n---\n![a](flow.png)\n", variant: "review" as const };
+    await engine.paperBuild!({ ...request, assets: [{ name: "flow.png", data: png }] });
+    const part = bodies[0]!.get("asset") as File;
+    expect([part.name, part.type, part.size]).toEqual(["flow.png", "image/png", png.length]);
+    await expect(engine.paperBuild!({ ...request, assets: [{ name: "../flow.png", data: png }] })).rejects.toThrow(/safe basename/);
+    expect(bodies).toHaveLength(1);
+  });
+
+  it("reads the paper image capability only in its known version", async () => {
+    const read = (paperImages: unknown) => createHttpEngine("/api", {
+      fetch: stubFetch(JSON.stringify({ version: "2.6.0", editable: true, formats: ["hwpx"], paperImages }), { status: 200 }),
+    }).capabilities();
+    expect((await read("v1")).paperImages).toBe("v1");
+    expect(await read("v2")).not.toHaveProperty("paperImages");
   });
 
   it("filters a build claim from a host below stable 2.6.0", async () => {

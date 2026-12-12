@@ -3,7 +3,7 @@ import { decodeFormResult, formApplyOptions } from "./form-wire.js";
 import { parsePageLayout } from "./layout.js";
 import { parseEditReport, sanitizeEditReport } from "./edit-report.js";
 import type { EditReport } from "./edit-report.js";
-import { imageAssetMediaType, validateImageAssets } from "./assets.js";
+import { imageAssetMediaType, MAX_PAPER_IMAGES, validateImageAssets } from "./assets.js";
 /**
  * HwpEngine client for the HTTP route contract defined in protocol.ts.
  * Works in browsers, Node >= 22, and Tauri (all have fetch + FormData).
@@ -15,6 +15,7 @@ import type {
   DocumentHandle,
   EditOptions,
   HwpEngine,
+  ImageAsset,
   PageImage,
   RenderOptions,
   ValidationReport,
@@ -278,6 +279,10 @@ export function createHttpEngine(
     return (await res.json()) as T;
   }
 
+  function appendImageAssets(form: FormData, assets: readonly ImageAsset[]): void {
+    for (const asset of assets) form.append("asset", new Blob([asset.data as BlobPart], { type: imageAssetMediaType(asset.data)! }), asset.name);
+  }
+
   function fileForm(document: DocumentHandle): FormData {
     const form = new FormData();
     form.append(
@@ -420,11 +425,14 @@ export function createHttpEngine(
     async paperBuild(request: PaperBuildRequest) {
       if (request.variant !== "review" && request.variant !== "final") throw new Error("Invalid paper build variant; select review or final and retry.");
       const map = parsePaperMap(request.map);
+      const assets = request.assets ?? [];
+      validateImageAssets(assets, MAX_PAPER_IMAGES);
       const form = new FormData();
       form.append("template", new Blob([request.template.data as BlobPart]), request.template.name);
       form.append("map", JSON.stringify(map));
       form.append("manuscript", request.manuscript);
       form.append("variant", request.variant);
+      appendImageAssets(form, assets);
       return decodePaperBuildResponse(await paperBuildRequest<unknown>("/paper-build", { method: "POST", body: form }));
     },
 
@@ -483,9 +491,7 @@ export function createHttpEngine(
       // the caller can forget to ask for.
       const wantsReport = effective.report === true;
       if (wantsReport) form.append("report", "true");
-      if (assets !== undefined) {
-        for (const asset of assets) form.append("asset", new Blob([asset.data as BlobPart], { type: imageAssetMediaType(asset.data)! }), asset.name);
-      }
+      if (assets !== undefined) appendImageAssets(form, assets);
       const res = await request<EditResponse>("/edit", {
         method: "POST",
         body: form,
@@ -540,7 +546,7 @@ export function createHttpEngine(
       const raw = reportObject(await request<unknown>("/capabilities", { method: "GET" }), "capabilities");
       const methods = raw.templateMethods === undefined ? [] : parseTemplateMethods(raw.templateMethods);
       const paperMethods = raw.paperMethods === undefined ? [] : parsePaperMethods(raw.paperMethods);
-      const { formBindings, imageAssets, styles, ...rest } = raw as unknown as Capabilities;
+      const { formBindings, imageAssets, paperImages, styles, ...rest } = raw as unknown as Capabilities;
       delete rest.paperMethods;
       return {
         ...rest,
@@ -552,6 +558,7 @@ export function createHttpEngine(
             : paperAnonymizeVersionSupported(String(raw.version))),
         ...(formBindings === "v1" && formBindingSupported(raw.version as string) ? { formBindings: "v1" as const } : {}),
         ...(imageAssets === "v1" ? { imageAssets: "v1" as const } : {}),
+        ...(paperImages === "v1" ? { paperImages: "v1" as const } : {}),
         // Narrowed rather than passed through: a host that answers anything
         // else has not advertised the family, and the tab reads this field.
         ...(styles === "v1" ? { styles: "v1" as const } : {}),

@@ -46,6 +46,7 @@ import type { DocumentSpecV2 } from "./generated/document-spec-v2.js";
 import type { TemplateDataV1, TemplateSpecV1 } from "./spec.js";
 import type { LintProfile } from "./templates.js";
 import { parseEmbeddedTemplates, parseFillReport, parseLintReport, parseTemplateInputs, parseTemplateMethods, parseTemplateReport, reportObject, reportString } from "./templates.js";
+import { MAX_PAPER_IMAGES, validateImageAssets } from "./assets.js";
 import { parsePaperMap, parsePaperMethods } from "./paper.js";
 import { paperBuildVersionSupported } from "./paper-build.js";
 import { normalizePaperNames, paperAnonymizeVersionSupported, PAPER_ANONYMIZE_MIN_VERSION } from "./paper-anonymize.js";
@@ -410,9 +411,9 @@ export function createTauriEngine(
     const raw = reportObject(await call<unknown>("hwped_capabilities", {}), "capabilities");
     const methods = raw.templateMethods === undefined ? [] : parseTemplateMethods(raw.templateMethods);
     const paperMethods = raw.paperMethods === undefined ? [] : parsePaperMethods(raw.paperMethods);
-    const { formBindings, editOps, styles, ...rest } = raw as unknown as Capabilities;
+    const { formBindings, editOps, paperImages, styles, ...rest } = raw as unknown as Capabilities;
     delete rest.paperMethods;
-    // This client has no image-byte Tauri command, even if a host claims one.
+    // This client has no image-byte Tauri edit command, even if a host claims one.
     delete rest.imageAssets;
     return {
       ...rest,
@@ -423,6 +424,7 @@ export function createTauriEngine(
           ? paperBuildVersionSupported(String(raw.version))
           : paperAnonymizeVersionSupported(String(raw.version))),
       ...(formBindings === "v1" && formBindingSupported(raw.version as string) ? { formBindings: "v1" as const } : {}),
+      ...(paperImages === "v1" ? { paperImages: "v1" as const } : {}),
       ...(editOps === "v1" ? { editOps: "v1" as const } : {}),
       ...(styles === "v1" ? { styles: "v1" as const } : {}),
     };
@@ -489,8 +491,11 @@ export function createTauriEngine(
     async paperBuild(request: PaperBuildRequest) {
       if (request.variant !== "review" && request.variant !== "final") throw new Error("Invalid paper build variant; select review or final and retry.");
       const map = parsePaperMap(request.map);
+      const assets = request.assets ?? [];
+      validateImageAssets(assets, MAX_PAPER_IMAGES);
       return decodePaperBuildResponse(await call<unknown>("hwped_paper_build", {
-        template: ref(request.template), map, manuscript: request.manuscript, variant: request.variant, ...scope(),
+        template: ref(request.template), map, manuscript: request.manuscript, variant: request.variant,
+        ...(assets.length === 0 ? {} : { assets: assets.map(({ name, data }) => ({ name, dataBase64: base64.encode(data) })) }), ...scope(),
       }));
     },
 

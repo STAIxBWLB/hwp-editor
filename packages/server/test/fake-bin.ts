@@ -277,7 +277,7 @@ export function createFakeBin(opts: FakeBinOptions = {}): { bin: string; log: ()
       ...(opts.paperBuildReport === undefined && opts.paperBuildStderr === undefined
         && opts.paperAnonymizeReport === undefined && opts.paperAnonymizeStderr === undefined ? [] : [
         `  paper) if [ "$2" = "build" ]; then prev=""; template=""; out=""; for a in "$@"; do case "$prev" in --template) template="$a" ;; -o) out="$a" ;; esac; prev="$a"; done; ${opts.paperBuildStderr === undefined
-          ? `cp "$template" "$out" || exit 5; printf '%s' ${shellLiteral(opts.paperBuildReport ?? "{}")} ; exit 0`
+          ? `for image in "$(dirname "$out")"/*.png; do if [ -f "$image" ]; then echo "staged $(basename "$image") $(wc -c < "$image" | tr -d ' ')" >> ${JSON.stringify(logPath)}; fi; done; cp "$template" "$out" || exit 5; printf '%s' ${shellLiteral(opts.paperBuildReport ?? "{}")} ; exit 0`
           : `printf '%s\\n' ${shellLiteral(opts.paperBuildStderr)} >&2; exit 3`}; elif [ "$2" = "anonymize" ]; then prev=""; input=""; out=""; for a in "$@"; do case "$prev" in --json) input="$a" ;; -o) out="$a" ;; esac; prev="$a"; done; ${opts.paperAnonymizeStderr === undefined
           ? `${opts.paperAnonymizeReport === undefined ? "" : `printf '%s' ${shellLiteral(opts.paperAnonymizeReport)};`} ${opts.paperAnonymizeExitCode === 0 || opts.paperAnonymizeExitCode === undefined ? `if [ -n "$out" ]; then cp "$input" "$out" || exit 5; fi;` : ""} exit ${opts.paperAnonymizeExitCode ?? 0}`
           : `printf '%s\\n' ${shellLiteral(opts.paperAnonymizeStderr)} >&2; exit ${opts.paperAnonymizeExitCode ?? 3}`}; else exit 0; fi ;;`,

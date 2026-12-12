@@ -207,14 +207,16 @@ export function multipartRequest(
       text(`--${boundary}\r\nContent-Disposition: form-data; name="${key}"\r\n\r\n${value}\r\n`);
       continue;
     }
-    if (key !== "file" && key !== "template") continue;
-    if (typeof value !== "object" || value === null || !("name" in value) || !("data" in value)) continue;
-    text(
-      `--${boundary}\r\nContent-Disposition: form-data; name="${key}"; ` +
-        `filename="${String(value.name)}"\r\nContent-Type: application/octet-stream\r\n\r\n`,
-    );
-    parts.push(value.data as BlobPart);
-    text("\r\n");
+    if (key !== "file" && key !== "template" && key !== "asset") continue;
+    for (const part of Array.isArray(value) ? value : [value]) {
+      if (typeof part !== "object" || part === null || !("name" in part) || !("data" in part)) continue;
+      text(
+        `--${boundary}\r\nContent-Disposition: form-data; name="${key}"; ` +
+          `filename="${String(part.name)}"\r\nContent-Type: application/octet-stream\r\n\r\n`,
+      );
+      parts.push(part.data as BlobPart);
+      text("\r\n");
+    }
   }
   text(`--${boundary}--\r\n`);
   const body = new Blob(parts);

@@ -4,8 +4,8 @@ import { readFileSync } from "node:fs";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { afterEach, describe, expect, it } from "vitest";
-import { normalizePaperNames, parseAnonymizeReport, parsePaperFrontMatter, paperReviewVersionSupported, paperVersionSupported, paperBuildVersionSupported, type HwpEngine, type PaperMapV1, type PaperRole } from "@hwp-editor/core";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { normalizePaperNames, paperFigureMarkdown, paperTableMarkdown, parseAnonymizeReport, parsePaperFrontMatter, paperReviewVersionSupported, paperVersionSupported, paperBuildVersionSupported, type HwpEngine, type PaperMapV1, type PaperRole } from "@hwp-editor/core";
 import { createCliEngine, readVersionToken } from "../src/cli-engine.js";
 import { createHwpEditorHandler } from "../src/routes.js";
 import { createFakeBin, disposeFakeBins } from "./fake-bin.js";
@@ -41,6 +41,9 @@ const anonymizeCopyReport = {
 };
 const syntheticNames = ["Synthetic, Author", "A: Synthetic Author"];
 const manuscript = "---\ntitle: Example\n---\n# 1. Introduction\n\nBody.\n";
+const PNG = new Uint8Array(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==", "base64"));
+const png = (name: string) => ({ name, data: PNG });
+const withImages = "---\ntitle: Example\n---\n![A](flow.png){#fig:flow}\n\n![B](plot.png)\n";
 
 afterEach(disposeFakeBins);
 
@@ -99,12 +102,14 @@ describe("paper build CLI and route", () => {
     expect(log()).toMatch(/paper build --template .+\/in\.hwpx --map .+\/paper-map\.json --from .+\/manuscript\.md -o .+\/paper-build\.hwpx --variant final --report/);
   });
 
-  it("refuses Markdown image references before invoking the binary", async () => {
+  it("refuses an image reference that is not an uploaded name before invoking the binary", async () => {
     for (const image of [
       "![x](/private/secret.png)",
       "![x][secret]\n\n[secret]: ../private/secret.png",
       '<IMG src="../private/secret.png">',
       '<p><x:img src="../private/secret.png"/></p>',
+      "![a `](flow.png) `](</private/secret.png>)",
+      '![a <i x="](flow.png) "> ](</private/secret.png>)',
     ]) {
       const { bin, log } = createFakeBin({ version: "2.6.0", paperBuildReport: JSON.stringify(buildReport) });
       const error = await createCliEngine({ bin }).paperBuild({
@@ -112,12 +117,59 @@ describe("paper build CLI and route", () => {
         map,
         manuscript: `---\ntitle: Example\n---\n${image}\n`,
         variant: "final",
+        assets: [png("flow.png")],
       }).then(() => null, cause => cause as Error);
-      expect(error?.message).toContain("Image references are not supported in a WP2 paper build");
-      expect(error?.message).toContain("remove them and retry");
-      expect(error?.message).toContain("WP3");
+      expect(error?.message).toContain("image reference this build cannot use");
+      expect(error?.message).toContain("![caption](name.png)");
+      expect(error?.message).not.toContain("secret");
       expect(log()).toBe("");
     }
+  });
+
+  it("stages uploaded images beside the manuscript and passes the manuscript unchanged", async () => {
+    const { bin, log } = createFakeBin({ version: "2.6.0", paperBuildReport: JSON.stringify(buildReport) });
+    const handler = createHwpEditorHandler({ bin, sessions: false });
+    expect((await (await handler(new Request(`${base}/capabilities`))).json()).paperImages).toBe("v1");
+    const response = await handler(multipartRequest(`${base}/paper-build`, {
+      template: document, map: JSON.stringify(map), manuscript: withImages, variant: "final", asset: [png("flow.png"), png("plot.png")],
+    }));
+    expect(response.status).toBe(200);
+    expect(log().split("\n").filter(line => line.startsWith("staged "))).toEqual([`staged flow.png ${PNG.length}`, `staged plot.png ${PNG.length}`]);
+    expect(await response.text()).not.toMatch(/hwp-editor-|\/tmp|\/var\//);
+  });
+
+  it.each<[string, string, { name: string; data: Uint8Array }[], RegExp]>([
+    ["a missing upload", withImages, [png("flow.png")], /not uploaded: plot\.png/],
+    ["an unused upload", manuscript, [png("flow.png")], /does not use these uploaded images: flow\.png/],
+    ["names that differ only in case", "---\ntitle: A\n---\n![a](a.png) ![b](A.png)\n", [png("a.png"), png("A.png")], /differ only in letter case/],
+    ["bytes that are not an image", withImages, [png("flow.png"), { name: "plot.png", data: new Uint8Array([1, 2]) }], /PNG\/JPEG/],
+    ["an unsafe name", withImages, [png("flow.png"), png("..plot.png")], /safe basename/],
+    ["a repeated name", withImages, [png("flow.png"), png("flow.png")], /duplicate/],
+    ["too many images", withImages, Array.from({ length: 33 }, (_, index) => png(`a${index}.png`)), /at most 32/],
+    ["an oversized image", withImages, [png("flow.png"), { name: "plot.png", data: new Uint8Array(10 * 1024 * 1024 + 1) }], /exceeds 10485760 bytes/],
+  ])("refuses %s over the route without starting the engine", async (_name, source, asset, message) => {
+    const { bin, log } = createFakeBin({ version: "2.6.0", paperBuildReport: JSON.stringify(buildReport) });
+    const response = await createHwpEditorHandler({ bin, sessions: false })(multipartRequest(`${base}/paper-build`, {
+      template: document, map: JSON.stringify(map), manuscript: source, variant: "final", asset,
+    }));
+    expect(response.status).toBe(400);
+    expect((await response.json()).error.message).toMatch(message);
+    expect(log()).not.toContain("paper build");
+  });
+
+  it("refuses images for a custom engine that does not advertise them", async () => {
+    const paperBuild = vi.fn(async () => ({ document: document.data, report: buildReport }));
+    const capabilities = { version: "2.6.0", editable: true, formats: ["hwpx"], paperMethods: ["build"] };
+    const run = (extra: object, source = withImages, asset = [png("flow.png"), png("plot.png")]) => createHwpEditorHandler({
+      engine: { capabilities: async () => ({ ...capabilities, ...extra }), paperBuild } as unknown as HwpEngine, sessions: false,
+    })(multipartRequest(`${base}/paper-build`, { template: document, map: JSON.stringify(map), manuscript: source, variant: "final", asset }));
+    const refused = await run({});
+    expect(refused.status).toBe(400);
+    expect((await refused.json()).error.message).toContain("paperImages v1");
+    expect(paperBuild).not.toHaveBeenCalled();
+    expect((await run({}, manuscript, [])).status).toBe(200);
+    expect((await run({ paperImages: "v1" })).status).toBe(200);
+    expect(paperBuild).toHaveBeenLastCalledWith(expect.objectContaining({ assets: [png("flow.png"), png("plot.png")] }));
   });
 
   it("refuses below stable 2.6.0 before invoking paper build", async () => {
@@ -497,6 +549,32 @@ describeRealPaperBuild("paper build with real agent-hwp >= 2.6.0", () => {
     expect(built.document.length).toBeGreaterThan(0);
     expect(built.report.contract).toBe("paper-build-report-v1");
     expect(built.report.variant).toBe("final");
+  });
+
+  it("embeds an uploaded figure and resolves captions and references", async () => {
+    const template = { name: "paper-template-demo.hwpx", data: new Uint8Array(await readFile(join(process.cwd(), "../../apps/playground/fixtures/paper-template-demo.hwpx"))) };
+    const engine = createCliEngine({ bin: BIN });
+    const paperMap = await engine.paperInspect(template);
+    const figure = paperFigureMarkdown("flow.png", { caption: "처리 [흐름]", captionEn: "Processing flow", id: "flow" });
+    const table = paperTableMarkdown({ caption: "실험 결과", id: "result" });
+    const source = `---\ntitle: 그림 시험\n---\n# 1. 서론\n\n앞의 @fig:flow 및 @tbl:result 참조.\n\n${figure}\n\n${table}\n`;
+    const built = await engine.paperBuild({ template, map: paperMap, manuscript: source, variant: "final", assets: [png("flow.png")] });
+    const envelope = await engine.read({ name: "built.hwp", data: built.document });
+    expect(envelope.segments.some(segment => segment.kind === "image")).toBe(true);
+    // The markdown of `cat` leaves captions out; the text conversion has them.
+    const directory = await mkdtemp(join(tmpdir(), "paper-figures-"));
+    try {
+      const path = join(directory, "built.hwp"), output = join(directory, "built.txt");
+      await writeFile(path, built.document);
+      execFileSync(BIN, ["convert", path, "-o", output], { stdio: "ignore" });
+      const lines = (await readFile(output, "utf8")).split("\n");
+      // The label wording is the template's own caption sample.
+      expect(lines).toEqual(expect.arrayContaining([
+        "앞의 <그림 1> 및 <표 1> 참조.", "<그림 1> 처리 [흐름]", "Processing flow", "<표 1> 실험 결과",
+      ]));
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
   });
 
   it("scans, copies and rescans the seeded final manuscript without changing its input bytes", async () => {

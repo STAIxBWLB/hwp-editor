@@ -2,16 +2,18 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { JSX } from "react";
 import type {
   DocumentHandle,
+  ImageAsset,
   PaperAuthor,
   PaperBuildResult,
   PaperFrontMatter,
   PaperHeader,
   PaperMapV1,
 } from "@hwp-editor/core";
-import { parsePaperFrontMatter, writePaperFrontMatter } from "@hwp-editor/core";
+import { paperImageReferences, parsePaperFrontMatter, writePaperBody, writePaperFrontMatter } from "@hwp-editor/core";
 import { ErrorLine } from "./ErrorLine.js";
 import { toEditorError } from "./errors.js";
 import { useHwpEditorContext } from "./context.js";
+import { PaperBodyEditor } from "./PaperBodyEditor.js";
 import { paperBuildStatus, paperBuildStatusReason } from "./template-support.js";
 
 export interface PaperBuildControlsProps {
@@ -21,6 +23,7 @@ export interface PaperBuildControlsProps {
   manuscript: string | null;
   onManuscriptChange?: (manuscript: string | null) => void;
   onPaperBuild?: (result: PaperBuildResult) => void;
+  onPaperManuscript?: (manuscript: string, images: ImageAsset[]) => void;
 }
 
 function inputValue(value: string | null | undefined): string {
@@ -55,12 +58,15 @@ export function PaperBuildControls({
   manuscript,
   onManuscriptChange,
   onPaperBuild,
+  onPaperManuscript,
 }: PaperBuildControlsProps): JSX.Element | null {
   const { engine, capabilities, onError, t, store } = useHwpEditorContext();
   const status = paperBuildStatus(engine, capabilities);
   const idPrefix = useId();
   const [source, setSource] = useState<string | null>(manuscript);
   const [keywordDrafts, setKeywordDrafts] = useState<KeywordDrafts>(() => keywordDraftsFrom(manuscript));
+  const [images, setImages] = useState<ImageAsset[]>([]);
+  const [session, setSession] = useState(0);
   const [variant, setVariant] = useState<"review" | "final">("final");
   const [busy, setBusy] = useState(false);
   const [buildResult, setBuildResult] = useState<PaperBuildResult | null>(null);
@@ -73,6 +79,8 @@ export function PaperBuildControls({
     synchronizedManuscript.current = manuscript;
     setSource(manuscript);
     setKeywordDrafts(keywordDraftsFrom(manuscript));
+    setImages([]);
+    setSession(current => current + 1);
     setBuildResult(null);
     setError(null);
   }, [manuscript]);
@@ -91,15 +99,26 @@ export function PaperBuildControls({
     }
   }, [source]);
 
+  const references = useMemo(() => paperImageReferences(source ?? ""), [source]);
+  const missingImages = references.names.filter(name => !images.some(image => image.name === name));
+  const imagesSupported = capabilities?.paperImages === "v1";
+  const imageProblem = references.unsupported
+    ? t("paper.imageReferenceUnsupported")
+    : references.names.length > 0 && !imagesSupported ? t("paper.imagesUnsupported")
+      : missingImages.length > 0 ? t("paper.imagesMissing", { names: missingImages.join(", ") }) : "";
+
+  const commit = (nextSource: string): void => {
+    synchronizedManuscript.current = nextSource;
+    setSource(nextSource);
+    onManuscriptChange?.(nextSource);
+    setBuildResult(null);
+    setError(null);
+  };
+
   const editFrontMatter = (update: (frontMatter: PaperFrontMatter) => PaperFrontMatter): void => {
     if (source === null || parsed.value === null) return;
     try {
-      const nextSource = writePaperFrontMatter(source, update(parsed.value.frontMatter));
-      synchronizedManuscript.current = nextSource;
-      setSource(nextSource);
-      onManuscriptChange?.(nextSource);
-      setBuildResult(null);
-      setError(null);
+      commit(writePaperFrontMatter(source, update(parsed.value.frontMatter)));
     } catch (cause) {
       setError(toEditorError(cause));
     }
@@ -159,7 +178,7 @@ export function PaperBuildControls({
   const build = async (): Promise<void> => {
     if (
       !status.supported || onPaperBuild === undefined || template === null || map === null ||
-      !mapBuildable || source === null || parsed.value === null || engine.paperBuild === undefined
+      !mapBuildable || source === null || parsed.value === null || imageProblem !== "" || engine.paperBuild === undefined
     ) return;
     const current = ++generation.current;
     setBusy(true);
@@ -167,7 +186,8 @@ export function PaperBuildControls({
     setError(null);
     let result: PaperBuildResult;
     try {
-      result = await engine.paperBuild({ template, map, manuscript: source, variant });
+      const assets = images.filter(image => references.names.includes(image.name));
+      result = await engine.paperBuild({ template, map, manuscript: source, variant, ...(assets.length === 0 ? {} : { assets }) });
     } catch (cause) {
       if (generation.current === current) {
         setError(toEditorError(cause));
@@ -204,7 +224,7 @@ export function PaperBuildControls({
     ? paperBuildStatusReason(t, status)
     : callbackMissing ? t("paper.buildHostMissing") : "";
   const disabled = busy || !status.supported || callbackMissing || template === null || map === null ||
-    !mapBuildable || source === null || parsed.value === null;
+    !mapBuildable || source === null || parsed.value === null || imageProblem !== "";
 
   if (map === null && source === null && buildResult === null) return null;
 
@@ -354,6 +374,16 @@ export function PaperBuildControls({
             </section>
           </section>
 
+          <PaperBodyEditor key={session} body={parsed.value?.body ?? ""} images={images} imagesSupported={imagesSupported}
+            referencedImages={references.names} onImagesChange={setImages}
+            onBodyChange={body => { if (source !== null) commit(writePaperBody(source, body)); }} />
+          <p className="hwped-hint">{t("paper.sessionOnly")}</p>
+          {onPaperManuscript !== undefined && source !== null && (
+            <button type="button" className="hwped-btn" onClick={() => onPaperManuscript(source, images)}>
+              {t("paper.saveManuscript")}
+            </button>
+          )}
+
           <div className="hwped-field">
             <label className="hwped-label" htmlFor={variantId}>{t("paper.variantLabel")}</label>
             <select className="hwped-input" id={variantId} value={variant}
@@ -365,6 +395,7 @@ export function PaperBuildControls({
               <option value="review">{t("paper.variantReview")}</option>
             </select>
           </div>
+          {imageProblem !== "" && <p className="hwped-hint" role="status">{imageProblem}</p>}
           <button type="button" className="hwped-btn hwped-btn-primary" disabled={disabled} onClick={() => void build()}>
             {busy ? t("paper.building") : t("paper.build")}
           </button>

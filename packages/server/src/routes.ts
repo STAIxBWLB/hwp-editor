@@ -32,6 +32,7 @@ import {
   MAX_IMAGE_ASSET_BYTES,
   MAX_IMAGE_ASSETS,
   MAX_IMAGE_ASSETS_TOTAL_BYTES,
+  MAX_PAPER_IMAGES,
   sniffDocumentFormat,
   validateImageAssets,
   imageAssetsMismatch,
@@ -76,7 +77,7 @@ import type {
 
 import { createCliEngine, HwpCliError, type CliEngine } from "./cli-engine.js";
 import { createSessionStore, SessionNotFoundError, type SessionStore } from "./session.js";
-import { assertPaperBuildManuscriptSupported } from "./template-engine.js";
+import { assertPaperBuildImages } from "./template-engine.js";
 
 /** Supported actions; the runtime guard and `HwpAction` share this list. */
 const ACTION_LIST = ["form-discovery", "form-bindings", "read", "render", "edit", "compose", "validate", "capabilities", "styles", "paper-inspect", "paper-build", "paper-anonymize", "slots", "fill", "lint", "template", "templates", "create"] as const;
@@ -328,14 +329,37 @@ function formFlag(form: FormData, key: string): boolean | undefined {
   return value === "true" || value === "1";
 }
 
+/** The bounded, signature-checked `asset` parts of an edit or a paper build. */
+async function formImageAssets(form: FormData, maxCount: number): Promise<ImageAsset[]> {
+  const uploadFiles = form.getAll("asset");
+  if (uploadFiles.length > maxCount) throw new HwpCliError("bad_request", `at most ${maxCount} image assets are allowed; remove extra uploads and retry`);
+  const assets: ImageAsset[] = [];
+  let totalAssetBytes = 0;
+  for (const value of uploadFiles) {
+    if (typeof value === "string") throw new HwpCliError("bad_request", 'multipart field "asset" must be a file; attach a PNG/JPEG image');
+    const file = value as File;
+    if (file.size > MAX_IMAGE_ASSET_BYTES) throw new HwpCliError("bad_request", `image asset exceeds ${MAX_IMAGE_ASSET_BYTES} bytes; upload a smaller PNG/JPEG image`);
+    totalAssetBytes += file.size;
+    if (totalAssetBytes > MAX_IMAGE_ASSETS_TOTAL_BYTES) throw new HwpCliError("bad_request", `image assets exceed ${MAX_IMAGE_ASSETS_TOTAL_BYTES} bytes total; reduce upload sizes and retry`);
+    assets.push({ name: file.name, data: new Uint8Array(await file.arrayBuffer()) });
+  }
+  try {
+    validateImageAssets(assets, maxCount);
+  } catch (cause) {
+    const reason = cause instanceof Error ? cause.message : "invalid image assets";
+    throw new HwpCliError("bad_request", reason);
+  }
+  return assets;
+}
+
 async function formPaperBuildRequest(req: Request): Promise<PaperBuildRequest> {
   let form: FormData;
   try { form = await req.formData(); }
-  catch { throw new HwpCliError("bad_request", "expected multipart/form-data with template, map, manuscript and variant fields"); }
+  catch { throw new HwpCliError("bad_request", "expected multipart/form-data with template, map, manuscript and variant fields, and one asset part per image"); }
 
-  const allowed = new Set(["template", "map", "manuscript", "variant"]);
+  const allowed = new Set(["template", "map", "manuscript", "variant", "asset"]);
   form.forEach((_value, key) => {
-    if (!allowed.has(key)) throw new HwpCliError("bad_request", `Unexpected paper build field ${key}; send template, map, manuscript and variant only.`);
+    if (!allowed.has(key)) throw new HwpCliError("bad_request", `Unexpected paper build field ${key}; send template, map, manuscript, variant and asset only.`);
   });
   const files = form.getAll("template");
   if (files.length !== 1 || typeof files[0] === "string") throw new HwpCliError("bad_request", 'multipart field "template" must contain exactly one HWPX document');
@@ -354,7 +378,7 @@ async function formPaperBuildRequest(req: Request): Promise<PaperBuildRequest> {
   if (variants.length !== 1 || (variants[0] !== "review" && variants[0] !== "final")) throw new HwpCliError("bad_request", 'multipart field "variant" must be review or final');
   const manuscript = manuscriptValues[0] as string;
   if (new TextEncoder().encode(manuscript).byteLength > MAX_PAPER_MANUSCRIPT_BYTES) {
-    throw new HwpCliError("bad_request", `paper manuscript exceeds ${MAX_PAPER_MANUSCRIPT_BYTES} UTF-8 bytes; use a smaller image-free manuscript and retry.`);
+    throw new HwpCliError("bad_request", `paper manuscript exceeds ${MAX_PAPER_MANUSCRIPT_BYTES} UTF-8 bytes; shorten the manuscript and retry.`);
   }
   let rawMap: unknown;
   try { rawMap = JSON.parse(mapValues[0] as string); }
@@ -362,7 +386,8 @@ async function formPaperBuildRequest(req: Request): Promise<PaperBuildRequest> {
   let map: PaperMapV1;
   try { map = parsePaperMap(rawMap); }
   catch { throw new HwpCliError("bad_request", 'multipart field "map" is invalid; inspect the template again and retry.'); }
-  return { template: { name: templateName, data: templateBytes }, map, manuscript, variant: variants[0] as "review" | "final" };
+  const assets = await formImageAssets(form, MAX_PAPER_IMAGES);
+  return { template: { name: templateName, data: templateBytes }, map, manuscript, variant: variants[0] as "review" | "final", ...(assets.length === 0 ? {} : { assets }) };
 }
 
 async function formPaperAnonymizeRequest(req: Request): Promise<PaperAnonymizeRequest> {
@@ -531,24 +556,7 @@ export function createHwpEditorHandler(opts: RoutesOptions = {}): HwpEditorHandl
     if (ops.some((op) => op?.kind === "seal")) {
       return error(400, "path_traversal", 'the "seal" operation names a server-local path and is not accepted over HTTP; run it through a desktop/local host');
     }
-    const uploadFiles = form.getAll("asset");
-    if (uploadFiles.length > MAX_IMAGE_ASSETS) throw new HwpCliError("bad_request", `at most ${MAX_IMAGE_ASSETS} image assets are allowed; remove extra uploads and retry`);
-    const assets: ImageAsset[] = [];
-    let totalAssetBytes = 0;
-    for (const value of uploadFiles) {
-      if (typeof value === "string") throw new HwpCliError("bad_request", 'multipart field "asset" must be a file; attach a PNG/JPEG image');
-      const file = value as File;
-      if (file.size > MAX_IMAGE_ASSET_BYTES) throw new HwpCliError("bad_request", `image asset exceeds ${MAX_IMAGE_ASSET_BYTES} bytes; upload a smaller PNG/JPEG image`);
-      totalAssetBytes += file.size;
-      if (totalAssetBytes > MAX_IMAGE_ASSETS_TOTAL_BYTES) throw new HwpCliError("bad_request", `image assets exceed ${MAX_IMAGE_ASSETS_TOTAL_BYTES} bytes total; reduce upload sizes and retry`);
-      assets.push({ name: file.name, data: new Uint8Array(await file.arrayBuffer()) });
-    }
-    try {
-      validateImageAssets(assets);
-    } catch (cause) {
-      const reason = cause instanceof Error ? cause.message : "invalid image assets";
-      throw new HwpCliError("bad_request", reason);
-    }
+    const assets = await formImageAssets(form, MAX_IMAGE_ASSETS);
     const mismatch = imageAssetsMismatch(ops, assets);
     switch (mismatch) {
       case null:
@@ -676,7 +684,10 @@ export function createHwpEditorHandler(opts: RoutesOptions = {}): HwpEditorHandl
   async function handlePaperBuild(req: Request, scope: string): Promise<Response> {
     await requirePaperBuild();
     const buildRequest = await formPaperBuildRequest(req);
-    assertPaperBuildManuscriptSupported(buildRequest.manuscript);
+    assertPaperBuildImages(buildRequest);
+    if (buildRequest.assets !== undefined && (await engine.capabilities()).paperImages !== "v1") {
+      throw new HwpCliError("bad_request", "the configured engine does not support images in a paper build; remove the images, or configure a host that advertises paperImages v1, then retry");
+    }
     const result = cli !== null
       ? await cli.paperBuild(buildRequest, { signal: req.signal, scope })
       : await engine.paperBuild!(buildRequest);
@@ -736,6 +747,7 @@ export function createHwpEditorHandler(opts: RoutesOptions = {}): HwpEditorHandl
     // the method. A host claiming `styles` without the method would leave the
     // Styles tab enabled and every click refused.
     if (!stylesVersionSupported(caps.version) || typeof engine.styles !== "function") delete body.styles;
+    if (!body.paperMethods!.includes("build")) delete body.paperImages;
     if (caps.formBindings !== "v1" || !formBindingSupported(caps.version) || !engine.discoverForms || !engine.applyFormBindings) delete body.formBindings;
     return json(body);
   }

@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import { en } from "@hwp-editor/react";
@@ -140,4 +141,62 @@ test("checks the final paper and downloads a blind-review copy without replacing
   const afterCopyMap = await afterCopyMapResponse.json();
   expect(afterCopyMap.template_sha256).toBe(finalDocumentMap.template_sha256);
   await expect(page.locator(".hwped-title")).toHaveText("paper-template-demo-final.hwp");
+});
+
+test("attaches an image, inserts a captioned figure and its reference, and builds them", async ({ page }) => {
+  await page.goto("/editor");
+  await page.getByLabel("fixture", { exact: true }).selectOption("paper-template-demo.hwpx");
+  await expect(page.locator(".hwped-title")).toHaveText("paper-template-demo.hwpx");
+  await page.getByRole("tab", { name: en["tabs.paper"], exact: true }).click();
+  const panel = page.getByRole("region", { name: en["paper.panelAria"], exact: true });
+  const buildSection = panel.getByRole("region", { name: en["paper.buildSection"], exact: true });
+  const inspectResponse = page.waitForResponse(response => response.url().endsWith("/paper-inspect"));
+  await panel.getByRole("button", { name: en["paper.inspect"], exact: true }).click();
+  expect((await inspectResponse).ok()).toBe(true);
+  await page.getByRole("button", { name: "Load seeded manuscript", exact: true }).click();
+
+  const bodySection = buildSection.getByRole("region", { name: en["paper.bodySection"], exact: true });
+  await bodySection.getByLabel(en["paper.imagesLabel"]).setInputFiles({
+    name: "flow.png", mimeType: "image/png",
+    buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==", "base64"),
+  });
+  await expect(bodySection.getByRole("list", { name: en["paper.imagesAttached"], exact: true })).toContainText("flow.png");
+  const body = bodySection.getByLabel(en["paper.bodyLabel"], { exact: true });
+  const placeCursor = (marker: string) => body.evaluate((element: HTMLTextAreaElement, text: string) => {
+    const at = element.value.indexOf(text);
+    if (at < 0) throw new Error(`body has no ${text}`);
+    element.focus();
+    element.setSelectionRange(at, at);
+  }, marker);
+
+  await placeCursor("정확도는 다음과 같이");
+  const figure = bodySection.getByRole("group", { name: en["paper.insertFigure"], exact: true });
+  await figure.getByLabel(en["paper.captionLabel"], { exact: true }).fill("제안 방법의 처리 흐름");
+  await figure.getByLabel(en["paper.labelIdLabel"], { exact: true }).fill("flow");
+  await figure.getByRole("button", { name: en["paper.insertFigure"], exact: true }).click();
+  await expect(body).toHaveValue(/!\[제안 방법의 처리 흐름\]\(flow\.png\)\{#fig:flow\}/);
+  await placeCursor("정확도는 다음과 같이");
+  await bodySection.getByLabel(en["paper.referenceLabel"], { exact: true }).selectOption("fig:flow");
+  await bodySection.getByRole("button", { name: en["paper.insertReference"], exact: true }).click();
+  await expect(body).toHaveValue(/@fig:flow정확도는/);
+
+  const buildResponse = page.waitForResponse(response => response.url().endsWith("/paper-build"));
+  const readResponse = page.waitForResponse(response => response.url().endsWith("/read"));
+  // The inspection above already downloaded the paper map.
+  const builtDownload = page.waitForEvent("download", download => download.suggestedFilename().endsWith(".hwp"));
+  await buildSection.getByRole("button", { name: en["paper.build"], exact: true }).click();
+  expect((await buildResponse).ok()).toBe(true);
+  await expect(page.locator(".hwped-title")).toHaveText("paper-template-demo-final.hwp");
+  const envelope = await (await readResponse).json();
+  expect(envelope.segments.some((segment: { kind: string }) => segment.kind === "image")).toBe(true);
+  // Captions are in neither the read envelope nor the outlined SVG, so read the downloaded file as text.
+  const path = test.info().outputPath("built.hwp"), output = test.info().outputPath("built.txt");
+  await (await builtDownload).saveAs(path);
+  execFileSync(process.env.HWP_EDITOR_BIN || process.env.HWP_CLI || "ahwp", ["convert", path, "-o", output], { stdio: "ignore" });
+  const text = await readFile(output, "utf8");
+  expect(text).toContain("<그림 1>정확도는");
+  expect(text).toContain("<그림 1> 제안 방법의 처리 흐름");
+  expect(text).toContain("<표 1>은 두 방법의");
+  expect(text).toContain("<표 1> 실험 결과");
+  expect(text).not.toMatch(/@fig:|@tbl:/);
 });

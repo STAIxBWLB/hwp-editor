@@ -107,6 +107,8 @@ export interface HwpEditorProps {
   paperManuscript?: string | null;
   /** Called when the engine builds a manuscript; the host owns opening and saving the returned bytes. */
   onPaperBuild?: (result: PaperBuildResult) => void;
+  /** Called with the manuscript text and its attached images when the user saves them; edits live only in the session otherwise. */
+  onPaperManuscript?: (manuscript: string, images: ImageAsset[]) => void;
   /** Called with a scrubbed blind-review copy and its engine report. */
   onPaperAnonymize?: (document: DocumentHandle, report: AnonymizeReportV1) => void;
   /** Called when the dirty flag (pending ops queued) changes. */
@@ -244,6 +246,7 @@ export const HwpEditor = forwardRef<HwpEditorHandle, HwpEditorProps>(
       onPaperMap,
       paperManuscript,
       onPaperBuild,
+      onPaperManuscript,
       onPaperAnonymize,
       onDirtyChange,
       className,
@@ -263,13 +266,13 @@ export const HwpEditor = forwardRef<HwpEditorHandle, HwpEditorProps>(
      * validate) against the same document, which is worst on exactly the
      * multi-megabyte documents BUG-06's chunked codec was added to serve.
      */
-    const cbRef = useRef({ onReady, onError, onChange, onDirtyChange, onPaperMap, onPaperBuild, onPaperAnonymize });
+    const cbRef = useRef({ onReady, onError, onChange, onDirtyChange, onPaperMap, onPaperBuild, onPaperManuscript, onPaperAnonymize });
     // No dependency array on purpose: this runs after EVERY render, so a
     // dispatcher fired later always reaches the host's latest identity rather
     // than a mount-time closure. Declared above the load effect because React
     // runs a component's effects in declaration order.
     useEffect(() => {
-      cbRef.current = { onReady, onError, onChange, onDirtyChange, onPaperMap, onPaperBuild, onPaperAnonymize };
+      cbRef.current = { onReady, onError, onChange, onDirtyChange, onPaperMap, onPaperBuild, onPaperManuscript, onPaperAnonymize };
     });
 
     // Forward-only dispatchers, stable for the component's lifetime. They
@@ -292,6 +295,9 @@ export const HwpEditor = forwardRef<HwpEditorHandle, HwpEditorProps>(
     }, []);
     const emitPaperBuild = useCallback((result: PaperBuildResult): void => {
       cbRef.current.onPaperBuild?.(result);
+    }, []);
+    const emitPaperManuscript = useCallback((manuscript: string, images: ImageAsset[]): void => {
+      cbRef.current.onPaperManuscript?.(manuscript, images);
     }, []);
     const emitPaperAnonymize = useCallback((document: DocumentHandle, report: AnonymizeReportV1): void => {
       cbRef.current.onPaperAnonymize?.(document, report);
@@ -1692,6 +1698,7 @@ export const HwpEditor = forwardRef<HwpEditorHandle, HwpEditorProps>(
                     onPaperMap={emitPaperMap}
                     manuscript={paperManuscript ?? null}
                     {...(onPaperBuild === undefined ? {} : { onPaperBuild: emitPaperBuild })}
+                    {...(onPaperManuscript === undefined ? {} : { onPaperManuscript: emitPaperManuscript })}
                     {...(onPaperAnonymize === undefined ? {} : { onPaperAnonymize: emitPaperAnonymize })}
                   />
                 </div>

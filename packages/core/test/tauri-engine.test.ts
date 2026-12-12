@@ -74,6 +74,12 @@ describe("Tauri paper build command", () => {
       },
     });
     expect(result).toEqual({ document: bytes, report: parsePaperBuildReport(report) });
+
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    await engine.paperBuild!({ template: doc, map, manuscript, variant: "final", assets: [{ name: "flow.png", data: png }] });
+    expect(calls[1]?.args).toMatchObject({ assets: [{ name: "flow.png", dataBase64: base64.encode(png) }], workspaceRoot: "/work" });
+    await expect(engine.paperBuild!({ template: doc, map, manuscript, variant: "final", assets: [{ name: "flow.png", data: new Uint8Array([1]) }] })).rejects.toThrow();
+    expect(calls).toHaveLength(2);
   });
 
   it("names the required command and engine version when an older host lacks it", async () => {

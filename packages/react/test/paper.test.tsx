@@ -618,3 +618,122 @@ describe("paper setup panel", () => {
     expect(screen.queryByText(en["paper.anonymizeNextManual"])).toBeNull();
   });
 });
+
+describe("paper manuscript body", () => {
+  const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const source = "---\ntitle: Synthetic study\n---\n# Introduction\n\nFirst.\n\nLast.\n";
+
+  async function open(manuscript: string, extra: Partial<Capabilities> = { paperImages: "v1" }) {
+    const engine = paperEngine("2.6.0", ["inspect", "build"]);
+    vi.spyOn(engine, "capabilities").mockResolvedValue({ version: "2.6.0", editable: true, formats: ["hwpx"], paperMethods: ["inspect", "build"], ...extra });
+    const paperBuild = vi.fn(async (_request: PaperBuildRequest): Promise<PaperBuildResult> => ({
+      document: new Uint8Array([1]),
+      report: { contract: "paper-build-report-v1", variant: "final", roles_used: {}, roles_missing: [], omitted_blocks: [], page_count: 1 },
+    }));
+    engine.paperBuild = paperBuild;
+    const onPaperManuscript = vi.fn();
+    const props = { engine, file: document, onPaperBuild: vi.fn(), onPaperManuscript };
+    const view = render(<HwpEditor {...props} paperManuscript={manuscript} />);
+    fireEvent.click(await screen.findByRole("tab", { name: en["tabs.paper"] }));
+    fireEvent.click(screen.getByRole("button", { name: en["paper.inspect"] }));
+    await screen.findByText("title_en", { selector: "strong" });
+    return { paperBuild, onPaperManuscript, reload: (next: string) => view.rerender(<HwpEditor {...props} paperManuscript={next} />) };
+  }
+  // jsdom's File has no arrayBuffer().
+  const image = (name: string, data = png) => {
+    const file = new File([data], name);
+    Object.defineProperty(file, "arrayBuffer", { value: async () => data.buffer });
+    return file;
+  };
+  const body = () => screen.getByLabelText<HTMLTextAreaElement>(en["paper.bodyLabel"]);
+  const buildButton = () => screen.getByRole<HTMLButtonElement>("button", { name: en["paper.build"] });
+  const group = (kind: "Figure" | "Table") => within(screen.getByRole("group", { name: en[`paper.insert${kind}`] }));
+  const attach = (...files: File[]) => fireEvent.change(screen.getByLabelText(en["paper.imagesLabel"]), { target: { files } });
+  const fill = (kind: "Figure" | "Table", caption: string, id: string, captionEn = "") => {
+    fireEvent.change(group(kind).getByLabelText(en["paper.captionLabel"]), { target: { value: caption } });
+    fireEvent.change(group(kind).getByLabelText(en["paper.captionEnLabel"]), { target: { value: captionEn } });
+    fireEvent.change(group(kind).getByLabelText(en["paper.labelIdLabel"]), { target: { value: id } });
+    fireEvent.click(group(kind).getByRole("button", { name: en[`paper.insert${kind}`] }));
+  };
+
+  it("attaches images, inserts labelled blocks at the cursor, builds with the used images and saves", async () => {
+    const { paperBuild, onPaperManuscript, reload } = await open(source);
+    attach(image("flow.png"), image("사진.png"));
+    const attached = await screen.findByRole("list", { name: en["paper.imagesAttached"] });
+    expect(within(attached).getByText("flow.png")).toBeTruthy();
+    expect(within(attached).getByText("image-1.png")).toBeTruthy();
+
+    const at = body().value.indexOf("\n\nLast.");
+    fireEvent.focus(body());
+    body().setSelectionRange(at, at);
+    fill("Figure", "Flow [1]", "flow", "Process");
+    expect(body().value).toBe('# Introduction\n\nFirst.\n\n![Flow \\[1\\]](flow.png){#fig:flow caption_en="Process"}\n\nLast.\n');
+    fill("Table", "Result", "result");
+    expect(body().value).toContain('"Process"}\n\n|  |  |\n| --- | --- |\n|  |  |\n\nTable: Result {#tbl:result}\n\nLast.');
+
+    const first = body().value.indexOf("First.");
+    body().setSelectionRange(first, first);
+    fireEvent.change(screen.getByLabelText(en["paper.referenceLabel"]), { target: { value: "tbl:result" } });
+    fireEvent.click(screen.getByRole("button", { name: en["paper.insertReference"] }));
+    expect(body().value).toContain("@tbl:result First.");
+
+    fireEvent.click(buildButton());
+    await waitFor(() => expect(paperBuild).toHaveBeenCalledTimes(1));
+    const request = paperBuild.mock.calls[0]![0];
+    expect(request.manuscript).toBe(`---\ntitle: Synthetic study\n---\n${body().value}`);
+    expect(request.assets).toEqual([{ name: "flow.png", data: png }]);
+
+    fireEvent.click(screen.getByRole("button", { name: en["paper.saveManuscript"] }));
+    expect(onPaperManuscript).toHaveBeenCalledWith(request.manuscript, [{ name: "flow.png", data: png }, { name: "image-1.png", data: png }]);
+
+    reload("---\ntitle: Another\n---\nOther.\n");
+    await waitFor(() => expect(body().value).toBe("Other.\n"));
+    expect(screen.queryByRole("list", { name: en["paper.imagesAttached"] })).toBeNull();
+  });
+
+  it("refuses captions and labels the engine would misread, and keeps the body", async () => {
+    await open(`${source}\n$$x$$ {#fig:used}\n`);
+    attach(image("flow.png"));
+    await screen.findByRole("list", { name: en["paper.imagesAttached"] });
+    const before = body().value;
+    for (const [caption, id, captionEn, message] of [
+      ["a`b", "a", "", en["paper.captionBacktick"]],
+      ["a", "a", 'b"c', en["paper.captionEnQuote"]],
+      ["a", "그림", "", en["paper.labelInvalid"]],
+      ["a", "used", "", en["paper.labelInUse"]({ label: "fig:used" })],
+    ] as const) {
+      fill("Figure", caption, id, captionEn);
+      expect(group("Figure").getByRole("alert").textContent).toBe(message);
+      expect(body().value).toBe(before);
+    }
+  });
+
+  it("blocks the build while an image is missing or a reference cannot be used", async () => {
+    const { paperBuild } = await open(`${source}\n![A](flow.png)\n`);
+    expect(screen.getByText(en["paper.imagesMissing"]({ names: "flow.png" }))).toBeTruthy();
+    expect(buildButton().disabled).toBe(true);
+    attach(image("flow.png"));
+    await waitFor(() => expect(buildButton().disabled).toBe(false));
+    fireEvent.change(body(), { target: { value: "![A](../flow.png)\n" } });
+    expect(screen.getByText(en["paper.imageReferenceUnsupported"])).toBeTruthy();
+    expect(buildButton().disabled).toBe(true);
+    expect(paperBuild).not.toHaveBeenCalled();
+  });
+
+  it("reports a file that is not an image and attaches nothing", async () => {
+    await open(source);
+    attach(image("flow.png"), image("notes.png", new Uint8Array([1, 2, 3])));
+    expect(await screen.findByText(new RegExp(`notes\\.png: `))).toBeTruthy();
+    expect(screen.queryByRole("list", { name: en["paper.imagesAttached"] })).toBeNull();
+  });
+
+  it("keeps tables and references available when the host has no paper images", async () => {
+    await open(source, {});
+    expect(screen.getByLabelText<HTMLInputElement>(en["paper.imagesLabel"]).disabled).toBe(true);
+    expect(screen.getByText(en["paper.imagesUnsupported"])).toBeTruthy();
+    expect(screen.getByRole<HTMLFieldSetElement>("group", { name: en["paper.insertFigure"] }).disabled).toBe(true);
+    fill("Table", "Result", "result");
+    expect(body().value.endsWith("Table: Result {#tbl:result}\n")).toBe(true);
+    expect(buildButton().disabled).toBe(false);
+  });
+});

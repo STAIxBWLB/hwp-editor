@@ -10,11 +10,22 @@
 import { useCallback, useEffect, useState } from "react";
 import type { ChangeEvent } from "react";
 import { createHttpEngine, sniffDocumentFormat } from "@hwp-editor/core";
-import type { DocumentHandle, PaperBuildResult, PaperMapV1 } from "@hwp-editor/core";
+import type { DocumentHandle, ImageAsset, PaperBuildResult, PaperMapV1 } from "@hwp-editor/core";
 import { HwpEditor } from "@hwp-editor/react";
 import "@hwp-editor/react/style.css";
 
 const engine = createHttpEngine("/api/hwp-editor");
+
+function download(name: string, data: BlobPart, type = "application/octet-stream"): void {
+  const url = URL.createObjectURL(new Blob([data], { type }));
+  const link = window.document.createElement("a");
+  link.href = url;
+  link.download = name;
+  window.document.body.append(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 0);
+}
 
 export default function EditorPage() {
   const [fixtures, setFixtures] = useState<string[]>([]);
@@ -25,15 +36,7 @@ export default function EditorPage() {
 
   const downloadPaperMap = useCallback((map: PaperMapV1): void => {
     const name = (file?.name ?? "document").split(/[\\/]/).at(-1)?.replace(/\.(?:hwp|hwpx)$/i, "") || "document";
-    const blob = new Blob([`${JSON.stringify(map, null, 2)}\n`], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const link = window.document.createElement("a");
-    link.href = url;
-    link.download = `${name}.paper-map.json`;
-    window.document.body.append(link);
-    link.click();
-    link.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 0);
+    download(`${name}.paper-map.json`, `${JSON.stringify(map, null, 2)}\n`, "application/json");
   }, [file]);
 
   const loadSeededManuscript = useCallback(async (): Promise<void> => {
@@ -73,27 +76,16 @@ export default function EditorPage() {
     setFile(output);
     setSelected("");
     setFetchError(null);
-    const blob = new Blob([result.document as BlobPart], { type: "application/octet-stream" });
-    const url = URL.createObjectURL(blob);
-    const link = window.document.createElement("a");
-    link.href = url;
-    link.download = name;
-    window.document.body.append(link);
-    link.click();
-    link.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 0);
+    download(name, result.document as BlobPart);
   }, [file]);
 
   const receivePaperAnonymize = useCallback((document: DocumentHandle): void => {
-    const blob = new Blob([document.data as BlobPart], { type: "application/octet-stream" });
-    const url = URL.createObjectURL(blob);
-    const link = window.document.createElement("a");
-    link.href = url;
-    link.download = document.name;
-    window.document.body.append(link);
-    link.click();
-    link.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 0);
+    download(document.name, document.data as BlobPart);
+  }, []);
+
+  const savePaperManuscript = useCallback((manuscript: string, images: ImageAsset[]): void => {
+    download("paper-manuscript.md", manuscript, "text/markdown");
+    for (const image of images) download(image.name, image.data as BlobPart);
   }, []);
 
   useEffect(() => {
@@ -166,6 +158,7 @@ export default function EditorPage() {
           onPaperMap={downloadPaperMap}
           onPaperBuild={receivePaperBuild}
           onPaperAnonymize={receivePaperAnonymize}
+          onPaperManuscript={savePaperManuscript}
         />
       </div>
     </main>

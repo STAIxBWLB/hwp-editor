@@ -2029,6 +2029,7 @@ export function createCliEngine(opts: CliEngineOptions = {}): CliEngine {
         // Gated like templateMethods (#58 item 9): the upload grammar was
         // verified against 1.4.0 only, so an older host must not advertise it.
         ...(imageAssetsVersionSupported(version) ? { imageAssets: "v1" as const } : {}),
+        ...(paperBuildVersionSupported(version) ? { paperImages: "v1" as const } : {}),
       };
     },
 

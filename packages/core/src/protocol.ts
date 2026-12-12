@@ -14,7 +14,9 @@
  *                            repeated asset=<image File filename=asset.name> -> EditResponse
  *   POST {base}/styles       multipart: file=<document>            -> StylesResponse
  *   POST {base}/paper-inspect multipart: file=<document>            -> PaperMapV1
- *   POST {base}/paper-build   multipart: template, map, manuscript, variant -> PaperBuildResponse
+ *   POST {base}/paper-build   multipart: template, map, manuscript, variant,
+ *                            repeated asset=<image File filename=asset.name>, one per image the
+ *                            manuscript names (`paperImages` hosts only) -> PaperBuildResponse
  *   POST {base}/paper-anonymize multipart: file, map?, names, copy -> PaperAnonymizeResponse
  *     The input file name is not checked: the server stages it as `in.<ext>`.
  *     A returned copy uses the neutral name `blind-review.<ext>`.
