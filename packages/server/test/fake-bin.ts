@@ -133,6 +133,12 @@ export interface FakeBinOptions {
   paperBuildReport?: string;
   /** `Error:` line written when the fake paper build refuses. */
   paperBuildStderr?: string;
+  /** JSON printed by `paper anonymize --json`; an empty string models hard failure stdout. */
+  paperAnonymizeReport?: string;
+  /** Diagnostic written by a failing `paper anonymize`. */
+  paperAnonymizeStderr?: string;
+  /** Exit status for `paper anonymize`; 1 is the findings report case. */
+  paperAnonymizeExitCode?: number;
 }
 
 const dirs: string[] = [];
@@ -268,10 +274,13 @@ export function createFakeBin(opts: FakeBinOptions = {}): { bin: string; log: ()
         *)
         ${opts.slowPlainInfoMs === undefined ? "" : `${sleepSlices(opts.slowPlainInfoMs).join("; ")};`}
         ${opts.info === undefined ? "exit 0" : `printf '%s' ${JSON.stringify(opts.info)}; exit 0`} ;; esac ;;`]),
-      ...(opts.paperBuildReport === undefined && opts.paperBuildStderr === undefined ? [] : [
+      ...(opts.paperBuildReport === undefined && opts.paperBuildStderr === undefined
+        && opts.paperAnonymizeReport === undefined && opts.paperAnonymizeStderr === undefined ? [] : [
         `  paper) if [ "$2" = "build" ]; then prev=""; template=""; out=""; for a in "$@"; do case "$prev" in --template) template="$a" ;; -o) out="$a" ;; esac; prev="$a"; done; ${opts.paperBuildStderr === undefined
           ? `cp "$template" "$out" || exit 5; printf '%s' ${shellLiteral(opts.paperBuildReport ?? "{}")} ; exit 0`
-          : `printf '%s\\n' ${shellLiteral(opts.paperBuildStderr)} >&2; exit 3`}; else exit 0; fi ;;`,
+          : `printf '%s\\n' ${shellLiteral(opts.paperBuildStderr)} >&2; exit 3`}; elif [ "$2" = "anonymize" ]; then prev=""; input=""; out=""; for a in "$@"; do case "$prev" in --json) input="$a" ;; -o) out="$a" ;; esac; prev="$a"; done; ${opts.paperAnonymizeStderr === undefined
+          ? `${opts.paperAnonymizeReport === undefined ? "" : `printf '%s' ${shellLiteral(opts.paperAnonymizeReport)};`} ${opts.paperAnonymizeExitCode === 0 || opts.paperAnonymizeExitCode === undefined ? `if [ -n "$out" ]; then cp "$input" "$out" || exit 5; fi;` : ""} exit ${opts.paperAnonymizeExitCode ?? 0}`
+          : `printf '%s\\n' ${shellLiteral(opts.paperAnonymizeStderr)} >&2; exit ${opts.paperAnonymizeExitCode ?? 3}`}; else exit 0; fi ;;`,
       ]),
       ...(opts.failTemplateCommand === undefined ? [] : [
         `  slots) ${fail("slots").length ? fail("slots").join("; ") : opts.failTemplateCommand === "fill" ? "printf '%s' '{\"placeholders\":[{\"name\":\"title\",\"occurrences\":1}],\"fields\":[]}'; exit 0" : "printf '%s' '{\"placeholders\":[],\"fields\":[]}'; exit 0"} ;;`,

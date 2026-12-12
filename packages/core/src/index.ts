@@ -14,6 +14,21 @@ export type {
   ValidationError,
   ValidationReport,
 } from "./engine.js";
+export {
+  PAPER_ANONYMIZE_MIN_VERSION,
+  PAPER_ANONYMIZE_ROLES,
+  normalizePaperNames,
+  paperAnonymizeVersionSupported,
+  parseAnonymizeReport,
+} from "./paper-anonymize.js";
+export type {
+  AnonymizeReportV1,
+  PaperAnonymizeFinding,
+  PaperAnonymizeRequest,
+  PaperAnonymizeResult,
+  PaperAnonymizeRole,
+  PaperAnonymizeScrubbed,
+} from "./paper-anonymize.js";
 export { PAPER_MIN_VERSION, PAPER_REVIEW_MIN_VERSION, PAPER_METHODS, PAPER_ROLES, paperVersionSupported, paperReviewVersionSupported, parsePaperMap, parsePaperMethods } from "./paper.js";
 export {
   PAPER_BUILD_MIN_VERSION,

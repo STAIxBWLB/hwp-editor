@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { parsePaperFrontMatter } from "@hwp-editor/core";
-import type { Capabilities, HwpEngine, PaperBuildRequest, PaperBuildResult, PaperMapV1 } from "@hwp-editor/core";
+import type { AnonymizeReportV1, Capabilities, HwpEngine, PaperAnonymizeRequest, PaperAnonymizeResult, PaperBuildRequest, PaperBuildResult, PaperMapV1 } from "@hwp-editor/core";
 import { HwpEditor } from "../src/HwpEditor.js";
 import { en } from "../src/messages.js";
 import { clientYForPara, createMockEngine, makeEnvelope } from "./mock-engine.js";
@@ -26,6 +26,23 @@ const paperMap = {
   header_footer_slots: [],
   summary: {},
 } as PaperMapV1;
+const anonymizeScan: AnonymizeReportV1 = {
+  contract: "anonymize-report-v1", needles: 1, unresolved_roles: [], scrubbed: null,
+  findings: [{ kind: "literal", needle: 0, address: "0.1", occurrences: 1 }], clean: false,
+};
+const anonymizeHistory: AnonymizeReportV1 = {
+  contract: "anonymize-report-v1", needles: 1, unresolved_roles: [], scrubbed: null,
+  findings: [{ kind: "document_history", count: 1 }], clean: false,
+};
+const anonymizePreviewImage: AnonymizeReportV1 = {
+  contract: "anonymize-report-v1", needles: 1, unresolved_roles: [], scrubbed: null,
+  findings: [{ kind: "preview_image" }], clean: false,
+};
+const anonymizeClean: AnonymizeReportV1 = {
+  contract: "anonymize-report-v1", needles: 1, unresolved_roles: [],
+  scrubbed: { deleted_paragraphs: 7, removed_strings: 1, metadata: {} }, findings: [], clean: true,
+};
+const syntheticManuscript = "---\ntitle: Synthetic study\nauthors:\n  - name: Synthetic Author\n    name_en: Synthetic Author EN\n---\n\n# Introduction\n";
 
 function paperEngine(version: string, methods: Capabilities["paperMethods"], implement = true, result = paperMap): HwpEngine {
   const engine = createMockEngine();
@@ -340,5 +357,165 @@ describe("paper setup panel", () => {
     rerender(<HwpEditor engine={missingAdvertisement} file={document} />);
     expect(await screen.findByText(en["paper.commandUnadvertised"])).toBeTruthy();
     expect(screen.queryByRole("button", { name: en["paper.inspect"] })).toBeNull();
+  });
+
+  it("disables anonymize for old, missing or unadvertised hosts, no document and a missing save callback", async () => {
+    const old = paperEngine("2.5.0", ["inspect", "anonymize"]);
+    old.paperAnonymize = vi.fn(async () => ({ report: anonymizeScan, document: null }));
+    const oldView = render(<HwpEditor engine={old} file={document} />);
+    fireEvent.click(await screen.findByRole("tab", { name: en["tabs.paper"] }));
+    expect(await screen.findByText(en["paper.anonymizeVersionRequired"]({ version: "2.6.0" }))).toBeTruthy();
+    expect((screen.getByRole("button", { name: en["paper.anonymizeCheck"] }) as HTMLButtonElement).disabled).toBe(true);
+    oldView.unmount();
+
+    const noMethod = paperEngine("2.6.0", ["inspect", "anonymize"]);
+    const noMethodView = render(<HwpEditor engine={noMethod} file={document} />);
+    fireEvent.click(await screen.findByRole("tab", { name: en["tabs.paper"] }));
+    expect(await screen.findByText(en["paper.anonymizeCommandMissing"])).toBeTruthy();
+    noMethodView.unmount();
+
+    const unadvertised = paperEngine("2.6.0", ["inspect"]);
+    unadvertised.paperAnonymize = vi.fn(async () => ({ report: anonymizeScan, document: null }));
+    const unadvertisedView = render(<HwpEditor engine={unadvertised} file={document} />);
+    fireEvent.click(await screen.findByRole("tab", { name: en["tabs.paper"] }));
+    expect(await screen.findByText(en["paper.anonymizeCommandUnadvertised"])).toBeTruthy();
+    unadvertisedView.unmount();
+
+    const noDocument = paperEngine("2.6.0", ["inspect", "anonymize"]);
+    noDocument.paperAnonymize = vi.fn(async () => ({ report: anonymizeScan, document: null }));
+    const noDocumentView = render(<HwpEditor engine={noDocument} file={null} />);
+    fireEvent.click(await screen.findByRole("tab", { name: en["tabs.paper"] }));
+    expect(await screen.findByText(en["paper.anonymizeOpenDocument"])).toBeTruthy();
+    expect((screen.getByRole("button", { name: en["paper.anonymizeCheck"] }) as HTMLButtonElement).disabled).toBe(true);
+    noDocumentView.unmount();
+
+    const saveWithoutHost = paperEngine("2.6.0", ["inspect", "anonymize"]);
+    saveWithoutHost.paperAnonymize = vi.fn(async () => ({ report: anonymizeClean, document: { name: "blind-review.hwp", data: new Uint8Array([1]) } }));
+    render(<HwpEditor engine={saveWithoutHost} file={document} />);
+    fireEvent.click(await screen.findByRole("tab", { name: en["tabs.paper"] }));
+    expect(await screen.findByText(en["paper.anonymizeHostMissing"])).toBeTruthy();
+    expect((screen.getByRole("button", { name: en["paper.anonymizeSave"] }) as HTMLButtonElement).disabled).toBe(true);
+    expect(saveWithoutHost.paperAnonymize).not.toHaveBeenCalled();
+  });
+
+  it("fills synthetic names from the manuscript, checks identifiers and selects a finding paragraph", async () => {
+    const engine = paperEngine("2.6.0", ["inspect", "anonymize"]);
+    const paperAnonymize = vi.fn(async (_request: PaperAnonymizeRequest): Promise<PaperAnonymizeResult> => ({ report: anonymizeScan, document: null }));
+    engine.paperAnonymize = paperAnonymize;
+    render(<HwpEditor engine={engine} file={document} paperManuscript={syntheticManuscript} />);
+
+    fireEvent.click(await screen.findByRole("tab", { name: en["tabs.paper"] }));
+    fireEvent.click(screen.getByRole("button", { name: en["paper.inspect"] }));
+    await screen.findByText("title_en", { selector: "strong" });
+    fireEvent.click(screen.getByRole("button", { name: en["paper.anonymizeFillNames"] }));
+    const names = screen.getByLabelText(en["paper.anonymizeNamesLabel"]) as HTMLTextAreaElement;
+    expect(names.value).toBe("Synthetic Author\nSynthetic Author EN");
+    fireEvent.change(names, { target: { value: "Synthetic Author" } });
+    fireEvent.click(screen.getByRole("button", { name: en["paper.anonymizeCheck"] }));
+    await screen.findByRole("region", { name: en["paper.anonymizeReport"] });
+    expect(paperAnonymize).toHaveBeenCalledWith({ document, map: paperMap, names: ["Synthetic Author"], copy: false });
+    const finding = screen.getByRole("button", { name: en["paper.anonymizeFindingLiteral"]({ name: "Synthetic Author", count: 1 }) });
+    fireEvent.click(finding);
+    fireEvent.click(screen.getByRole("tab", { name: en["tabs.para"] }));
+    const selected = screen.getAllByRole("option").filter(option => option.getAttribute("aria-selected") === "true");
+    expect(selected).toHaveLength(1);
+    expect(selected[0]?.textContent).toContain("2026년 8월 정기 회의");
+  });
+
+  it("saves a clean copy through the callback and gives manual steps for refused copies", async () => {
+    const copy = { name: "blind-review.hwp", data: new Uint8Array([9, 8, 7]) };
+    const engine = paperEngine("2.6.0", ["inspect", "anonymize"]);
+    const cleanForTwoNames = { ...anonymizeClean, needles: 2 };
+    const paperAnonymize = vi.fn(async (_request: PaperAnonymizeRequest): Promise<PaperAnonymizeResult> => ({ report: cleanForTwoNames, document: copy }));
+    engine.paperAnonymize = paperAnonymize;
+    const onPaperAnonymize = vi.fn();
+    const copyView = render(<HwpEditor engine={engine} file={document} paperManuscript={syntheticManuscript} onPaperAnonymize={onPaperAnonymize} />);
+
+    fireEvent.click(await screen.findByRole("tab", { name: en["tabs.paper"] }));
+    fireEvent.click(screen.getByRole("button", { name: en["paper.anonymizeFillNames"] }));
+    fireEvent.click(screen.getByRole("button", { name: en["paper.anonymizeSave"] }));
+    await waitFor(() => expect(onPaperAnonymize).toHaveBeenCalledWith(copy, cleanForTwoNames));
+    expect(paperAnonymize).toHaveBeenCalledWith({ document, names: ["Synthetic Author", "Synthetic Author EN"], copy: true });
+    copyView.unmount();
+
+    const refusedEngine = paperEngine("2.6.0", ["inspect", "anonymize"]);
+    refusedEngine.paperAnonymize = vi.fn(async (_request: PaperAnonymizeRequest): Promise<PaperAnonymizeResult> => ({ report: anonymizeHistory, document: null }));
+    const refusedCallback = vi.fn();
+    const refusedView = render(<HwpEditor engine={refusedEngine} file={document} onPaperAnonymize={refusedCallback} />);
+    fireEvent.click(await screen.findByRole("tab", { name: en["tabs.paper"] }));
+    fireEvent.change(screen.getByLabelText(en["paper.anonymizeNamesLabel"]), { target: { value: "Synthetic Author" } });
+    fireEvent.click(screen.getByRole("button", { name: en["paper.anonymizeSave"] }));
+    expect(await screen.findByText(en["paper.anonymizeNextHistory"])).toBeTruthy();
+    expect(screen.getByText(en["paper.anonymizeCopyNotWritten"])).toBeTruthy();
+    expect(refusedCallback).not.toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: en["paper.anonymizeFindingLiteral"]({ name: "Synthetic Author", count: 1 }) })).toBeNull();
+    refusedView.unmount();
+  });
+
+  it("keeps missing-map and missing-name scans marked as not checked", async () => {
+    const cleanWithoutCoverage: AnonymizeReportV1 = { ...anonymizeClean, needles: 0, scrubbed: null };
+    const engine = paperEngine("2.6.0", ["inspect", "anonymize"]);
+    engine.paperAnonymize = vi.fn(async (): Promise<PaperAnonymizeResult> => ({ report: cleanWithoutCoverage, document: null }));
+    render(<HwpEditor engine={engine} file={document} />);
+    fireEvent.click(await screen.findByRole("tab", { name: en["tabs.paper"] }));
+    expect(await screen.findByText(en["paper.anonymizeMapNotChecked"])).toBeTruthy();
+    expect(screen.getByText(en["paper.anonymizeNamesNotChecked"])).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: en["paper.anonymizeCheck"] }));
+    await screen.findByRole("region", { name: en["paper.anonymizeReport"] });
+    expect(screen.getByText(en["paper.anonymizeMapNotChecked"])).toBeTruthy();
+    expect(screen.getByText(en["paper.anonymizeNamesNotChecked"])).toBeTruthy();
+    expect(screen.queryByText(en["paper.anonymizeClean"])).toBeNull();
+  });
+
+  it("blocks checks and copies while paper edits are queued", async () => {
+    const engine = paperEngine("2.6.0", ["inspect", "anonymize"]);
+    engine.paperAnonymize = vi.fn(async (): Promise<PaperAnonymizeResult> => ({ report: anonymizeScan, document: null }));
+    const envelope = makeEnvelope();
+    render(<HwpEditor engine={engine} file={document} onPaperAnonymize={vi.fn()} />);
+    const page = await screen.findByRole("button", { name: en["page.label"]({ page: 1 }) });
+    vi.spyOn(page, "getBoundingClientRect").mockReturnValue({
+      x: 0, y: 0, left: 0, top: 0, right: 595, bottom: 842, width: 595, height: 842, toJSON: () => ({}),
+    } as DOMRect);
+    fireEvent.click(page, { clientX: 100, clientY: clientYForPara(envelope, 1) });
+    fireEvent.click(await screen.findByRole("tab", { name: en["tabs.paper"] }));
+    fireEvent.click(screen.getByRole("button", { name: en["paper.inspect"] }));
+    await screen.findByLabelText(en["paper.styleForRole"]({ role: "title_en" }));
+    const roleSelect = screen.getByLabelText(en["paper.tagSelectionRole"]);
+    fireEvent.change(roleSelect, { target: { value: "title_en" } });
+    fireEvent.click(screen.getByRole("button", { name: en["paper.tagSelectionApply"] }));
+
+    expect(await screen.findByText(en["paper.anonymizePendingEdits"])).toBeTruthy();
+    expect((screen.getByRole("button", { name: en["paper.anonymizeCheck"] }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: en["paper.anonymizeSave"] }) as HTMLButtonElement).disabled).toBe(true);
+    expect(engine.paperAnonymize).not.toHaveBeenCalled();
+  });
+
+  it("drops a scan response after the author list changes", async () => {
+    let resolveScan!: (result: PaperAnonymizeResult) => void;
+    const engine = paperEngine("2.6.0", ["inspect", "anonymize"]);
+    const paperAnonymize = vi.fn(() => new Promise<PaperAnonymizeResult>(resolve => { resolveScan = resolve; }));
+    engine.paperAnonymize = paperAnonymize;
+    render(<HwpEditor engine={engine} file={document} onPaperAnonymize={vi.fn()} />);
+    fireEvent.click(await screen.findByRole("tab", { name: en["tabs.paper"] }));
+    const names = screen.getByLabelText(en["paper.anonymizeNamesLabel"]);
+    fireEvent.change(names, { target: { value: "Synthetic Author" } });
+    fireEvent.click(screen.getByRole("button", { name: en["paper.anonymizeCheck"] }));
+    expect(paperAnonymize).toHaveBeenCalledTimes(1);
+    fireEvent.change(names, { target: { value: "Updated Synthetic Author" } });
+    await act(async () => resolveScan({ report: anonymizeScan, document: null }));
+    await waitFor(() => expect(screen.queryByRole("region", { name: en["paper.anonymizeReport"] })).toBeNull());
+  });
+
+  it("explains an unchecked preview image without describing it as author content", async () => {
+    const engine = paperEngine("2.6.0", ["inspect", "anonymize"]);
+    engine.paperAnonymize = vi.fn(async (): Promise<PaperAnonymizeResult> => ({ report: anonymizePreviewImage, document: null }));
+    render(<HwpEditor engine={engine} file={document} onPaperAnonymize={vi.fn()} />);
+    fireEvent.click(await screen.findByRole("tab", { name: en["tabs.paper"] }));
+    fireEvent.change(screen.getByLabelText(en["paper.anonymizeNamesLabel"]), { target: { value: "Synthetic Author" } });
+    fireEvent.click(screen.getByRole("button", { name: en["paper.anonymizeCheck"] }));
+
+    expect(await screen.findByText(en["paper.anonymizeFindingPreviewImage"])).toBeTruthy();
+    expect(screen.getByText(en["paper.anonymizePreviewImageNote"])).toBeTruthy();
+    expect(screen.queryByText(en["paper.anonymizeNextManual"])).toBeNull();
   });
 });

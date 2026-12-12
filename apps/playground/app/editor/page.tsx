@@ -84,6 +84,18 @@ export default function EditorPage() {
     window.setTimeout(() => URL.revokeObjectURL(url), 0);
   }, [file]);
 
+  const receivePaperAnonymize = useCallback((document: DocumentHandle): void => {
+    const blob = new Blob([document.data as BlobPart], { type: "application/octet-stream" });
+    const url = URL.createObjectURL(blob);
+    const link = window.document.createElement("a");
+    link.href = url;
+    link.download = document.name;
+    window.document.body.append(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 0);
+  }, []);
+
   useEffect(() => {
     fetch("/fixtures/manifest.json")
       .then((res) => (res.ok ? res.json() : { fixtures: [] }))
@@ -153,6 +165,7 @@ export default function EditorPage() {
           paperManuscript={paperManuscript}
           onPaperMap={downloadPaperMap}
           onPaperBuild={receivePaperBuild}
+          onPaperAnonymize={receivePaperAnonymize}
         />
       </div>
     </main>

@@ -5,7 +5,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, describe, expect, it } from "vitest";
-import { paperReviewVersionSupported, paperVersionSupported, paperBuildVersionSupported, type PaperMapV1, type PaperRole } from "@hwp-editor/core";
+import { normalizePaperNames, parsePaperFrontMatter, paperReviewVersionSupported, paperVersionSupported, paperBuildVersionSupported, type PaperMapV1, type PaperRole } from "@hwp-editor/core";
 import { createCliEngine, readVersionToken } from "../src/cli-engine.js";
 import { createHwpEditorHandler } from "../src/routes.js";
 import { createFakeBin, disposeFakeBins } from "./fake-bin.js";
@@ -22,6 +22,24 @@ const buildReport = {
   omitted_blocks: [],
   page_count: 4,
 };
+const anonymizeScanReport = {
+  contract: "anonymize-report-v1",
+  input: "/private/tmp/input.hwpx",
+  output: null,
+  needles: 2,
+  unresolved_roles: [],
+  scrubbed: null,
+  findings: [{ kind: "literal", needle: 0, address: "0.1", occurrences: 1 }],
+  clean: false,
+};
+const anonymizeCopyReport = {
+  ...anonymizeScanReport,
+  output: "/private/tmp/blind-review.hwpx",
+  scrubbed: { deleted_paragraphs: 7, removed_strings: 6, metadata: {} },
+  findings: [],
+  clean: true,
+};
+const syntheticNames = ["Synthetic, Author", "A: Synthetic Author"];
 const manuscript = "---\ntitle: Example\n---\n# 1. Introduction\n\nBody.\n";
 
 afterEach(disposeFakeBins);
@@ -130,7 +148,7 @@ describe("paper build CLI and route", () => {
 
     const { bin } = createFakeBin({ version: "2.6.0", paperBuildReport: JSON.stringify({ ...buildReport, variant: "review" }) });
     const handler = createHwpEditorHandler({ bin, sessions: false });
-    expect((await (await handler(new Request(`${base}/capabilities`))).json()).paperMethods).toEqual(["inspect", "build"]);
+    expect((await (await handler(new Request(`${base}/capabilities`))).json()).paperMethods).toEqual(["inspect", "build", "anonymize"]);
     const response = await handler(multipartRequest(`${base}/paper-build`, {
       template: document,
       map: JSON.stringify(map),
@@ -167,6 +185,149 @@ describe("paper build CLI and route", () => {
     expect(response.status).toBe(503);
     expect((await response.json()).error.message).toMatch(/stable agent-hwp 2\.6\.0/);
     expect(request.bodyUsed).toBe(false);
+  });
+});
+
+describe("paper anonymize CLI", () => {
+  it("treats exit 1 with a valid findings report as a scan result and keeps names out of argv", async () => {
+    const { bin, log } = createFakeBin({
+      version: "2.6.0",
+      paperAnonymizeReport: JSON.stringify(anonymizeScanReport),
+      paperAnonymizeExitCode: 1,
+    });
+    const result = await createCliEngine({ bin }).paperAnonymize({
+      document,
+      map,
+      names: syntheticNames,
+      copy: false,
+    });
+    expect(result.report).toMatchObject({ contract: "anonymize-report-v1", needles: 2, clean: false });
+    expect(result.document).toBeNull();
+    expect(log()).toMatch(/paper anonymize --map .+\/paper-map\.json --from .+\/authors\.md --json .+\/in\.hwpx/);
+    expect(log()).not.toContain(syntheticNames[0]);
+    expect(log()).not.toContain(syntheticNames[1]);
+    expect(JSON.stringify(result)).not.toContain("/private/tmp");
+  });
+
+  it("uses the same neutral output name for a clean copy and redacts a hard failure", async () => {
+    const { bin, log } = createFakeBin({ version: "2.6.0", paperAnonymizeReport: JSON.stringify(anonymizeCopyReport) });
+    const result = await createCliEngine({ bin }).paperAnonymize({ document, names: syntheticNames, copy: true });
+    expect(result.document?.name).toBe("blind-review.hwpx");
+    expect(result.document?.data).toEqual(document.data);
+    expect(log()).toMatch(/paper anonymize --from .+\/authors\.md -o .+\/blind-review\.hwpx --json .+\/in\.hwpx/);
+    expect(log()).not.toContain(syntheticNames[0]);
+    expect(log()).not.toContain(syntheticNames[1]);
+    expect(JSON.stringify(result)).not.toContain("/private/tmp");
+
+    const failed = createFakeBin({
+      version: "2.6.0",
+      paperAnonymizeStderr: "Error: Synthetic, Author could not be removed at /private/fake/document.hwpx",
+      paperAnonymizeExitCode: 1,
+    });
+    const error = await createCliEngine({ bin: failed.bin }).paperAnonymize({ document, names: syntheticNames, copy: false })
+      .then(() => null, cause => cause as Error & { stderr?: string });
+    expect(error?.message).toContain("could not be removed");
+    expect(error?.message).not.toContain("Synthetic, Author");
+    expect(error?.message).not.toContain("/private/fake");
+    expect(error?.stderr).not.toContain("Synthetic, Author");
+    expect(error?.stderr).not.toContain("/private/fake");
+  });
+
+  it("requires stable 2.6.0 before invoking paper anonymize", async () => {
+    const { bin, log } = createFakeBin({ version: "2.6.0-rc.1", paperAnonymizeReport: JSON.stringify(anonymizeScanReport) });
+    await expect(createCliEngine({ bin }).paperAnonymize({ document, names: syntheticNames, copy: false })).rejects.toMatchObject({ reason: "version" });
+    expect(log().split("\n").some(line => line.startsWith("paper anonymize "))).toBe(false);
+  });
+});
+
+describe("paper anonymize route", () => {
+  it("returns a findings report from exit 1 and a clean copy under a neutral filename", async () => {
+    const { bin: scanBin } = createFakeBin({
+      version: "2.6.0", paperAnonymizeReport: JSON.stringify(anonymizeScanReport), paperAnonymizeExitCode: 1,
+    });
+    const scanHandler = createHwpEditorHandler({ bin: scanBin, sessions: false });
+    const capabilities = await scanHandler(new Request(`${base}/capabilities`));
+    expect((await capabilities.json()).paperMethods).toEqual(["inspect", "build", "anonymize"]);
+    const scanResponse = await scanHandler(multipartRequest(`${base}/paper-anonymize`, {
+      file: document,
+      names: JSON.stringify(syntheticNames),
+      copy: "false",
+    }));
+    expect(scanResponse.status, JSON.stringify(await scanResponse.clone().json())).toBe(200);
+    const scan = await scanResponse.json();
+    expect(scan.report).toMatchObject({ clean: false, needles: 2 });
+    expect(JSON.stringify(scan)).not.toContain("/private/tmp");
+    expect(JSON.stringify(scan)).not.toContain("Synthetic");
+
+    const { bin: copyBin } = createFakeBin({ version: "2.6.0", paperAnonymizeReport: JSON.stringify(anonymizeCopyReport) });
+    const copyHandler = createHwpEditorHandler({ bin: copyBin, sessions: false });
+    const copyResponse = await copyHandler(multipartRequest(`${base}/paper-anonymize`, {
+      file: document,
+      names: JSON.stringify(syntheticNames),
+      copy: "true",
+    }));
+    expect(copyResponse.status).toBe(200);
+    const copy = await copyResponse.json();
+    expect(copy.name).toBe("blind-review.hwpx");
+    expect(Buffer.from(copy.dataBase64, "base64")).toEqual(Buffer.from(document.data));
+    expect(JSON.stringify(copy)).not.toContain("/private/tmp");
+    expect(JSON.stringify(copy)).not.toContain("Synthetic");
+  });
+
+  it("rejects malformed name lists and keeps an empty-stdout engine failure distinct from findings", async () => {
+    const { bin } = createFakeBin({ version: "2.6.0" });
+    const handler = createHwpEditorHandler({ bin, sessions: false });
+    const invalid = await handler(multipartRequest(`${base}/paper-anonymize`, {
+      file: document, names: JSON.stringify(["", "Synthetic Author"]), copy: "false",
+    }));
+    expect(invalid.status).toBe(400);
+    expect((await invalid.json()).error.message).toContain("trimmed, non-empty");
+
+    const failedBin = createFakeBin({
+      version: "2.6.0",
+      paperAnonymizeStderr: "Error: Synthetic, Author could not be removed at /private/fake/document.hwpx",
+      paperAnonymizeExitCode: 1,
+    });
+    const failedHandler = createHwpEditorHandler({ bin: failedBin.bin, sessions: false });
+    const failed = await failedHandler(multipartRequest(`${base}/paper-anonymize`, {
+      file: document, names: JSON.stringify(syntheticNames), copy: "false",
+    }));
+    expect(failed.status).toBe(422);
+    const body = await failed.json();
+    expect(body.error.message).toContain("could not be removed");
+    expect(JSON.stringify(body)).not.toContain("Synthetic, Author");
+    expect(JSON.stringify(body)).not.toContain("/private/fake");
+  });
+
+  it.each([
+    { label: "invalid JSON", names: "not-json", error: /invalid JSON/ },
+    { label: "a non-array", names: "{}", error: /JSON array/ },
+    { label: "non-string entries", names: "[1]", error: /array of strings/ },
+    { label: "untrimmed entries", names: JSON.stringify([" Synthetic Author"]), error: /trimmed, non-empty/ },
+    { label: "duplicates", names: JSON.stringify(["Synthetic Author", "Synthetic Author"]), error: /duplicates/ },
+    { label: "control characters", names: JSON.stringify(["Synthetic\tAuthor"]), error: /control or line-separator/ },
+    { label: "line separators", names: JSON.stringify(["Synthetic Author"]), error: /control or line-separator/ },
+    { label: "too many names", names: JSON.stringify(Array.from({ length: 201 }, (_, index) => `Synthetic ${index}`)), error: /at most 200/ },
+    { label: "a name over 200 characters", names: JSON.stringify(["S".repeat(201)]), error: /at most 200 characters/ },
+  ])("rejects $label in the names field", async ({ names, error }) => {
+    const { bin, log } = createFakeBin({ version: "2.6.0" });
+    const handler = createHwpEditorHandler({ bin, sessions: false });
+    const response = await handler(multipartRequest(`${base}/paper-anonymize`, { file: document, names, copy: "false" }));
+    expect(response.status).toBe(400);
+    expect((await response.json()).error.message).toMatch(error);
+    expect(log().split("\n").some(line => line.startsWith("paper anonymize "))).toBe(false);
+  });
+
+  it.each([
+    { label: "an invalid copy flag", fields: { names: JSON.stringify(syntheticNames), copy: "yes" }, error: /must be "true" or "false"/ },
+    { label: "an invalid map", fields: { map: JSON.stringify({ contract: "paper-map-v2" }), names: JSON.stringify(syntheticNames), copy: "false" }, error: /map.*invalid/ },
+  ])("rejects $label", async ({ fields, error }) => {
+    const { bin, log } = createFakeBin({ version: "2.6.0" });
+    const handler = createHwpEditorHandler({ bin, sessions: false });
+    const response = await handler(multipartRequest(`${base}/paper-anonymize`, { file: document, ...fields }));
+    expect(response.status).toBe(400);
+    expect((await response.json()).error.message).toMatch(error);
+    expect(log().split("\n").some(line => line.startsWith("paper anonymize "))).toBe(false);
   });
 });
 
@@ -291,5 +452,42 @@ describeRealPaperBuild("paper build with real agent-hwp >= 2.6.0", () => {
     expect(built.document.length).toBeGreaterThan(0);
     expect(built.report.contract).toBe("paper-build-report-v1");
     expect(built.report.variant).toBe("final");
+  });
+
+  it("scans, copies and rescans the seeded final manuscript without changing its input bytes", async () => {
+    const templateBytes = new Uint8Array(await readFile(join(process.cwd(), "../../apps/playground/fixtures/paper-template-demo.hwpx")));
+    const originalTemplateBytes = Buffer.from(templateBytes);
+    const template = { name: "paper-template-demo.hwpx", data: templateBytes };
+    const manuscript = await readFile(join(process.cwd(), "../../apps/playground/manuscripts/paper-manuscript-demo.md"), "utf8");
+    const parsed = parsePaperFrontMatter(manuscript);
+    const names = normalizePaperNames(parsed.frontMatter.authors?.flatMap(author =>
+      [author.name, author.name_en, author.email, author.orcid].filter((value): value is string => typeof value === "string"),
+    ) ?? []);
+    const engine = createCliEngine({ bin: BIN });
+    const templateMap = await engine.paperInspect(template);
+    const final = await engine.paperBuild({ template, map: templateMap, manuscript, variant: "final" });
+    const finalDocument = { name: "paper-template-demo-final.hwpx", data: final.document };
+    const originalBytes = Buffer.from(final.document);
+    const map = await engine.paperInspect(finalDocument);
+    const scan = await engine.paperAnonymize({ document: finalDocument, map, names, copy: false });
+    expect(scan.report.findings.some(finding => finding.kind === "role_paragraph")).toBe(true);
+    expect(scan.report.findings.some(finding => finding.kind === "literal")).toBe(true);
+    expect(scan.report.needles).toBe(names.length);
+
+    const copy = await engine.paperAnonymize({ document: finalDocument, map, names, copy: true });
+    expect(copy.report.clean).toBe(true);
+    expect(copy.report.scrubbed?.deleted_paragraphs).toBe(7);
+    expect(copy.document?.name).toBe("blind-review.hwp");
+    expect(copy.document).not.toBeNull();
+    const verified = await engine.paperAnonymize({ document: copy.document!, map, names, copy: false });
+    expect(verified.report).toMatchObject({
+      clean: false,
+      findings: [{ kind: "preview_image" }],
+      unresolved_roles: [],
+      needles: names.length,
+    });
+    expect(verified.report.findings).toHaveLength(1);
+    expect(Buffer.from(final.document)).toEqual(originalBytes);
+    expect(Buffer.from(template.data)).toEqual(originalTemplateBytes);
   });
 });

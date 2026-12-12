@@ -1,5 +1,5 @@
 import type { Capabilities, HwpEngine } from "@hwp-editor/core";
-import { PAPER_BUILD_MIN_VERSION, PAPER_MIN_VERSION, PAPER_REVIEW_MIN_VERSION, paperBuildVersionSupported, paperReviewVersionSupported, paperVersionSupported, templateVersionSupported } from "@hwp-editor/core";
+import { PAPER_ANONYMIZE_MIN_VERSION, PAPER_BUILD_MIN_VERSION, PAPER_MIN_VERSION, PAPER_REVIEW_MIN_VERSION, paperAnonymizeVersionSupported, paperBuildVersionSupported, paperReviewVersionSupported, paperVersionSupported, templateVersionSupported } from "@hwp-editor/core";
 import type { TemplateMethod } from "@hwp-editor/core";
 import { TEMPLATE_MIN_VERSION } from "@hwp-editor/core";
 import type { MessageKey, TFunction } from "./messages.js";
@@ -83,6 +83,28 @@ export function paperBuildStatusReason(
   if (status.reason === "version") return t("paper.buildVersionRequired", { version: PAPER_BUILD_MIN_VERSION });
   if (status.reason === "missing") return t("paper.buildCommandMissing");
   if (status.reason === "unadvertised") return t("paper.buildCommandUnadvertised");
+  return "";
+}
+
+export function paperAnonymizeStatus(
+  engine: HwpEngine,
+  capabilities: Capabilities | null,
+): { supported: boolean; reason: "version" | "missing" | "unadvertised" | null } {
+  if (!paperAnonymizeVersionSupported(capabilities?.version ?? "")) return { supported: false, reason: "version" };
+  if (typeof engine.paperAnonymize !== "function") return { supported: false, reason: "missing" };
+  if (capabilities?.paperMethods === undefined || !capabilities.paperMethods.includes("anonymize")) {
+    return { supported: false, reason: "unadvertised" };
+  }
+  return { supported: true, reason: null };
+}
+
+export function paperAnonymizeStatusReason(
+  t: TFunction,
+  status: ReturnType<typeof paperAnonymizeStatus>,
+): string {
+  if (status.reason === "version") return t("paper.anonymizeVersionRequired", { version: PAPER_ANONYMIZE_MIN_VERSION });
+  if (status.reason === "missing") return t("paper.anonymizeCommandMissing");
+  if (status.reason === "unadvertised") return t("paper.anonymizeCommandUnadvertised");
   return "";
 }
 

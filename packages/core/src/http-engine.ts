@@ -34,13 +34,16 @@ import type { LintProfile } from "./templates.js";
 import { parseEmbeddedTemplates, parseFillReport, parseLintReport, parseTemplateInputs, parseTemplateMethods, parseTemplateReport, reportObject, reportString } from "./templates.js";
 import { parsePaperMap, parsePaperMethods } from "./paper.js";
 import { parsePaperBuildReport, paperBuildVersionSupported } from "./paper-build.js";
+import { normalizePaperNames, parseAnonymizeReport, paperAnonymizeVersionSupported, PAPER_ANONYMIZE_MIN_VERSION } from "./paper-anonymize.js";
 import type { PaperBuildRequest } from "./paper-build.js";
+import type { PaperAnonymizeRequest } from "./paper-anonymize.js";
 import type {
   ComposeRequest,
   ComposeResponse,
   EditResponse,
   ErrorResponse,
   RenderResponse,
+  PaperAnonymizeResponse,
   TemplateRequest,
 } from "./protocol.js";
 
@@ -230,6 +233,35 @@ export function decodePaperBuildResponse(raw: unknown): { document: Uint8Array; 
   return { document: fromBase64(encoded), report: parsePaperBuildReport(value.report) };
 }
 
+export function decodePaperAnonymizeResponse(
+  raw: unknown,
+  expectedNeedles: number,
+  copy: boolean,
+): { report: ReturnType<typeof parseAnonymizeReport>; document: DocumentHandle | null } {
+  const value = reportObject(raw, "paperAnonymize.response");
+  const report = parseAnonymizeReport(value.report);
+  if (report.needles !== expectedNeedles) {
+    throw new Error("Invalid paper anonymize response: needles do not match the normalized names sent; retry with the same names.");
+  }
+  const wantsFile = copy && report.scrubbed !== null;
+  if (!wantsFile) {
+    if (!copy && report.scrubbed !== null) {
+      throw new Error("Invalid paper anonymize response: scan returned scrubbed copy details; upgrade the host adapter to the agent-hwp 2.6.0 contract and retry.");
+    }
+    if (value.name !== null || value.dataBase64 !== null) {
+      throw new Error("Invalid paper anonymize response: unexpected copy data; upgrade the host adapter to the agent-hwp 2.6.0 anonymize-report-v1 API and retry.");
+    }
+    return { report, document: null };
+  }
+  if (typeof value.name !== "string" || value.name === "") {
+    throw new Error("Invalid paper anonymize response: name; upgrade the host adapter to the agent-hwp 2.6.0 anonymize-report-v1 API and retry.");
+  }
+  if (typeof value.dataBase64 !== "string" || value.dataBase64 === "" || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/u.test(value.dataBase64)) {
+    throw new Error("Invalid paper anonymize response: dataBase64; upgrade the host adapter to the agent-hwp 2.6.0 anonymize-report-v1 API and retry.");
+  }
+  return { report, document: { name: value.name, data: fromBase64(value.dataBase64) } };
+}
+
 export function createHttpEngine(
   baseUrl: string,
   opts: HttpEngineOptions = {},
@@ -279,6 +311,16 @@ export function createHttpEngine(
       if (error instanceof HwpEngineError && error.status === 404) throw new HwpEngineError("unavailable", `Paper build ${route} is unsupported by this host; upgrade the host adapter to the paper-build-report-v1 API and retry.`, { cause: error });
       if (error instanceof SyntaxError) throw new HwpEngineError("failed", `Paper build ${route} returned invalid JSON; upgrade the host adapter to the agent-hwp 2.6.0 contract and retry.`, { cause: error });
       if (error instanceof TypeError) throw new HwpEngineError("unavailable", `Paper build request ${route} could not reach the host; check the engine base URL and connection, then retry.`, { cause: error });
+      throw error;
+    }
+  }
+
+  async function paperAnonymizeRequest<T>(route: string, init: RequestInit): Promise<T> {
+    try { return await request<T>(route, init); }
+    catch (error) {
+      if (error instanceof HwpEngineError && error.status === 404) throw new HwpEngineError("unavailable", `Paper anonymize ${route} is unsupported by this host; upgrade the host adapter to the agent-hwp ${PAPER_ANONYMIZE_MIN_VERSION} anonymize-report-v1 API and retry.`, { cause: error });
+      if (error instanceof SyntaxError) throw new HwpEngineError("failed", `Paper anonymize ${route} returned invalid JSON; upgrade the host adapter to the agent-hwp ${PAPER_ANONYMIZE_MIN_VERSION} contract and retry.`, { cause: error });
+      if (error instanceof TypeError) throw new HwpEngineError("unavailable", `Paper anonymize request ${route} could not reach the host; check the engine base URL and connection, then retry.`, { cause: error });
       throw error;
     }
   }
@@ -381,6 +423,17 @@ export function createHttpEngine(
       form.append("manuscript", request.manuscript);
       form.append("variant", request.variant);
       return decodePaperBuildResponse(await paperBuildRequest<unknown>("/paper-build", { method: "POST", body: form }));
+    },
+
+    async paperAnonymize(request: PaperAnonymizeRequest) {
+      if (typeof request.copy !== "boolean") throw new Error("Invalid paper anonymize copy flag; choose scan or save a blind-review copy and retry.");
+      const names = normalizePaperNames(request.names);
+      const form = fileForm(request.document);
+      if (request.map !== undefined) form.append("map", JSON.stringify(parsePaperMap(request.map)));
+      form.append("names", JSON.stringify(names));
+      form.append("copy", String(request.copy));
+      const response = await paperAnonymizeRequest<PaperAnonymizeResponse>("/paper-anonymize", { method: "POST", body: form });
+      return decodePaperAnonymizeResponse(response, names.length, request.copy);
     },
 
     async render(document, options = {}) {
@@ -489,7 +542,11 @@ export function createHttpEngine(
       return {
         ...rest,
         templateMethods: methods,
-        paperMethods: paperMethods.filter(method => method !== "build" || paperBuildVersionSupported(String(raw.version))),
+        paperMethods: paperMethods.filter(method => method === "inspect"
+          ? true
+          : method === "build"
+            ? paperBuildVersionSupported(String(raw.version))
+            : paperAnonymizeVersionSupported(String(raw.version))),
         ...(formBindings === "v1" && formBindingSupported(raw.version as string) ? { formBindings: "v1" as const } : {}),
         ...(imageAssets === "v1" ? { imageAssets: "v1" as const } : {}),
         // Narrowed rather than passed through: a host that answers anything

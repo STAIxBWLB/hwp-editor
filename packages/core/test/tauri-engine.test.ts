@@ -13,6 +13,7 @@ import { HwpEngineError, isHwpEngineError } from "../src/index.js";
 import { createTauriEngine, type TauriInvoke } from "../src/tauri.js";
 import { DISTRIBUTION_NEXT_STEP, NO_ENGINE_CAUSE, PROTECTED_NEXT_STEP, STOPPED_WITHOUT_DIAGNOSTIC } from "../src/index.js";
 import { parsePaperBuildReport, paperBuildVersionSupported } from "../src/paper-build.js";
+import { parseAnonymizeReport } from "../src/paper-anonymize.js";
 import { parsePaperMap } from "../src/paper.js";
 import { FONT_TYPE_INFO, UNRESOLVABLE_ADDRESS, DRIFT, MIXED_CONFLICT, RANGE_TAG, RUN_CONFLICT, UNMATCHED } from "./fixtures/refusal-stderr.js";
 
@@ -89,10 +90,51 @@ describe("Tauri paper build command", () => {
 
   it("filters an untrusted build capability below stable 2.6.0", async () => {
     const old = createTauriEngine(mockInvoke({ hwped_capabilities: {
-      version: "2.5.0", editable: true, formats: ["hwpx"], paperMethods: ["inspect", "build"],
+      version: "2.5.0", editable: true, formats: ["hwpx"], paperMethods: ["inspect", "build", "anonymize"],
     } }).invoke);
     await expect(old.capabilities()).resolves.toMatchObject({ paperMethods: ["inspect"] });
     expect(paperBuildVersionSupported("2.6.0-rc.1")).toBe(false);
+  });
+});
+
+describe("Tauri paper anonymize command", () => {
+  const map = parsePaperMap(JSON.parse(readFileSync(new URL("./fixtures/paper-map-v1.json", import.meta.url), "utf8")));
+  const report = {
+    contract: "anonymize-report-v1", input: "/private/tmp/input.hwpx", output: "/private/tmp/blind-review.hwp",
+    needles: 2, unresolved_roles: [],
+    scrubbed: { deleted_paragraphs: 7, removed_strings: 6, metadata: {} },
+    findings: [], clean: true,
+  };
+
+  it("sends normalized author names and the map, then decodes the blind-review bytes", async () => {
+    const bytes = new Uint8Array([7, 8, 9]);
+    const { invoke, calls } = mockInvoke({
+      hwped_paper_anonymize: { name: "blind-review.hwp", dataBase64: base64.encode(bytes), report },
+    });
+    const engine = createTauriEngine(invoke, { workspaceRoot: "/work" });
+    const result = await engine.paperAnonymize!({ document: doc, map, names: ["  Synthetic, Author ", "-Synthetic"], copy: true });
+    expect(calls[0]).toEqual({
+      cmd: "hwped_paper_anonymize",
+      args: {
+        document: { name: doc.name, dataBase64: base64.encode(doc.data) },
+        map,
+        names: ["Synthetic, Author", "-Synthetic"],
+        copy: true,
+        workspaceRoot: "/work",
+      },
+    });
+    expect(result).toEqual({ report: parseAnonymizeReport(report), document: { name: "blind-review.hwp", data: bytes } });
+  });
+
+  it("reports the required engine contract when a host lacks anonymize", async () => {
+    const invoke: TauriInvoke = async <T>(cmd: string): Promise<T> => {
+      if (cmd === "hwped_paper_anonymize") throw new Error("unknown command hwped_paper_anonymize");
+      throw new Error(`unexpected command ${cmd}`);
+    };
+    const error = await createTauriEngine(invoke).paperAnonymize!({ document: doc, names: [], copy: false })
+      .then(() => null, reason => reason as Error & { code?: string });
+    expect(error?.code).toBe("unavailable");
+    expect(error?.message).toMatch(/agent-hwp 2\.6\.0 anonymize-report-v1 support/);
   });
 });
 

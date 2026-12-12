@@ -8,6 +8,7 @@ import type { StyleTable } from "./styles.js";
 import type { DocumentSpecV2 } from "./generated/document-spec-v2.js";
 import type { PaperMapV1, PaperMethod } from "./paper.js";
 import type { PaperBuildRequest, PaperBuildResult } from "./paper-build.js";
+import type { PaperAnonymizeRequest, PaperAnonymizeResult } from "./paper-anonymize.js";
 
 export interface ImageAsset {
   name: string;
@@ -153,6 +154,8 @@ export interface HwpEngine {
   paperInspect?(document: DocumentHandle): Promise<PaperMapV1>;
   /** Build a Markdown manuscript with an inspected paper map. */
   paperBuild?(request: PaperBuildRequest): Promise<PaperBuildResult>;
+  /** Scan a document for author identifiers or request a blind-review copy. */
+  paperAnonymize?(request: PaperAnonymizeRequest): Promise<PaperAnonymizeResult>;
 
   /** Extract markdown + source segments (`hwp cat --with-segments`). */
   read(document: DocumentHandle): Promise<CatEnvelope>;

@@ -9,7 +9,7 @@ import type { EditRefusalKind } from "./refusals.js";
  * HwpEngine client for Tauri hosts (e.g. maru). Calls Rust commands named
  * `hwped_read / hwped_render / hwped_edit / hwped_compose / hwped_validate /
  * hwped_capabilities`, optionally `hwped_styles` and `hwped_paper_inspect /
- * hwped_paper_build`; payloads mirror the
+ * hwped_paper_build / hwped_paper_anonymize`; payloads mirror the
  * protocol.ts wire shapes, with two Tauri-specific deltas:
  *
  *   - File transfer: a document that already lives in the workspace crosses
@@ -48,7 +48,9 @@ import type { LintProfile } from "./templates.js";
 import { parseEmbeddedTemplates, parseFillReport, parseLintReport, parseTemplateInputs, parseTemplateMethods, parseTemplateReport, reportObject, reportString } from "./templates.js";
 import { parsePaperMap, parsePaperMethods } from "./paper.js";
 import { paperBuildVersionSupported } from "./paper-build.js";
+import { normalizePaperNames, paperAnonymizeVersionSupported, PAPER_ANONYMIZE_MIN_VERSION } from "./paper-anonymize.js";
 import type { PaperBuildRequest } from "./paper-build.js";
+import type { PaperAnonymizeRequest } from "./paper-anonymize.js";
 import { parseEditReport, sanitizeEditReport, refusalCodesSupported } from "./edit-report.js";
 import type { EditReport } from "./edit-report.js";
 import type {
@@ -56,7 +58,7 @@ import type {
   EditResponse,
   RenderResponse,
 } from "./protocol.js";
-import { base64, decodePaperBuildResponse, decodeTemplateDocument } from "./http-engine.js";
+import { base64, decodePaperAnonymizeResponse, decodePaperBuildResponse, decodeTemplateDocument } from "./http-engine.js";
 import {
   HwpEngineError,
   protectedReasonFromDiagnostics,
@@ -130,7 +132,7 @@ const TEMPLATE_COMMANDS = new Set([
  * its own command rather than the template contract.
  */
 const STYLE_COMMANDS = new Set(["hwped_styles"]);
-const PAPER_COMMANDS = new Set(["hwped_paper_inspect", "hwped_paper_build"]);
+const PAPER_COMMANDS = new Set(["hwped_paper_inspect", "hwped_paper_build", "hwped_paper_anonymize"]);
 
 function isUnknownCommand(error: unknown): boolean {
   const detail = error instanceof Error ? error.message : String(error);
@@ -392,7 +394,8 @@ export function createTauriEngine(
       }
       if (PAPER_COMMANDS.has(cmd) && isUnknownCommand(error)) {
         const build = cmd === "hwped_paper_build";
-        const version = build ? "2.6.0 paper-build-report-v1" : "2.5.0 paper-map-v1";
+        const anonymize = cmd === "hwped_paper_anonymize";
+        const version = anonymize ? `${PAPER_ANONYMIZE_MIN_VERSION} anonymize-report-v1` : build ? "2.6.0 paper-build-report-v1" : "2.5.0 paper-map-v1";
         throw new HwpEngineError(
           "unavailable",
           `${cmd} is unsupported by this host; upgrade the host to agent-hwp ${version} support and retry.`,
@@ -414,7 +417,11 @@ export function createTauriEngine(
     return {
       ...rest,
       templateMethods: methods,
-      paperMethods: paperMethods.filter(method => method !== "build" || paperBuildVersionSupported(String(raw.version))),
+      paperMethods: paperMethods.filter(method => method === "inspect"
+        ? true
+        : method === "build"
+          ? paperBuildVersionSupported(String(raw.version))
+          : paperAnonymizeVersionSupported(String(raw.version))),
       ...(formBindings === "v1" && formBindingSupported(raw.version as string) ? { formBindings: "v1" as const } : {}),
       ...(editOps === "v1" ? { editOps: "v1" as const } : {}),
       ...(styles === "v1" ? { styles: "v1" as const } : {}),
@@ -485,6 +492,15 @@ export function createTauriEngine(
       return decodePaperBuildResponse(await call<unknown>("hwped_paper_build", {
         template: ref(request.template), map, manuscript: request.manuscript, variant: request.variant, ...scope(),
       }));
+    },
+
+    async paperAnonymize(request: PaperAnonymizeRequest) {
+      if (typeof request.copy !== "boolean") throw new Error("Invalid paper anonymize copy flag; choose scan or save a blind-review copy and retry.");
+      const names = normalizePaperNames(request.names);
+      const map = request.map === undefined ? undefined : parsePaperMap(request.map);
+      return decodePaperAnonymizeResponse(await call<unknown>("hwped_paper_anonymize", {
+        document: ref(request.document), ...(map === undefined ? {} : { map }), names, copy: request.copy, ...scope(),
+      }), names.length, request.copy);
     },
 
     async render(document, options: RenderOptions = {}) {
