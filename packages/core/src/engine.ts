@@ -9,6 +9,7 @@ import type { DocumentSpecV2 } from "./generated/document-spec-v2.js";
 import type { PaperMapV1, PaperMethod } from "./paper.js";
 import type { PaperBuildRequest, PaperBuildResult } from "./paper-build.js";
 import type { PaperAnonymizeRequest, PaperAnonymizeResult } from "./paper-anonymize.js";
+import type { ExportFormat, ExportResult } from "./export.js";
 
 export interface ImageAsset {
   name: string;
@@ -105,6 +106,8 @@ export interface Capabilities {
   styles?: "v1";
   /** Paper inspect/build commands supported by this host. */
   paperMethods?: PaperMethod[];
+  /** Formats `exportDocument` can write. Absent on hosts without the command. */
+  exportFormats?: ExportFormat[];
   /** hwp-cli version string, e.g. "0.16.0". */
   version: string;
   /** Whether the engine can apply edits right now. */
@@ -158,6 +161,8 @@ export interface HwpEngine {
   paperBuild?(request: PaperBuildRequest): Promise<PaperBuildResult>;
   /** Scan a document for author identifiers or request a blind-review copy. */
   paperAnonymize?(request: PaperAnonymizeRequest): Promise<PaperAnonymizeResult>;
+  /** Convert the document to another format (`ahwp convert`), with the engine's warnings. */
+  exportDocument?(document: DocumentHandle, format: ExportFormat): Promise<ExportResult>;
 
   /** Extract markdown + source segments (`hwp cat --with-segments`). */
   read(document: DocumentHandle): Promise<CatEnvelope>;

@@ -20,6 +20,7 @@
  *   POST {base}/paper-anonymize multipart: file, map?, names, copy -> PaperAnonymizeResponse
  *     The input file name is not checked: the server stages it as `in.<ext>`.
  *     A returned copy uses the neutral name `blind-review.<ext>`.
+ *   POST {base}/export       multipart: file=<document>, format=pdf|hwp -> ExportResponse
  *   POST {base}/compose      JSON: ComposeRequest                  -> ComposeResponse
  *   POST {base}/slots        multipart: file=<document>            -> SlotsResponse
  *   POST {base}/fill         multipart: file=<document>, values=<JSON> -> FillResponse
@@ -145,6 +146,13 @@ export interface PaperAnonymizeResponse {
   report: AnonymizeReportV1;
   name: string | null;
   dataBase64: string | null;
+}
+
+/** POST /export response — converted bytes and the engine warnings, host paths removed. */
+export interface ExportResponse {
+  name: string;
+  dataBase64: string;
+  warnings: string[];
 }
 
 /** POST /validate response. */

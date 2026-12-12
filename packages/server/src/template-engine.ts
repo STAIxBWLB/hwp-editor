@@ -5,11 +5,13 @@ import {
   PAPER_MIN_VERSION, paperVersionSupported, parsePaperMap,
   PAPER_BUILD_MIN_VERSION, paperBuildVersionSupported, parsePaperBuildReport,
   PAPER_ANONYMIZE_MIN_VERSION, paperAnonymizeVersionSupported, parseAnonymizeReport, normalizePaperNames, sniffDocumentFormat,
+  EXPORT_MIN_VERSION, exportBytesMatch, isExportFormat, supportedExportFormats,
   engineErrorReason, withoutPaths,
   MAX_PAPER_IMAGES, paperImageReferences, validateImageAssets,
   parseFillReport, parseLintReport, parseTemplateReport, parseTemplateInputs, reportSchemaVersion, reportArray, reportCount, reportObject, reportString,
   opsToJson,
   type ComposeResult, type DocumentHandle, type EmbeddedTemplate, type FillResult,
+  type ExportFormat, type ExportResult,
   type PaperMapV1,
   type PaperBuildRequest, type PaperBuildResult,
   type PaperAnonymizeRequest, type PaperAnonymizeResult,
@@ -62,10 +64,10 @@ function parse<T>(command: string, stdout: string, parser: (raw: unknown) => T):
       : error instanceof Error ? error.message : "Invalid template report; upgrade agent-hwp and retry.");
   }
 }
-function outputName(name: string): string {
-  // These new commands create HWPX output; caller names cannot name host paths.
+function outputName(name: string, extension = "hwpx"): string {
+  // Caller names cannot name host paths. Template commands create HWPX output.
   const base = path.basename(name).replace(/[^\w.가-힣-]/g, "_") || "document.hwpx";
-  return base.replace(/\.(?:hwp|hwpx)$/i, "") + ".hwpx";
+  return `${base.replace(/\.(?:hwp|hwpx)$/i, "")}.${extension}`;
 }
 function valuesObject(values: Record<string, string>): void {
   if (typeof values !== "object" || values === null || Array.isArray(values) || Object.values(values).some(value => typeof value !== "string")) {
@@ -230,10 +232,17 @@ function redactNames(text: string, names: readonly string[]): string {
   return names.reduce((safe, name) => name === "" ? safe : safe.split(name).join("[redacted]"), text);
 }
 
-function anonymizeFailure(result: { stderr: string; stdout: string; code: number }, dir: string, names: readonly string[]): HwpCliError {
-  const firstLine = result.stderr.split(/\r?\n/u).find(line => line.trim() !== "") ?? "";
-  const rawCause = engineErrorReason(result.stderr, dir)
+const WARNING_HEAD = /^ahwp: warning:\s*/u;
+
+/** The engine's own cause with host paths removed: its error line, or else its first line that is not a warning. */
+function engineCause(stderr: string, dir: string): string | undefined {
+  const firstLine = stderr.split(/\r?\n/u).find(line => line.trim() !== "" && !WARNING_HEAD.test(line)) ?? "";
+  return engineErrorReason(stderr, dir)
     ?? (firstLine === "" ? undefined : withoutPaths(firstLine, dir).replace(/^ahwp: command failed:\s*/u, "").trim());
+}
+
+function anonymizeFailure(result: { stderr: string; stdout: string; code: number }, dir: string, names: readonly string[]): HwpCliError {
+  const rawCause = engineCause(result.stderr, dir);
   const cause = rawCause === undefined ? undefined : redactNames(rawCause, names);
   const message = cause === undefined || cause === ""
     ? `ahwp paper anonymize failed without an engine cause; check that the document opens with ahwp info, then retry with agent-hwp ${PAPER_ANONYMIZE_MIN_VERSION}.`
@@ -353,6 +362,31 @@ export function createPaperCommands(deps: PaperDependencies) {
         } catch {
           throw new HwpCliError("failed", `ahwp paper anonymize reported a clean copy but wrote no file; check that the document opens with ahwp info, then retry with agent-hwp ${PAPER_ANONYMIZE_MIN_VERSION}.`);
         }
+      });
+    },
+    async exportDocument(document: DocumentHandle, format: ExportFormat, call?: CliCallOptions): Promise<ExportResult> {
+      if (!isExportFormat(format)) bad("Unknown export format; select PDF or HWP and retry.");
+      if (!supportedExportFormats([format], await deps.version()).includes(format)) {
+        throw new HwpCliError("version", `Export requires stable agent-hwp ${EXPORT_MIN_VERSION} or newer; upgrade HWP_EDITOR_BIN and retry.`);
+      }
+      return deps.work(async dir => {
+        const input = await deps.stage(dir, document);
+        const output = path.join(dir, `export.${format}`);
+        const result = await deps.runDetailed(["convert", input, "-o", output], call);
+        const step = "Check that the document opens with ahwp info, then retry.";
+        if (result.code !== 0) {
+          const cause = engineCause(result.stderr, dir)?.replace(/[.\s]+$/u, "");
+          throw new HwpCliError("failed", cause === undefined || cause === ""
+            ? `ahwp convert failed without an engine cause. ${step}`
+            : `ahwp convert failed: ${cause}. ${step}`, withoutPaths(result.stderr, dir));
+        }
+        let data: Uint8Array;
+        try { data = new Uint8Array(await readFile(output)); }
+        catch { throw new HwpCliError("failed", `ahwp convert reported success but wrote no file. ${step}`); }
+        if (!exportBytesMatch(data, format)) throw new HwpCliError("failed", `ahwp convert did not write a ${format.toUpperCase()} file. ${step}`);
+        const warnings = result.stderr.split(/\r?\n/u).filter(line => WARNING_HEAD.test(line))
+          .map(line => withoutPaths(line.replace(WARNING_HEAD, "").trim(), dir));
+        return { document: { name: outputName(document.name, format), data }, warnings };
       });
     },
   };

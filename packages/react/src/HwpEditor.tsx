@@ -111,6 +111,8 @@ export interface HwpEditorProps {
   onPaperManuscript?: (manuscript: string, images: ImageAsset[]) => void;
   /** Called with a scrubbed blind-review copy and its engine report. */
   onPaperAnonymize?: (document: DocumentHandle, report: AnonymizeReportV1) => void;
+  /** Receives each PDF or HWP exported from the paper panel; the open document is not replaced. */
+  onPaperExport?: (document: DocumentHandle) => void;
   /** Called when the dirty flag (pending ops queued) changes. */
   onDirtyChange?: (dirty: boolean) => void;
   className?: string;
@@ -248,6 +250,7 @@ export const HwpEditor = forwardRef<HwpEditorHandle, HwpEditorProps>(
       onPaperBuild,
       onPaperManuscript,
       onPaperAnonymize,
+      onPaperExport,
       onDirtyChange,
       className,
       style,
@@ -266,13 +269,13 @@ export const HwpEditor = forwardRef<HwpEditorHandle, HwpEditorProps>(
      * validate) against the same document, which is worst on exactly the
      * multi-megabyte documents BUG-06's chunked codec was added to serve.
      */
-    const cbRef = useRef({ onReady, onError, onChange, onDirtyChange, onPaperMap, onPaperBuild, onPaperManuscript, onPaperAnonymize });
+    const cbRef = useRef({ onReady, onError, onChange, onDirtyChange, onPaperMap, onPaperBuild, onPaperManuscript, onPaperAnonymize, onPaperExport });
     // No dependency array on purpose: this runs after EVERY render, so a
     // dispatcher fired later always reaches the host's latest identity rather
     // than a mount-time closure. Declared above the load effect because React
     // runs a component's effects in declaration order.
     useEffect(() => {
-      cbRef.current = { onReady, onError, onChange, onDirtyChange, onPaperMap, onPaperBuild, onPaperManuscript, onPaperAnonymize };
+      cbRef.current = { onReady, onError, onChange, onDirtyChange, onPaperMap, onPaperBuild, onPaperManuscript, onPaperAnonymize, onPaperExport };
     });
 
     // Forward-only dispatchers, stable for the component's lifetime. They
@@ -298,6 +301,9 @@ export const HwpEditor = forwardRef<HwpEditorHandle, HwpEditorProps>(
     }, []);
     const emitPaperManuscript = useCallback((manuscript: string, images: ImageAsset[]): void => {
       cbRef.current.onPaperManuscript?.(manuscript, images);
+    }, []);
+    const emitPaperExport = useCallback((document: DocumentHandle): void => {
+      cbRef.current.onPaperExport?.(document);
     }, []);
     const emitPaperAnonymize = useCallback((document: DocumentHandle, report: AnonymizeReportV1): void => {
       cbRef.current.onPaperAnonymize?.(document, report);
@@ -1700,6 +1706,7 @@ export const HwpEditor = forwardRef<HwpEditorHandle, HwpEditorProps>(
                     {...(onPaperBuild === undefined ? {} : { onPaperBuild: emitPaperBuild })}
                     {...(onPaperManuscript === undefined ? {} : { onPaperManuscript: emitPaperManuscript })}
                     {...(onPaperAnonymize === undefined ? {} : { onPaperAnonymize: emitPaperAnonymize })}
+                    {...(onPaperExport === undefined ? {} : { onPaperExport: emitPaperExport })}
                   />
                 </div>
               )}

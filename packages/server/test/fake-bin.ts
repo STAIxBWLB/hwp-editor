@@ -139,6 +139,8 @@ export interface FakeBinOptions {
   paperAnonymizeStderr?: string;
   /** Exit status for `paper anonymize`; 1 is the findings report case. */
   paperAnonymizeExitCode?: number;
+  /** `convert`: text written to the `-o` file (null writes no file), stderr and exit status. */
+  convert?: { output: string | null; stderr?: string; exitCode?: number };
 }
 
 const dirs: string[] = [];
@@ -281,6 +283,9 @@ export function createFakeBin(opts: FakeBinOptions = {}): { bin: string; log: ()
           : `printf '%s\\n' ${shellLiteral(opts.paperBuildStderr)} >&2; exit 3`}; elif [ "$2" = "anonymize" ]; then prev=""; input=""; out=""; for a in "$@"; do case "$prev" in --json) input="$a" ;; -o) out="$a" ;; esac; prev="$a"; done; ${opts.paperAnonymizeStderr === undefined
           ? `${opts.paperAnonymizeReport === undefined ? "" : `printf '%s' ${shellLiteral(opts.paperAnonymizeReport)};`} ${opts.paperAnonymizeExitCode === 0 || opts.paperAnonymizeExitCode === undefined ? `if [ -n "$out" ]; then cp "$input" "$out" || exit 5; fi;` : ""} exit ${opts.paperAnonymizeExitCode ?? 0}`
           : `printf '%s\\n' ${shellLiteral(opts.paperAnonymizeStderr)} >&2; exit ${opts.paperAnonymizeExitCode ?? 3}`}; else exit 0; fi ;;`,
+      ]),
+      ...(opts.convert === undefined ? [] : [
+        `  convert) ${opts.convert.output === null ? "" : `printf '%s' ${shellLiteral(opts.convert.output)} > "$4";`} echo "Converted document: $4"; printf '%s' ${shellLiteral(opts.convert.stderr ?? "")} | sed "s#@OUT@#$4#g" >&2; exit ${opts.convert.exitCode ?? 0} ;;`,
       ]),
       ...(opts.failTemplateCommand === undefined ? [] : [
         `  slots) ${fail("slots").length ? fail("slots").join("; ") : opts.failTemplateCommand === "fill" ? "printf '%s' '{\"placeholders\":[{\"name\":\"title\",\"occurrences\":1}],\"fields\":[]}'; exit 0" : "printf '%s' '{\"placeholders\":[],\"fields\":[]}'; exit 0"} ;;`,

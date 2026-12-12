@@ -36,6 +36,8 @@ import { parseEmbeddedTemplates, parseFillReport, parseLintReport, parseTemplate
 import { parsePaperMap, parsePaperMethods } from "./paper.js";
 import { parsePaperBuildReport, paperBuildVersionSupported } from "./paper-build.js";
 import { normalizePaperNames, parseAnonymizeReport, paperAnonymizeVersionSupported, PAPER_ANONYMIZE_MIN_VERSION } from "./paper-anonymize.js";
+import { EXPORT_MIN_VERSION, exportBytesMatch, isExportFormat, supportedExportFormats } from "./export.js";
+import type { ExportFormat, ExportResult } from "./export.js";
 import type { PaperBuildRequest } from "./paper-build.js";
 import type { PaperAnonymizeRequest } from "./paper-anonymize.js";
 import type {
@@ -266,6 +268,24 @@ export function decodePaperAnonymizeResponse(
   return { report, document: { name: value.name, data: fromBase64(value.dataBase64) } };
 }
 
+/** Both transports refuse an unknown format before anything is sent. */
+export function assertExportFormat(format: unknown): asserts format is ExportFormat {
+  if (!isExportFormat(format)) throw new Error("Invalid export format; select PDF or HWP and retry.");
+}
+
+export function decodeExportResponse(raw: unknown, format: ExportFormat): ExportResult {
+  const invalid = (field: string): never => {
+    throw new Error(`Invalid export response: ${field}; upgrade the host adapter to agent-hwp ${EXPORT_MIN_VERSION} export support and retry.`);
+  };
+  const value = reportObject(raw, "export.response");
+  if (typeof value.name !== "string" || value.name === "") return invalid("name");
+  if (typeof value.dataBase64 !== "string" || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/u.test(value.dataBase64)) return invalid("dataBase64");
+  const data = fromBase64(value.dataBase64);
+  if (!exportBytesMatch(data, format)) return invalid(`the returned file is not ${format.toUpperCase()}`);
+  if (!Array.isArray(value.warnings) || !value.warnings.every(warning => typeof warning === "string")) return invalid("warnings");
+  return { document: { name: value.name, data }, warnings: value.warnings as string[] };
+}
+
 export function createHttpEngine(
   baseUrl: string,
   opts: HttpEngineOptions = {},
@@ -329,6 +349,16 @@ export function createHttpEngine(
       if (error instanceof HwpEngineError && error.status === 404) throw new HwpEngineError("unavailable", `Paper anonymize ${route} is unsupported by this host; upgrade the host adapter to the agent-hwp ${PAPER_ANONYMIZE_MIN_VERSION} anonymize-report-v1 API and retry.`, { cause: error });
       if (error instanceof SyntaxError) throw new HwpEngineError("failed", `Paper anonymize ${route} returned invalid JSON; upgrade the host adapter to the agent-hwp ${PAPER_ANONYMIZE_MIN_VERSION} contract and retry.`, { cause: error });
       if (error instanceof TypeError) throw new HwpEngineError("unavailable", `Paper anonymize request ${route} could not reach the host; check the engine base URL and connection, then retry.`, { cause: error });
+      throw error;
+    }
+  }
+
+  async function exportRequest(init: RequestInit): Promise<unknown> {
+    try { return await request<unknown>("/export", init); }
+    catch (error) {
+      if (error instanceof HwpEngineError && error.status === 404) throw new HwpEngineError("unavailable", `Export is unsupported by this host; upgrade the host adapter to agent-hwp ${EXPORT_MIN_VERSION} export support and retry.`, { cause: error });
+      if (error instanceof SyntaxError) throw new HwpEngineError("failed", `Export returned invalid JSON; upgrade the host adapter to agent-hwp ${EXPORT_MIN_VERSION} export support and retry.`, { cause: error });
+      if (error instanceof TypeError) throw new HwpEngineError("unavailable", "The export request could not reach the host; check the engine base URL and connection, then retry.", { cause: error });
       throw error;
     }
   }
@@ -447,6 +477,13 @@ export function createHttpEngine(
       return decodePaperAnonymizeResponse(response, names.length, request.copy);
     },
 
+    async exportDocument(document, format) {
+      assertExportFormat(format);
+      const form = fileForm(document);
+      form.append("format", format);
+      return decodeExportResponse(await exportRequest({ method: "POST", body: form }), format);
+    },
+
     async render(document, options = {}) {
       const form = fileForm(document);
       if (options.pages !== undefined) form.append("pages", options.pages);
@@ -546,8 +583,9 @@ export function createHttpEngine(
       const raw = reportObject(await request<unknown>("/capabilities", { method: "GET" }), "capabilities");
       const methods = raw.templateMethods === undefined ? [] : parseTemplateMethods(raw.templateMethods);
       const paperMethods = raw.paperMethods === undefined ? [] : parsePaperMethods(raw.paperMethods);
-      const { formBindings, imageAssets, paperImages, styles, ...rest } = raw as unknown as Capabilities;
+      const { formBindings, imageAssets, paperImages, styles, exportFormats: rawExportFormats, ...rest } = raw as unknown as Capabilities;
       delete rest.paperMethods;
+      const exportFormats = supportedExportFormats(rawExportFormats, String(raw.version));
       return {
         ...rest,
         templateMethods: methods,
@@ -559,6 +597,7 @@ export function createHttpEngine(
         ...(formBindings === "v1" && formBindingSupported(raw.version as string) ? { formBindings: "v1" as const } : {}),
         ...(imageAssets === "v1" ? { imageAssets: "v1" as const } : {}),
         ...(paperImages === "v1" ? { paperImages: "v1" as const } : {}),
+        ...(exportFormats.length > 0 ? { exportFormats } : {}),
         // Narrowed rather than passed through: a host that answers anything
         // else has not advertised the family, and the tab reads this field.
         ...(styles === "v1" ? { styles: "v1" as const } : {}),

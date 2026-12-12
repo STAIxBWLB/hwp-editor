@@ -47,6 +47,10 @@ import {
   parsePaperBuildReport,
   PAPER_ANONYMIZE_MIN_VERSION,
   paperAnonymizeVersionSupported,
+  EXPORT_MIN_VERSION,
+  exportBytesMatch,
+  isExportFormat,
+  supportedExportFormats,
   normalizePaperNames,
   parseAnonymizeReport,
   type PaperAnonymizeRequest,
@@ -80,7 +84,7 @@ import { createSessionStore, SessionNotFoundError, type SessionStore } from "./s
 import { assertPaperBuildImages } from "./template-engine.js";
 
 /** Supported actions; the runtime guard and `HwpAction` share this list. */
-const ACTION_LIST = ["form-discovery", "form-bindings", "read", "render", "edit", "compose", "validate", "capabilities", "styles", "paper-inspect", "paper-build", "paper-anonymize", "slots", "fill", "lint", "template", "templates", "create"] as const;
+const ACTION_LIST = ["form-discovery", "form-bindings", "read", "render", "edit", "compose", "validate", "capabilities", "styles", "paper-inspect", "paper-build", "paper-anonymize", "export", "slots", "fill", "lint", "template", "templates", "create"] as const;
 
 /** One supported action name the handler dispatches on. */
 export type HwpAction = (typeof ACTION_LIST)[number];
@@ -725,6 +729,24 @@ export function createHwpEditorHandler(opts: RoutesOptions = {}): HwpEditorHandl
     return json({ report, name: `blind-review${inputExtension}`, dataBase64: toBase64(result.document.data) });
   }
 
+  async function handleExport(req: Request, scope: string): Promise<Response> {
+    if (typeof engine.exportDocument !== "function") throw new HwpCliError("unavailable", `export is unsupported by this host; upgrade the host adapter to agent-hwp ${EXPORT_MIN_VERSION} export support.`);
+    const { document, form } = await formDocument(req);
+    const formats = form.getAll("format");
+    const format = formats[0];
+    if (formats.length !== 1 || !isExportFormat(format)) throw new HwpCliError("bad_request", 'multipart field "format" must be "pdf" or "hwp"; select one export format and retry.');
+    const caps = await engine.capabilities();
+    if (!supportedExportFormats(caps.exportFormats, caps.version).includes(format)) {
+      throw new HwpCliError("unavailable", `${format.toUpperCase()} export requires stable agent-hwp ${EXPORT_MIN_VERSION} or newer and host command support; upgrade the binary and host adapter, then retry.`);
+    }
+    const result = cli !== null
+      ? await cli.exportDocument(document, format, { signal: req.signal, scope })
+      : await engine.exportDocument(document, format);
+    // A host engine's bytes are checked as the CLI engine's are.
+    if (!exportBytesMatch(result.document.data, format)) throw new HwpCliError("failed", `Export did not return a ${format.toUpperCase()} file; check the engine output and retry.`);
+    return json({ name: result.document.name, dataBase64: toBase64(result.document.data), warnings: result.warnings });
+  }
+
   async function handleCapabilities(): Promise<Response> {
     const caps = await engine.capabilities();
     const body: Capabilities = {
@@ -748,6 +770,9 @@ export function createHwpEditorHandler(opts: RoutesOptions = {}): HwpEditorHandl
     // Styles tab enabled and every click refused.
     if (!stylesVersionSupported(caps.version) || typeof engine.styles !== "function") delete body.styles;
     if (!body.paperMethods!.includes("build")) delete body.paperImages;
+    const exportFormats = typeof engine.exportDocument === "function" ? supportedExportFormats(caps.exportFormats, caps.version) : [];
+    if (exportFormats.length > 0) body.exportFormats = exportFormats;
+    else delete body.exportFormats;
     if (caps.formBindings !== "v1" || !formBindingSupported(caps.version) || !engine.discoverForms || !engine.applyFormBindings) delete body.formBindings;
     return json(body);
   }
@@ -914,6 +939,8 @@ export function createHwpEditorHandler(opts: RoutesOptions = {}): HwpEditorHandl
           return await handlePaperBuild(req, scope);
         case "paper-anonymize":
           return await handlePaperAnonymize(req, scope);
+        case "export":
+          return await handleExport(req, scope);
         case "render":
           return await handleRender(req, scope);
         case "edit":

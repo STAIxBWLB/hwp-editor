@@ -513,6 +513,86 @@ describeRealPaperReview("paper build with real agent-hwp >= 2.6.0", () => {
   });
 });
 
+describe("document export", () => {
+  const pdf = "%PDF-1.4\nfake";
+  const warning = "font_resolution/warning/font_substituted count=2";
+  const post = (handler: (req: Request) => Promise<Response>, fields: Record<string, unknown>) =>
+    handler(multipartRequest(`${base}/export`, { file: document, ...fields } as Parameters<typeof multipartRequest>[1]));
+
+  it("runs ahwp convert and returns the bytes with the warnings, host paths removed", async () => {
+    const { bin, log } = createFakeBin({ version: "2.6.0", convert: {
+      output: pdf, stderr: `ahwp: warning: Document write: ${warning}\nprogress @OUT@\nahwp: warning: wrote @OUT@\n`,
+    } });
+    const handler = createHwpEditorHandler({ bin, sessions: false });
+    expect((await (await handler(new Request(`${base}/capabilities`))).json()).exportFormats).toEqual(["pdf", "hwp"]);
+    const response = await post(handler, { format: "pdf" });
+    const body = await response.json();
+    expect(response.status, JSON.stringify(body)).toBe(200);
+    expect(body.name).toBe("source.pdf");
+    expect(Buffer.from(body.dataBase64, "base64").toString()).toBe(pdf);
+    expect(body.warnings).toHaveLength(2);
+    expect(body.warnings[0]).toBe(`Document write: ${warning}`);
+    expect(body.warnings[1]).toMatch(/^wrote <(?:work dir|path)>/);
+    expect(JSON.stringify(body)).not.toContain(tmpdir());
+    expect(log().split("\n")).toContainEqual(expect.stringMatching(/^convert \/.+\/in\.hwpx -o \/.+\/export\.pdf$/));
+  });
+
+  it("refuses an unknown, missing or repeated format before the engine starts", async () => {
+    const { bin, log } = createFakeBin({ version: "2.6.0", convert: { output: pdf } });
+    const handler = createHwpEditorHandler({ bin, sessions: false });
+    for (const fields of [{ format: "docx" }, { format: "../x" }, {}]) {
+      const response = await post(handler, fields);
+      expect(response.status).toBe(400);
+      expect((await response.json()).error.message).toMatch(/"pdf" or "hwp"/);
+    }
+    const form = new FormData();
+    form.append("file", new File([document.data as BlobPart], document.name));
+    form.append("format", "pdf");
+    form.append("format", "hwp");
+    expect((await handler(new Request(`${base}/export`, { method: "POST", body: form }))).status).toBe(400);
+    await expect(createCliEngine({ bin }).exportDocument(document, "docx" as never)).rejects.toMatchObject({ reason: "bad_request" });
+    expect(log()).not.toContain("convert");
+  });
+
+  it("refuses wrong output, a missing file and an engine failure without naming a temp path", async () => {
+    for (const [convert, message] of [
+      [{ output: "PK not a pdf" }, /did not write a PDF file/],
+      [{ output: null }, /wrote no file/],
+      [{ output: null, exitCode: 1, stderr: "ahwp: warning: first\nahwp: command failed: cannot open @OUT@\n" }, /ahwp convert failed: cannot open/],
+      [{ output: null, exitCode: 1 }, /without an engine cause/],
+    ] as const) {
+      const { bin } = createFakeBin({ version: "2.6.0", convert });
+      const response = await post(createHwpEditorHandler({ bin, sessions: false }), { format: "pdf" });
+      const text = await response.text();
+      expect(response.ok).toBe(false);
+      expect(JSON.parse(text).error.message).toMatch(message);
+      expect(text).not.toContain(tmpdir());
+    }
+  });
+
+  it("neither advertises nor runs export on an older engine or a host without the command", async () => {
+    const { bin, log } = createFakeBin({ version: "2.5.0", convert: { output: pdf } });
+    const old = createHwpEditorHandler({ bin, sessions: false });
+    expect(await (await old(new Request(`${base}/capabilities`))).json()).not.toHaveProperty("exportFormats");
+    expect((await post(old, { format: "pdf" })).status).toBe(503);
+    await expect(createCliEngine({ bin }).exportDocument(document, "pdf")).rejects.toMatchObject({ reason: "version" });
+    expect(log()).not.toContain("convert");
+
+    const host = {
+      capabilities: async () => ({ version: "2.6.0", editable: true, formats: ["hwpx"], exportFormats: ["pdf"] }),
+    } as unknown as HwpEngine;
+    const without = createHwpEditorHandler({ engine: host, sessions: false });
+    expect(await (await without(new Request(`${base}/capabilities`))).json()).not.toHaveProperty("exportFormats");
+    expect((await post(without, { format: "pdf" })).status).toBe(503);
+
+    host.exportDocument = vi.fn(async () => ({ document: { name: "x.pdf", data: new Uint8Array([1]) }, warnings: [] }));
+    const lying = createHwpEditorHandler({ engine: host, sessions: false });
+    expect((await (await lying(new Request(`${base}/capabilities`))).json()).exportFormats).toEqual(["pdf"]);
+    expect((await (await post(lying, { format: "pdf" })).json()).error.message).toMatch(/did not return a PDF file/);
+    expect((await post(lying, { format: "hwp" })).status).toBe(503);
+  });
+});
+
 let paperBuildBinaryAvailable = false;
 let paperBuildProbe = "";
 try {
@@ -549,6 +629,13 @@ describeRealPaperBuild("paper build with real agent-hwp >= 2.6.0", () => {
     expect(built.document.length).toBeGreaterThan(0);
     expect(built.report.contract).toBe("paper-build-report-v1");
     expect(built.report.variant).toBe("final");
+
+    const pdf = await engine.exportDocument({ name: "paper-final.hwp", data: built.document }, "pdf");
+    expect(pdf.document.name).toBe("paper-final.pdf");
+    expect(Buffer.from(pdf.document.data).subarray(0, 5).toString()).toBe("%PDF-");
+    const hwp = await engine.exportDocument(handle, "hwp");
+    expect(hwp.document.name).toBe("paper-template-demo.hwp");
+    expect((await engine.read(hwp.document)).segments.length).toBeGreaterThan(0);
   });
 
   it("embeds an uploaded figure and resolves captions and references", async () => {
