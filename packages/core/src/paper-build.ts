@@ -1,3 +1,4 @@
+import { Marked, type Token } from "marked";
 import { parseDocument, stringify } from "yaml";
 import { isImageAssetName } from "./assets.js";
 import type { DocumentHandle, ImageAsset } from "./engine.js";
@@ -304,40 +305,28 @@ export function paperImageReferences(manuscript: string): PaperImageReferences {
 const LABEL_ID = /^[A-Za-z0-9_.:-]*[A-Za-z0-9]$/;
 export type PaperLabelKind = "fig" | "tbl" | "eq" | "sec";
 
-const CONTAINER = /^(?:[ \t]*(?:>|(?:[-+*]|\d{1,9}[.)])(?=[ \t])))*[ \t]*/;
-/** A code span may cross lines, but not a blank line or a heading. */
-const CODE_SPAN = /(?<![`\\])(`+)(?!`)(?:(?!\n(?:[ \t]*\n| {0,3}#{1,6}[ \t]))[\s\S])*?(?<!`)\1(?!`)/g;
-
-/**
- * The Markdown with code blanked out, because the engine reads no label there.
- * ponytail: follows fences line by line, not a Markdown parser. A quote or list
- * that ends inside an unclosed fence does not end the fence, and raw HTML is
- * kept; use a parser if that matters.
- */
-function withoutCode(markdown: string): string {
-  let fence: { mark: string; indent: number } | null = null;
-  let list = false;
-  return markdown.split(/\r?\n/).map(line => {
-    if (fence !== null) {
-      const close = /^([ \t>]*)(`+|~+)[ \t]*$/.exec(line);
-      if (close !== null && close[2]!.startsWith(fence.mark) && close[1]!.length < fence.indent + 4) fence = null;
-      return "";
-    }
-    const lead = CONTAINER.exec(line)![0];
-    if (/[-+*.)]/.test(lead)) list = true;
-    else if (line !== "" && lead === "") list = false;
-    // Four spaces outside a list are an indented code block, so a fence there is text.
-    if (!list && /^(?: {4}| {0,3}\t)/.test(line)) return "";
-    const open = /^(?:`{3,}(?=[^`]*$)|~{3,})/.exec(line.slice(lead.length));
-    if (open === null) return line;
-    fence = { mark: open[0], indent: lead.length };
-    return "";
-  }).join("\n").replace(CODE_SPAN, "");
+/** The token's Markdown, with code and raw HTML replaced by NUL: the engine reads no label there. */
+function withoutCode(token: Token): string {
+  if (token.type === "code" || token.type === "codespan" || token.type === "html") return "\0";
+  const children: Token[] = token.type === "list" ? token.items
+    : token.type === "table" ? [...token.header, ...token.rows.flat()].flatMap(cell => cell.tokens)
+    : "tokens" in token ? token.tokens ?? [] : [];
+  const text = children.map(withoutCode).join("");
+  return text.includes("\0") ? text : token.raw;
 }
 
 /** Labels defined in the manuscript outside code, as `kind:id`, in document order without repeats. */
 export function paperLabels(manuscript: string): string[] {
-  return [...new Set([...withoutCode(manuscript).matchAll(/\{#((?:fig|tbl|eq|sec):[A-Za-z0-9_.:-]+)(?=[\s}])/g)].map(match => match[1]!))];
+  let text: string;
+  try {
+    // A private instance, so options that a host sets on the shared `marked` do not apply.
+    text = new Marked().lexer(manuscript).map(withoutCode).join("");
+  } catch (error) {
+    // marked recurses per quote or list level, and this runs while the author types.
+    if (error instanceof RangeError) return [];
+    throw error;
+  }
+  return [...new Set([...text.matchAll(/\{#((?:fig|tbl|eq|sec):[A-Za-z0-9_.:-]+)(?=[\s}])/g)].map(match => match[1]!))];
 }
 
 /**

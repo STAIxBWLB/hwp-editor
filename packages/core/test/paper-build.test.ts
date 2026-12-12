@@ -149,14 +149,50 @@ describe("paper captions and labels", () => {
       expect(paperLabels(`${text}![a](a.png){#fig:real}\n# B {#sec:b}\n`)).toEqual(["fig:real", "sec:b"]);
     }
     expect(paperLabels("stray `\n# H {#sec:h} `x`\n\n`\n\n{#fig:z} `")).toEqual(["sec:h", "fig:z"]);
-    // Each case was checked against ahwp 2.6.0: the engine reads the label only where this lists it.
-    const figure = "![a](a.png){#fig:x}";
-    for (const [text, listed] of [
-      ["```\n```~~~\n@\n```", false], ["```\n    ```\n@\n```", false], ["````\n```\n@\n````", false],
-      ["- a\n\n      ```\n      @\n      ```", false], ["> ```\n> @\n> ```", false], ["para\n\n    @", false],
-      ["a `two\n@` b", false], ["> @", true], ["- @", true], ["- a\n\n  @", true], ["para\n\n    ```\n\n@", true],
-    ] as const) expect(paperLabels(text.replace("@", figure)), text).toEqual(listed ? ["fig:x"] : []);
     expect(paperLabels("{#fig:a}\n```\n{#fig:open}")).toEqual(["fig:a"]);
+  });
+
+  // `@` stands for a labelled figure. ahwp 2.6.0 built each body: it resolves a reference to the figure only where one is listed here.
+  it("lists a figure label exactly where the engine reads it", () => {
+    const labels = (text: string) => paperLabels(text.replace("@", "![a](a.png){#fig:x}"));
+    for (const text of [
+      "> @",
+      "- @",
+      "- a\n\n  @",
+      "para\n\n    ```\n\n@",
+      "- a\n\n\n    @",
+      "- a\n- b\n\n    @",
+      "1. a\n\n    @",
+      "- ```\n  x\n\n@",
+      "> ```\n> x\n\n@",
+      "<div>\n\n@\n\n</div>",
+      "para\n    @",
+      "a \\`b @ c`",
+      "a `b\n\n@ c`",
+      "``` a`b\n@\n```",
+      "- a\n\n\t@",
+    ]) expect(labels(text), text).toEqual(["fig:x"]);
+    for (const text of [
+      "```\n```~~~\n@\n```",
+      "```\n    ```\n@\n```",
+      "````\n```\n@\n````",
+      "- a\n\n      ```\n      @\n      ```",
+      "> ```\n> @\n> ```",
+      "para\n\n    @",
+      "a `two\n@` b",
+      "- a\n\n      @",
+      "- a\n\n  para\n\n      @",
+      "1. a\n\n        @",
+      "- a\n\npara\n\n    @",
+      "- ```\n  @\n  ```",
+      "<!--\n@\n-->",
+      "<div>\n@\n</div>",
+      "``a ` @ `` b",
+      "~~~ `x`\n@\n~~~",
+      "\t@",
+    ]) expect(labels(text), text).toEqual([]);
+    expect(paperLabels("![a](a.png){#fig:_a_.b} `x`")).toEqual(["fig:_a_.b"]);
+    expect(paperLabels("> ".repeat(50_000) + "a")).toEqual([]);
   });
 
   it("refuses input the engine would drop or read differently", () => {
