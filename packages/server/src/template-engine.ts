@@ -232,7 +232,8 @@ function redactNames(text: string, names: readonly string[]): string {
   return names.reduce((safe, name) => name === "" ? safe : safe.split(name).join("[redacted]"), text);
 }
 
-const WARNING_HEAD = /^ahwp: warning:\s*/u;
+/** The engine prints this word in the host's `locale`. */
+const WARNING_HEAD = /^ahwp: (?:warning|경고):\s*/u;
 
 /** The engine's own cause with host paths removed: its error line, or else its first line that is not a warning. */
 function engineCause(stderr: string, dir: string): string | undefined {

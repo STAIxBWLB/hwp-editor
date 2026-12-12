@@ -537,6 +537,11 @@ describe("document export", () => {
     expect(log().split("\n")).toContainEqual(expect.stringMatching(/^convert \/.+\/in\.hwpx -o \/.+\/export\.pdf$/));
   });
 
+  it("keeps the warnings of an engine that runs in Korean", async () => {
+    const { bin } = createFakeBin({ version: "2.6.0", convert: { output: pdf, stderr: `ahwp: 경고: 문서 저장: ${warning}\n` } });
+    expect((await createCliEngine({ bin, locale: "ko" }).exportDocument(document, "pdf")).warnings).toEqual([`문서 저장: ${warning}`]);
+  });
+
   it("refuses an unknown, missing or repeated format before the engine starts", async () => {
     const { bin, log } = createFakeBin({ version: "2.6.0", convert: { output: pdf } });
     const handler = createHwpEditorHandler({ bin, sessions: false });

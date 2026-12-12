@@ -304,12 +304,14 @@ export function paperImageReferences(manuscript: string): PaperImageReferences {
 const LABEL_ID = /^[A-Za-z0-9_.:-]*[A-Za-z0-9]$/;
 export type PaperLabelKind = "fig" | "tbl" | "eq" | "sec";
 
-/** Fenced code blocks (an unclosed one runs to the end), then code spans: the engine reads no label there. */
-const CODE = /^ {0,3}(`{3,}(?!.*`)|~{3,}(?!~)).*\r?\n(?:[\s\S]*?^ {0,3}\1[`~]*[ \t]*\r?$|[\s\S]*)|(?<!`)(`+)(?!`).*?(?<!`)\2(?!`)/gm;
+// The engine reads no label in code. An unclosed fence runs to the end; a code
+// span may cross lines, but not a blank line or a heading.
+const CODE_FENCE = /^ {0,3}(`{3,}(?!.*`)|~{3,}(?!~)).*\r?\n(?:[\s\S]*?^ {0,3}\1[`~]*[ \t]*\r?$|[\s\S]*)/gm;
+const CODE_SPAN = /(?<![`\\])(`+)(?!`)(?:(?!\n(?:[ \t]*\r?\n| {0,3}#{1,6}[ \t]))[\s\S])*?(?<!`)\1(?!`)/g;
 
 /** Labels defined in the manuscript outside code, as `kind:id`, in document order without repeats. */
 export function paperLabels(manuscript: string): string[] {
-  return [...new Set([...manuscript.replace(CODE, "").matchAll(/\{#((?:fig|tbl|eq|sec):[A-Za-z0-9_.:-]+)(?=[\s}])/g)].map(match => match[1]!))];
+  return [...new Set([...manuscript.replace(CODE_FENCE, "\n").replace(CODE_SPAN, "").matchAll(/\{#((?:fig|tbl|eq|sec):[A-Za-z0-9_.:-]+)(?=[\s}])/g)].map(match => match[1]!))];
 }
 
 /**
