@@ -140,6 +140,12 @@ export interface RoutesOptions {
    */
   locale?: string;
   /**
+   * Convenience for the default engine: largest document read back from the
+   * engine, in bytes; defaults to 104857600 (100 MiB). A larger one fails the
+   * request before it is read into memory.
+   */
+  maxDocumentBytes?: number;
+  /**
    * Largest request admitted, in bytes; defaults to 52428800 (50 MiB).
    * The figure is the WHOLE request envelope — multipart boundaries, field
    * names and part headers included — not the document alone, because it is
@@ -475,6 +481,7 @@ export function createHwpEditorHandler(opts: RoutesOptions = {}): HwpEditorHandl
     ...(opts.bin === undefined ? {} : { bin: opts.bin }),
     ...(opts.timeoutMs === undefined ? {} : { timeoutMs: opts.timeoutMs }),
     ...(opts.locale === undefined ? {} : { locale: opts.locale }),
+    ...(opts.maxDocumentBytes === undefined ? {} : { maxDocumentBytes: opts.maxDocumentBytes }),
   });
   // Resolved once, here, and nowhere else: every handler that spawns needs
   // the same narrowing to pass per-call options, and a second `"describe" in

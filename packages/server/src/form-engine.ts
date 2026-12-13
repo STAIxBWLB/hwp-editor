@@ -10,6 +10,8 @@ interface Dependencies {
   version(): Promise<string>;
   work<T>(fn: (dir: string) => Promise<T>): Promise<T>;
   stage(dir: string, document: DocumentHandle): Promise<string>;
+  /** Reads a document the engine wrote; refuses one over the host limit. */
+  readOutput(file: string): Promise<Uint8Array>;
   run(args: string[], call?: CliCallOptions): Promise<string>;
 }
 
@@ -71,7 +73,7 @@ export function createFormCommands(deps: Dependencies) {
         const parsedReceipt = parse(await readFile(receipt, "utf8"), parseFormReceipt);
         const parsedPreview = parse(await readFile(preview, "utf8"), parseFormPreview);
         if (parsedReceipt.published !== (options.dryRun !== true)) throw new HwpCliError("failed", "Form publication receipt disagrees with requested mode; rediscover targets and retry.");
-        return { receipt: parsedReceipt, preview: parsedPreview, ...(options.dryRun === true ? {} : { document: { name: safeName, data: new Uint8Array(await readFile(output)) } }) };
+        return { receipt: parsedReceipt, preview: parsedPreview, ...(options.dryRun === true ? {} : { document: { name: safeName, data: await deps.readOutput(output) } }) };
       });
     },
   };
