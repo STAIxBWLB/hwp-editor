@@ -31,6 +31,17 @@ interface PaperDependencies extends Dependencies {
   runDetailed(args: string[], call?: CliCallOptions): Promise<{ stdout: string; stderr: string; code: number }>;
 }
 
+async function inspectMap(deps: Dependencies, input: string, call?: CliCallOptions): Promise<PaperMapV1> {
+  const stdout = await deps.run(["paper", "inspect", input, "--json"], call);
+  try {
+    return parsePaperMap(JSON.parse(stdout));
+  } catch (error) {
+    throw new HwpCliError("failed", error instanceof SyntaxError
+      ? `ahwp paper inspect returned invalid JSON; check ahwp --version, use agent-hwp ${PAPER_MIN_VERSION} or newer, and retry.`
+      : error instanceof Error ? error.message : `Invalid paper map; upgrade to agent-hwp ${PAPER_MIN_VERSION} and retry.`);
+  }
+}
+
 function bad(message: string): never {
   throw new HwpCliError("bad_request", message);
 }
@@ -210,7 +221,7 @@ export function createTemplateCommands(deps: Dependencies) {
           await writeFile(venueFile, JSON.stringify(venue), { mode: 0o600 });
           // The engine needs the roles of a built document. Inspecting it finds only the roles
           // that the style names show, so a map with the author's own assignments comes first.
-          await writeFile(mapFile, map !== undefined ? JSON.stringify(map) : await deps.run(["paper", "inspect", input, "--json"], call), { mode: 0o600 });
+          await writeFile(mapFile, map !== undefined ? JSON.stringify(map) : JSON.stringify(await inspectMap(deps, input, call)), { mode: 0o600 });
           venueArgs.push("--venue", venueFile, "--variant", variant, "--map", mapFile);
         }
         return parse("lint", await deps.run(["lint", input, "--json", "--profile", profile, ...venueArgs], call), raw => {
@@ -291,14 +302,7 @@ export function createPaperCommands(deps: PaperDependencies) {
       await requireVersion();
       return deps.work(async dir => {
         const input = await deps.stage(dir, document);
-        const stdout = await deps.run(["paper", "inspect", input, "--json"], call);
-        try {
-          return parsePaperMap(JSON.parse(stdout));
-        } catch (error) {
-          throw new HwpCliError("failed", error instanceof SyntaxError
-            ? `ahwp paper inspect returned invalid JSON; check ahwp --version, use agent-hwp ${PAPER_MIN_VERSION} or newer, and retry.`
-            : error instanceof Error ? error.message : `Invalid paper map; upgrade to agent-hwp ${PAPER_MIN_VERSION} and retry.`);
-        }
+        return inspectMap(deps, input, call);
       });
     },
     async paperBuild(request: PaperBuildRequest, call?: CliCallOptions): Promise<PaperBuildResult> {

@@ -1529,7 +1529,10 @@ export function createCliEngine(opts: CliEngineOptions = {}): CliEngine {
     async run(args, call) {
       const command = args[0] ?? "template";
       const failureMessage = (stderr: string): string => {
-        if (command === "paper" || args.includes("--venue")) {
+        if (command === "paper") {
+          return `ahwp paper inspect could not read the roles of this document for the venue lint: ${engineCause(stderr) ?? "no engine cause"}. Check that it opens with ahwp info, then retry with agent-hwp ${PAPER_BUILD_MIN_VERSION}.`;
+        }
+        if (args.includes("--venue")) {
           return `ahwp lint could not check this document against the venue profile: ${engineCause(stderr) ?? "no engine cause"}. Open a document that paper build wrote, correct the profile, then retry with agent-hwp ${PAPER_BUILD_MIN_VERSION}.`;
         }
         if (command === "slots" || command === "fields") {

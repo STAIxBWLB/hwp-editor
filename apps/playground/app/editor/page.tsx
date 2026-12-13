@@ -16,6 +16,8 @@ import "@hwp-editor/react/style.css";
 import venueProfile from "../../manuscripts/venue-profile-demo.json";
 
 const engine = createHttpEngine("/api/hwp-editor");
+/** The server's default request cap, checked before the file is read into memory. */
+const MAX_DOCUMENT_BYTES = 50 * 1024 * 1024;
 const venueProfiles = [parseVenueProfile(venueProfile)];
 
 function download(name: string, data: BlobPart, type = "application/octet-stream"): void {
@@ -71,6 +73,7 @@ export default function EditorPage() {
     const selectedFile = input.files?.[0];
     if (selectedFile === undefined) return;
     try {
+      if (selectedFile.size > MAX_DOCUMENT_BYTES) throw new Error("This document is larger than 50 MiB, which the server refuses; choose a smaller one.");
       const data = new Uint8Array(await selectedFile.arrayBuffer());
       setFile({ name: selectedFile.name, data });
       setSelected("");

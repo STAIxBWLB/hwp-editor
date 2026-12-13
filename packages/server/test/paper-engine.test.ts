@@ -722,6 +722,18 @@ describe("venue lint", () => {
     await expect(createCliEngine({ bin }).lint(document, { venue, variant: "final" })).rejects.toThrow(/venue profile: --map 파일이 유효하지 않습니다/);
   });
 
+  it("stops before the lint when the document gives no usable map", async () => {
+    for (const [fake, message] of [
+      [{ mode: "fail" }, /paper inspect could not read the roles of this document/],
+      [{ stdout: "{" }, /paper inspect returned invalid JSON/],
+      [{ stdout: JSON.stringify({ ...map, contract: "paper-map-v2" }) }, /Invalid paper map: contract/],
+    ] as const) {
+      const { bin, log } = createFakeBin({ version: "2.7.0", failTemplateCommand: "create", ...fake });
+      await expect(createCliEngine({ bin }).lint(document, { venue, variant: "final" })).rejects.toThrow(message);
+      expect(log()).not.toMatch(/^lint /m);
+    }
+  });
+
   it("needs agent-hwp 2.7.0 and an engine that advertises it", async () => {
     const { bin, log } = createFakeBin({ version: "2.6.0", stdout: JSON.stringify(map) });
     await expect(createCliEngine({ bin }).lint(document, { venue, variant: "final" })).rejects.toThrow(/agent-hwp >= 2\.7\.0/);
