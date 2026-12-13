@@ -51,6 +51,7 @@ import type { InsertPosition } from "./ComponentsPanel.js";
 import { classifiedRefusalMessage, componentFailure, insertionFailure, insertionPreflight, listEngineRefusal } from "./components-support.js";
 import { pendingKindKey, pendingTargetLabel } from "./pending-ops.js";
 import { ErrorLine } from "./ErrorLine.js";
+import { useMounted } from "./mounted.js";
 import { engineFailedWithoutCause, engineStoppedWithoutDiagnostic, toEditorError } from "./errors.js";
 import { createT } from "./messages.js";
 import type { HwpEditorMessages, Locale } from "./messages.js";
@@ -280,14 +281,17 @@ export const HwpEditor = forwardRef<HwpEditorHandle, HwpEditorProps>(
      * validate) against the same document, which is worst on exactly the
      * multi-megabyte documents BUG-06's chunked codec was added to serve.
      */
-    const cbRef = useRef({ onReady, onError, onChange, onDirtyChange, onPaperMap, onPaperBuild, onPaperManuscript, onPaperAnonymize, onPaperExport });
+    const callbacks = { onReady, onError, onChange, onDirtyChange, onPaperMap, onPaperBuild, onPaperManuscript, onPaperAnonymize, onPaperExport };
+    const cbRef = useRef(callbacks);
     // No dependency array on purpose: this runs after EVERY render, so a
     // dispatcher fired later always reaches the host's latest identity rather
     // than a mount-time closure. Declared above the load effect because React
-    // runs a component's effects in declaration order.
+    // runs a component's effects in declaration order. The insertion effect
+    // below publishes earlier where the commit keeps the document.
     useEffect(() => {
-      cbRef.current = { onReady, onError, onChange, onDirtyChange, onPaperMap, onPaperBuild, onPaperManuscript, onPaperAnonymize, onPaperExport };
+      cbRef.current = callbacks;
     });
+    const mounted = useMounted();
 
     // Forward-only dispatchers, stable for the component's lifetime. They
     // pass the argument by reference and return nothing: no wrapping, no
@@ -645,11 +649,15 @@ export const HwpEditor = forwardRef<HwpEditorHandle, HwpEditorProps>(
       if (dropped > 0) noteNotice(t("components.insertedOpsDropped", { count: dropped }));
     }, [envelope, insertedHidden, noteNotice, store, t]);
 
-    // Only a record, in the commit itself. Unlike a layout effect it is silent
-    // in a React 18 server render.
+    // Only records, in the commit itself. Unlike a layout effect it is silent
+    // in a React 18 server render. A commit that brings another document leaves
+    // the callbacks to the passive effect: an edit or an export that ends in
+    // between belongs to the document before, and so do its callbacks.
     useInsertionEffect(() => {
-      committedInput.current = { engine, file };
-    }, [engine, file]);
+      const committed = committedInput.current;
+      if (committed.engine === engine && committed.file === file) cbRef.current = callbacks;
+      else committedInput.current = { engine, file };
+    });
 
     // Load the document whenever the engine/file pair changes.
     useEffect(() => {
@@ -686,8 +694,9 @@ export const HwpEditor = forwardRef<HwpEditorHandle, HwpEditorProps>(
             engine.render(file, RENDER_SVG),
             engine.validate(file).catch(() => null),
           ]);
-          // `loadEpoch()`: the host can commit another file before this effect is cleaned up.
-          if (cancelled || generation !== loadEpoch()) return;
+          // `mounted` and `loadEpoch()`: the host can remove this editor or
+          // commit another file before this effect is cleaned up.
+          if (cancelled || !mounted.current || generation !== loadEpoch()) return;
           setCapabilities(caps);
           setEnvelope(nextEnvelope);
           setValidation(report);
@@ -711,7 +720,7 @@ export const HwpEditor = forwardRef<HwpEditorHandle, HwpEditorProps>(
           // keyed on envelope/pages would re-fire after every apply and undo.
           emitReady(file);
         } catch (e) {
-          if (cancelled || generation !== loadEpoch()) return;
+          if (cancelled || !mounted.current || generation !== loadEpoch()) return;
           // A failed load keeps the previous document, and it is the one the
           // editor still shows: refusing every replacement afterwards would
           // leave the surface stuck with no way out but a new file.
@@ -1803,7 +1812,7 @@ export const HwpEditor = forwardRef<HwpEditorHandle, HwpEditorProps>(
                       engine.capabilities(),
                       engine.validate(document).catch(() => null),
                     ]);
-                    if (generation !== loadGeneration.current) return;
+                    if (!mounted.current || generation !== loadGeneration.current) return;
                     // The generation still matches, so no load is in flight:
                     // the guard opens here even when the surface went
                     // read-only during the read, which is a refusal to show
@@ -1832,7 +1841,7 @@ export const HwpEditor = forwardRef<HwpEditorHandle, HwpEditorProps>(
                   } catch (e) {
                     // Covers the render AFTER a successful compose; the
                     // compose call itself fails inside ComposePanel.
-                    if (generation !== loadGeneration.current) return;
+                    if (!mounted.current || generation !== loadGeneration.current) return;
                     // The composed file reaches the editor through `file`
                     // anyway, so a failed read here must not leave every
                     // replacement refused as if a load were still running.

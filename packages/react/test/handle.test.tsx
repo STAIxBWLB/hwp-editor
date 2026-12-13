@@ -185,9 +185,9 @@ describe("onReady", () => {
     expect(onReady).toHaveBeenLastCalledWith(other);
   });
 
-  it("delivers nothing from a load that ends right after the commit of the next file", async () => {
+  it("delivers nothing from a load that ends right after the commit of the next file or editor", async () => {
     const env = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
-    for (const next of [other, null]) for (const fails of [false, true]) {
+    for (const next of [other, null]) for (const fails of [false, true]) for (const keyed of [false, true]) {
       const engine = createMockEngine();
       const pages = engine.render.bind(engine);
       let settle!: () => void;
@@ -204,7 +204,7 @@ describe("onReady", () => {
         show = setCurrent;
         // Ends the old load in the commit, before the passive effects that cancel it.
         useLayoutEffect(() => { if (current !== file) { settle(); settled(); } }, [current]);
-        return <HwpEditor engine={engine} file={current} onReady={ready => onReady(current, ready)} onError={error => onError(current, error)} />;
+        return <HwpEditor key={keyed ? current?.name ?? "none" : undefined} engine={engine} file={current} onReady={ready => onReady(current, ready)} onError={error => onError(current, error)} />;
       };
       render(<Host />);
       await waitFor(() => expect(started).toHaveBeenCalled());
@@ -772,6 +772,60 @@ describe("loads and the host's commits", () => {
     expect(screen.getByText(pending(1))).toBeTruthy();
     expect(engine.calls.read).toHaveLength(1);
     expect(onReady).toHaveBeenCalledTimes(1);
+  });
+
+  it("reports a load that ends while a Suspense boundary hides the editor", async () => {
+    for (const fails of [false, true]) {
+      const engine = createMockEngine();
+      const read = engine.read.bind(engine);
+      let settle!: () => void;
+      const gate = new Promise<void>((resolve, reject) => { settle = () => { if (fails) reject(new Error("broken")); else resolve(); }; });
+      engine.read = async (...args) => { await gate; return read(...args); };
+      const onReady = vi.fn(), onError = vi.fn();
+      const never = new Promise<void>(() => {});
+      const Waiting = ({ on }: { on: boolean }) => { if (on) throw never; return null; };
+      const Host = ({ hidden }: { hidden: boolean }) => (
+        <Suspense fallback={<p>hidden</p>}>
+          <HwpEditor engine={engine} file={file} onReady={onReady} onError={onError} />
+          <Waiting on={hidden} />
+        </Suspense>
+      );
+      const view = render(<Host hidden={false} />);
+      await waitFor(() => expect(engine.calls.render).toBe(1));
+      view.rerender(<Host hidden />);
+      expect(await screen.findByText("hidden")).toBeTruthy();
+      await act(async () => settle());
+      expect(onReady).toHaveBeenCalledTimes(fails ? 0 : 1);
+      expect(onError).toHaveBeenCalledTimes(fails ? 1 : 0);
+      cleanup();
+    }
+  });
+
+  it("never reports an edit of the document before to the callbacks of the next one", async () => {
+    const env = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+    const engine = createMockEngine();
+    const validate = engine.validate.bind(engine);
+    const onChange = vi.fn();
+    let settle: (() => void) | undefined, show!: (file: DocumentHandle) => void;
+    const Host = () => {
+      const [current, setCurrent] = useState(file);
+      show = setCurrent;
+      useLayoutEffect(() => { if (current !== file) settle?.(); }, [current]);
+      return <HwpEditor engine={engine} file={current} onChange={() => onChange(current.name)} />;
+    };
+    render(<Host />);
+    await queueReplace();
+    engine.validate = (...args) => new Promise(resolve => { settle = () => void validate(...args).then(resolve); });
+    fireEvent.click(screen.getByRole("button", { name: en["toolbar.applyWithCount"]({ count: 1 }) }));
+    await waitFor(() => expect(settle).toBeDefined());
+    engine.validate = validate;
+    env.IS_REACT_ACT_ENVIRONMENT = false;
+    try {
+      show(other);
+      await new Promise(done => setTimeout(done, 100));
+    } finally { env.IS_REACT_ACT_ENVIRONMENT = true; }
+    // React 18 starts the next load first and drops the edit; React 19 reports it to its own document's callback.
+    expect(onChange).not.toHaveBeenCalledWith(other.name);
   });
 
   it("reports a replacement to the callbacks that came with it", async () => {

@@ -8,6 +8,7 @@ import type { DocumentHandle, ImageAsset, PaperMapV1 } from "@hwp-editor/core";
 import { ErrorLine } from "./ErrorLine.js";
 import { toEditorError } from "./errors.js";
 import { useHwpEditorContext } from "./context.js";
+import { useMounted } from "./mounted.js";
 import { EquationInsert } from "./EquationInsert.js";
 import { ReferencesPanel } from "./ReferencesPanel.js";
 
@@ -122,7 +123,7 @@ export function PaperBodyEditor({
   const textarea = useRef<HTMLTextAreaElement>(null);
   const touched = useRef(false);
   const nextCursor = useRef<number | null>(null);
-  const mounted = useRef(false);
+  const mounted = useMounted();
   const [reference, setReference] = useState("");
   const [reading, setReading] = useState(false);
   const [error, setError] = useState<ReturnType<typeof toEditorError> | null>(null);
@@ -134,10 +135,7 @@ export function PaperBodyEditor({
     if (pending.current) onReading(-1);
     pending.current = false;
   };
-  useEffect(() => {
-    mounted.current = true;
-    return () => { mounted.current = false; endReading(); };
-  }, []);
+  useEffect(() => endReading, []);
   useLayoutEffect(() => {
     const cursor = nextCursor.current;
     if (cursor === null) return;

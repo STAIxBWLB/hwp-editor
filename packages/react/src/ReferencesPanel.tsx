@@ -5,6 +5,7 @@ import type { DocumentHandle } from "@hwp-editor/core";
 import { ErrorLine } from "./ErrorLine.js";
 import { toEditorError } from "./errors.js";
 import { useHwpEditorContext } from "./context.js";
+import { useMounted } from "./mounted.js";
 
 export interface ReferencesPanelProps {
   /** Markdown body, read only to notice citations that have no bibliography. */
@@ -23,6 +24,7 @@ export function ReferencesPanel({ body, bibliography, supported, onChange, onIns
   const idPrefix = useId();
   // Only the newest pick of a mounted panel may report its file.
   const pick = useRef(0);
+  const mounted = useMounted();
   const reading = useRef(false);
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState("");
@@ -68,9 +70,9 @@ export function ReferencesPanel({ body, bibliography, supported, onChange, onIns
       } catch (cause) {
         throw new Error(`${file.name}: ${reason}`, { cause });
       }
-      if (pick.current === current) { setQuery(""); onChange(next); }
+      if (mounted.current && pick.current === current) { setQuery(""); onChange(next); }
     } catch (failure) {
-      if (pick.current === current) { setError(toEditorError(failure)); onError?.(failure); }
+      if (mounted.current && pick.current === current) { setError(toEditorError(failure)); onError?.(failure); }
     } finally {
       input.value = "";
       if (pick.current === current) retirePick();
