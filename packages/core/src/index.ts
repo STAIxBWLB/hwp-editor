@@ -17,6 +17,7 @@ export type {
 export {
   PAPER_ANONYMIZE_MIN_VERSION,
   PAPER_ANONYMIZE_ROLES,
+  blindReviewCopy,
   normalizePaperNames,
   paperAnonymizeVersionSupported,
   parseAnonymizeReport,
@@ -36,6 +37,7 @@ export {
   MAX_BIBLIOGRAPHY_BYTES,
   PAPER_FEATURES,
   bibliographyEntries,
+  reservedCitationKeys,
   bibliographyExtension,
   citationKeySupported,
   unsupportedCitationKeys,

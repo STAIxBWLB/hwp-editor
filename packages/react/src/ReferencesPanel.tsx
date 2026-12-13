@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { ChangeEvent, JSX } from "react";
-import { BIBLIOGRAPHY_EXTENSIONS, bibliographyEntries, MAX_BIBLIOGRAPHY_BYTES, unsupportedCitationKeys } from "@hwp-editor/core";
+import { BIBLIOGRAPHY_EXTENSIONS, bibliographyEntries, MAX_BIBLIOGRAPHY_BYTES, reservedCitationKeys, unsupportedCitationKeys } from "@hwp-editor/core";
 import type { DocumentHandle } from "@hwp-editor/core";
 import { ErrorLine } from "./ErrorLine.js";
 import { toEditorError } from "./errors.js";
@@ -30,6 +30,7 @@ export function ReferencesPanel({ body, bibliography, supported, onChange, onIns
   // Read once in `attach`, so a file that reaches this line parses.
   const entries = useMemo(() => bibliography === null ? [] : bibliographyEntries(bibliography), [bibliography]);
   const refused = useMemo(() => bibliography === null ? [] : unsupportedCitationKeys(bibliography), [bibliography]);
+  const reserved = useMemo(() => bibliography === null ? [] : reservedCitationKeys(bibliography), [bibliography]);
   // As a JSON string with its white space spelled out, so no two keys read the same.
   const quoted = refused.map(id => JSON.stringify(id).replace(/(?! )[\p{White_Space}\p{Cc}]/gu, space => `\\u${space.charCodeAt(0).toString(16).padStart(4, "0")}`));
   const needle = query.trim().toLowerCase();
@@ -55,13 +56,17 @@ export function ReferencesPanel({ body, bibliography, supported, onChange, onIns
     onReading(1);
     try {
       let next: DocumentHandle;
+      let reason = t("paper.bibliographyInvalid", { miB: MAX_BIBLIOGRAPHY_BYTES / (1024 * 1024) });
       try {
         if (file.size > MAX_BIBLIOGRAPHY_BYTES) throw new Error("too large");
         next = { name: file.name, data: new Uint8Array(await file.arrayBuffer()) };
         // A file with only refused ids attaches too, so the hint can name them.
-        if (bibliographyEntries(next).length === 0 && unsupportedCitationKeys(next).length === 0) throw new Error("no entries");
+        if (bibliographyEntries(next).length === 0 && unsupportedCitationKeys(next).length === 0) {
+          if (reservedCitationKeys(next).length > 0) reason = t("paper.bibliographyReserved");
+          throw new Error("no entry to cite");
+        }
       } catch (cause) {
-        throw new Error(`${file.name}: ${t("paper.bibliographyInvalid", { miB: MAX_BIBLIOGRAPHY_BYTES / (1024 * 1024) })}`, { cause });
+        throw new Error(`${file.name}: ${reason}`, { cause });
       }
       if (pick.current === current) { setQuery(""); onChange(next); }
     } catch (failure) {
@@ -98,6 +103,10 @@ export function ReferencesPanel({ body, bibliography, supported, onChange, onIns
             <p className="hwped-hint hwped-keys" role="status">
               {t("paper.citationKeysRefused", { count: refused.length, keys: quoted.slice(0, 10).join(", ") + (refused.length > 10 ? ", ..." : "") })}
             </p>
+          )}
+          {/* Valid characters alone would not make these entries citable. */}
+          {entries.length === 0 && refused.every(id => reserved.includes(id)) && (
+            <p className="hwped-hint" role="status">{t("paper.bibliographyReserved")}</p>
           )}
           {refused.length > 10 && (
             <details className="hwped-hint hwped-keys">

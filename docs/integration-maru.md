@@ -42,6 +42,10 @@ Payloads mirror `packages/core/src/protocol.ts`, with two Tauri deltas:
   already on disk (relative paths resolve against `workspaceRoot`, with an
   escape guard), `{ name, dataBase64 }` otherwise. Paths are preferred —
   base64 only when the document is in-memory.
+- The client refuses a returned document without a `name` or with a name that is
+  a path. It accepts names that only Windows reserves, such as `NUL.hwpx` or
+  `a.hwpx:b.hwpx`, because they are plain file names elsewhere. The save step of
+  a Windows host must refuse them.
 - The client queries `hwped_capabilities` before each edit. If `editOps` is
   `"v1"`, it serializes `EditOp[]` with `opsToJson`, parses that JSON into an
   array and sends it as `ops`. Other hosts receive only `opsArgv`, generated

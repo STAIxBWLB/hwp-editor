@@ -1,8 +1,18 @@
 import type { DocumentHandle } from "./engine.js";
 import type { PaperMapV1 } from "./paper.js";
+import { sniffDocumentFormat } from "./segments.js";
 
 /** Blind-review scanning and copy generation require stable agent-hwp 2.6.0. */
 export const PAPER_ANONYMIZE_MIN_VERSION = "2.6.0";
+
+/** The copy under a neutral name. Never the host's name: it can be the source's, with an author in it. */
+export function blindReviewCopy(data: Uint8Array): DocumentHandle {
+  const format = sniffDocumentFormat(data);
+  if (format === null) {
+    throw new Error("Invalid paper anonymize response: the returned file is not HWP or HWPX; upgrade the host adapter to the agent-hwp 2.6.0 anonymize-report-v1 API and retry.");
+  }
+  return { name: `blind-review.${format}`, data };
+}
 
 export const PAPER_ANONYMIZE_ROLES = [
   "author", "author_en", "affiliation", "affiliation_en", "acknowledgement", "bio_heading", "bio",

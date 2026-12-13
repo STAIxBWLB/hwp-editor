@@ -30,6 +30,7 @@ else if (args[0] === "edit" && args[1] === "--help") print(fs.readFileSync(${JSO
 else {
   if (has("-o")) fs.writeFileSync(out, args[0] === "convert" ? "%PDF-1.4\\n".padEnd(${SIZE}) : Buffer.from(${JSON.stringify(Buffer.from(document.data).toString("base64"))}, "base64"));
   if (args.includes("huge")) fs.truncateSync(out, 104857601);
+  if (has("-o") && fs.existsSync(__dirname + "/empty")) fs.truncateSync(out);
   if (args[0] === "edit") {
     const op = JSON.parse(fs.readFileSync(args[args.indexOf("--ops") + 1], "utf8"))[0];
     if (op.op === "apply_form_bindings") {
@@ -90,6 +91,15 @@ describe("returned document size (#225)", () => {
     await expect(call(client())).resolves.toBeDefined();
     await expect(call(client(SIZE))).resolves.toBeDefined();
     await expect(call(client(SIZE - 1))).rejects.toThrow(new RegExp(`${SIZE} bytes, over the ${SIZE - 1} byte limit.*maxDocumentBytes`));
+  });
+
+  it.each(routes)("%s refuses an empty document of the engine", async (_name, call) => {
+    await writeFile(join(dir, "empty"), "");
+    try {
+      await expect(call(client())).rejects.toMatchObject({ code: "failed", message: expect.stringMatching(/wrote an empty document; check the input/) });
+    } finally {
+      await rm(join(dir, "empty"));
+    }
   });
 
   it("refuses a document over the default limit without reading it", async () => {

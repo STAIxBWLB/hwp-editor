@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { JSX } from "react";
 import {
+  blindReviewCopy,
   normalizePaperNames,
   parseAnonymizeReport,
   parsePaperFrontMatter,
@@ -165,7 +166,7 @@ export function PaperAnonymizeControls({
       if ((response.document !== null) !== expectsCopy || (report.scrubbed !== null) !== expectsCopy) {
         throw new Error("Paper anonymize copy result disagrees with the request; inspect the document and retry.");
       }
-      copyDocument = response.document;
+      copyDocument = response.document === null ? null : blindReviewCopy(response.document.data);
       next = { report, copyAttempted: copy };
     } catch (cause) {
       if (generation.current === current) {

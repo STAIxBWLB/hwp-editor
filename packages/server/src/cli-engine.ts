@@ -1541,9 +1541,15 @@ export function createCliEngine(opts: CliEngineOptions = {}): CliEngine {
     return inspection;
   }
 
-  /** The only place a document the engine wrote is read back, so one limit covers every method (#225). */
+  /**
+   * The only place a document the engine wrote is read back, so one limit covers every method (#225).
+   * The size is of the file read next: the engine has exited and the private work directory has no other writer.
+   */
   async function readOutput(file: string): Promise<Uint8Array> {
     const { size } = await stat(file);
+    if (size === 0) {
+      throw new HwpCliError("failed", "the engine wrote an empty document; check the input and the engine version (ahwp --version), and retry");
+    }
     if (size > maxDocumentBytes) {
       throw new HwpCliError("failed", `the engine wrote a document of ${size} bytes, over the ${maxDocumentBytes} byte limit; use a smaller document, or raise maxDocumentBytes on the host, and retry`);
     }

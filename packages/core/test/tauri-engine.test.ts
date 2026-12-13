@@ -139,7 +139,7 @@ describe("Tauri paper anonymize command", () => {
   };
 
   it("sends normalized author names and the map, then decodes the blind-review bytes", async () => {
-    const bytes = new Uint8Array([7, 8, 9]);
+    const bytes = new Uint8Array([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]);
     const { invoke, calls } = mockInvoke({
       hwped_paper_anonymize: { name: "blind-review.hwp", dataBase64: base64.encode(bytes), report },
     });
