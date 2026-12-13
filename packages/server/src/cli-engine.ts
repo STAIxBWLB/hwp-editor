@@ -295,7 +295,19 @@ export interface CliEngineOptions {
    * this rather than relying on the shared system temp directory.
    */
   workRoot?: string;
+  /**
+   * Largest document read back from the engine, in bytes; default
+   * `DEFAULT_MAX_DOCUMENT_BYTES`. Checked on the file before it is read, for
+   * every method that returns a document. Rendered pages are not documents.
+   */
+  maxDocumentBytes?: number;
 }
+
+/**
+ * 100 MiB: twice the default request limit, because a PDF of an accepted
+ * document can be larger than the document.
+ */
+export const DEFAULT_MAX_DOCUMENT_BYTES = 100 * 1024 * 1024;
 
 /** Everything `read` gathers beyond the pinned CatEnvelope wire shape. */
 export interface DocumentInspection {
@@ -1524,8 +1536,18 @@ export function createCliEngine(opts: CliEngineOptions = {}): CliEngine {
     return inspection;
   }
 
+  /** The only place a document the engine wrote is read back, so one limit covers every method (#225). */
+  async function readOutput(file: string): Promise<Uint8Array> {
+    const limit = opts.maxDocumentBytes ?? DEFAULT_MAX_DOCUMENT_BYTES;
+    const { size } = await stat(file);
+    if (size > limit) {
+      throw new HwpCliError("failed", `the engine wrote a document of ${size} bytes, over the ${limit} byte limit; use a smaller document, or raise maxDocumentBytes on the host, and retry`);
+    }
+    return new Uint8Array(await readFile(file));
+  }
+
   const templateCommands = createTemplateCommands({
-    version: ensureVersion, work: withWorkDir, stage,
+    version: ensureVersion, work: withWorkDir, stage, readOutput,
     async run(args, call) {
       const command = args[0] ?? "template";
       const failureMessage = (stderr: string): string => {
@@ -1585,7 +1607,7 @@ export function createCliEngine(opts: CliEngineOptions = {}): CliEngine {
     },
   });
   const paperCommands = createPaperCommands({
-    version: ensureVersion, work: withWorkDir, stage,
+    version: ensureVersion, work: withWorkDir, stage, readOutput,
     async run(args, call) {
       const result = await runCliOk(await binPath(), args, timeoutMs, opts.locale, call?.signal).catch(error => {
         try { return rethrowProtected(error); }
@@ -1610,7 +1632,7 @@ export function createCliEngine(opts: CliEngineOptions = {}): CliEngine {
     },
   });
   const formCommands = createFormCommands({
-    version: ensureVersion, work: withWorkDir, stage,
+    version: ensureVersion, work: withWorkDir, stage, readOutput,
     async run(args, call) {
       return (await runCliOk(await binPath(), args, timeoutMs, opts.locale, call?.signal)).stdout;
     },
@@ -1916,7 +1938,7 @@ export function createCliEngine(opts: CliEngineOptions = {}): CliEngine {
         } else {
           await invocation.catch(error => rethrowLegacyEditFailure(error, editVersion, dir, ops, uploads !== undefined));
         }
-        const data = new Uint8Array(await readFile(output));
+        const data = await readOutput(output);
         if (!wantsReport) return { name: document.name, data };
         let report: EditReport | undefined;
         try {
@@ -1976,7 +1998,7 @@ export function createCliEngine(opts: CliEngineOptions = {}): CliEngine {
         } catch {
           report = undefined;
         }
-        const data = new Uint8Array(await readFile(outPath));
+        const data = await readOutput(outPath);
         const composeResult: ComposeResult = { document: { name: outName, data } };
         if (report !== undefined) composeResult.report = report;
         return composeResult;

@@ -212,6 +212,19 @@ async function parseError(res: Response, callerName?: string): Promise<HwpEngine
 }
 
 
+/**
+ * The name of a document a host returned. A host callback may join it to a
+ * folder, so a name that could leave that folder is refused here, in the one
+ * check both transports share (#225).
+ */
+export function decodeDocumentName(name: unknown): string {
+  if (typeof name !== "string" || name === "") throw new HwpEngineError("failed", "The host returned a document without a name; upgrade the host adapter and retry.");
+  if (name === "." || name === ".." || /[/\\\u0000]/.test(name)) {
+    throw new HwpEngineError("failed", `The host returned the document name ${JSON.stringify(name)}, which is a path and not a file name; open the document under a plain file name, or make the host adapter return one, and retry.`);
+  }
+  return name;
+}
+
 export function decodeTemplateDocument(raw: unknown, field: string): DocumentHandle {
   const value = reportObject(raw, field);
   const name = reportString(value.name, `${field}.name`);
@@ -221,7 +234,7 @@ export function decodeTemplateDocument(raw: unknown, field: string): DocumentHan
     throw new Error(`Invalid template report: ${field}.dataBase64; upgrade the host/client to the agent-hwp 1.4.0 template contract and retry.`);
   }
   return {
-    name,
+    name: decodeDocumentName(name),
     data: fromBase64(encoded),
   };
 }
@@ -231,6 +244,7 @@ export function decodePaperBuildResponse(raw: unknown): { document: Uint8Array; 
   if (reportString(value.name, "paperBuild.response.name") === "") {
     throw new Error(`Invalid paper build response: name; upgrade the host adapter to agent-hwp ${PAPER_BUILD_MIN_VERSION} paper-build-report-v1 and retry.`);
   }
+  decodeDocumentName(value.name);
   const encoded = reportString(value.dataBase64, "paperBuild.response.dataBase64");
   if (encoded === "" || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(encoded)) {
     throw new Error(`Invalid paper build response: dataBase64; upgrade the host adapter to agent-hwp ${PAPER_BUILD_MIN_VERSION} paper-build-report-v1 and retry.`);
@@ -267,7 +281,7 @@ export function decodePaperAnonymizeResponse(
   if (typeof value.dataBase64 !== "string" || value.dataBase64 === "" || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/u.test(value.dataBase64)) {
     throw new Error("Invalid paper anonymize response: dataBase64; upgrade the host adapter to the agent-hwp 2.6.0 anonymize-report-v1 API and retry.");
   }
-  return { report, document: { name: value.name, data: fromBase64(value.dataBase64) } };
+  return { report, document: { name: decodeDocumentName(value.name), data: fromBase64(value.dataBase64) } };
 }
 
 /** Both transports refuse an unknown format before anything is sent. */
@@ -285,7 +299,7 @@ export function decodeExportResponse(raw: unknown, format: ExportFormat): Export
   const data = fromBase64(value.dataBase64);
   if (!exportBytesMatch(data, format)) return invalid(`the returned file is not ${format.toUpperCase()}`);
   if (!Array.isArray(value.warnings) || !value.warnings.every(warning => typeof warning === "string")) return invalid("warnings");
-  return { document: { name: value.name, data }, warnings: value.warnings as string[] };
+  return { document: { name: decodeDocumentName(value.name), data }, warnings: value.warnings as string[] };
 }
 
 export function createHttpEngine(
@@ -564,7 +578,7 @@ export function createHttpEngine(
         }
       }
       return {
-        name: res.name,
+        name: decodeDocumentName(res.name),
         data: fromBase64(res.dataBase64),
         ...(report === undefined ? {} : { report }),
       };
@@ -578,7 +592,7 @@ export function createHttpEngine(
         body: JSON.stringify(body),
       });
       return {
-        document: { name: res.name, data: fromBase64(res.dataBase64) },
+        document: { name: decodeDocumentName(res.name), data: fromBase64(res.dataBase64) },
         ...(res.report !== undefined ? { report: res.report } : {}),
       };
     },
