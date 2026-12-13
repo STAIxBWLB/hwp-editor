@@ -251,7 +251,7 @@ test("inserts an equation, previews it and builds it with its number", async ({ 
   const equation = bodySection.getByRole("group", { name: en["paper.insertEquation"], exact: true });
   await equation.getByLabel(en["paper.equationLabel"], { exact: true }).fill("A = \\frac{c}{n}");
   await equation.getByRole("button", { name: en["paper.equationPreview"], exact: true }).click();
-  const preview = equation.getByRole("img", { name: en["paper.equationPreviewAlt"], exact: true });
+  const preview = equation.getByRole("img", { name: en["paper.equationPreviewAlt"]({ page: 1 }), exact: true });
   await expect(preview).toBeVisible();
   await expect.poll(() => preview.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
 

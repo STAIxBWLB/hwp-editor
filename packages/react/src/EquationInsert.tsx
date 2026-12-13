@@ -21,14 +21,14 @@ export function EquationInsert({ labels, supported, template, map, onInsert }: {
   const [id, setId] = useState("");
   const [refusal, setRefusal] = useState("");
   const [busy, setBusy] = useState(false);
-  const [page, setPage] = useState<PageImage | null>(null);
+  const [pages, setPages] = useState<PageImage[]>([]);
   const [error, setError] = useState<ReturnType<typeof toEditorError> | null>(null);
   const request = useRef(0);
 
   /** Drop the preview and any preview still on its way. */
   const reset = (): void => {
     request.current += 1;
-    setBusy(false); setPage(null); setError(null);
+    setBusy(false); setPages([]); setError(null);
   };
   useEffect(() => {
     reset();
@@ -55,8 +55,9 @@ export function EquationInsert({ labels, supported, template, map, onInsert }: {
     try {
       const manuscript = `---\ntitle: "-"\n---\n\n${paperEquationMarkdown(latex, "preview")}\n`;
       const { document } = await engine.paperBuild({ template, map, manuscript, variant: "final", math: "latex" });
-      const pages = await engine.render({ name: `equation.${sniffDocumentFormat(document) ?? "hwpx"}`, data: document }, { format: "svg", pages: "1" });
-      if (request.current === current) setPage(pages[0] ?? null);
+      // All pages: a template with a cover has the body on a later page.
+      const rendered = await engine.render({ name: `equation.${sniffDocumentFormat(document) ?? "hwpx"}`, data: document }, { format: "svg" });
+      if (request.current === current) setPages(rendered);
     } catch (failure) {
       if (request.current === current) { setError(toEditorError(failure)); onError?.(failure); }
     } finally {
@@ -83,7 +84,7 @@ export function EquationInsert({ labels, supported, template, map, onInsert }: {
         onClick={() => void preview()}>{t(busy ? "paper.equationPreviewing" : "paper.equationPreview")}</button>
       <button type="button" className="hwped-btn" onClick={insert}>{t("paper.insertEquation")}</button>
       {error !== null && <ErrorLine prefix={t("error.prefix.equation")} {...error} />}
-      {page !== null && <img src={pageData(page)} alt={t("paper.equationPreviewAlt")} style={{ width: "100%", border: "1px solid var(--_hwped-hairline)" }} />}
+      {pages.map(page => <img key={page.page} src={pageData(page)} alt={t("paper.equationPreviewAlt", { page: page.page })} style={{ width: "100%", border: "1px solid var(--_hwped-hairline)" }} />)}
     </fieldset>
   );
 }

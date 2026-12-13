@@ -868,11 +868,11 @@ describe("paper manuscript body", () => {
       expect(group.getByRole("alert").textContent).toBe(message);
     }
 
-    const render = vi.spyOn(engine, "render").mockResolvedValue([{ page: 1, width: 1, height: 1, dpi: 96, format: "svg", data: new TextEncoder().encode("<svg/>") }]);
+    const render = vi.spyOn(engine, "render").mockResolvedValue([1, 2].map(page => ({ page, width: 1, height: 1, dpi: 96, format: "svg" as const, data: new TextEncoder().encode("<svg/>") })));
     fireEvent.click(preview());
-    expect(await group.findByRole("img", { name: en["paper.equationPreviewAlt"] })).toBeTruthy();
+    expect(await group.findByRole("img", { name: en["paper.equationPreviewAlt"]({ page: 2 }) })).toBeTruthy();
     expect(paperBuild.mock.calls[0]![0]).toMatchObject({ math: "latex", variant: "final", manuscript: expect.stringContaining("$$x$$ {#eq:preview}") });
-    expect(render.mock.calls[0]![1]).toEqual({ format: "svg", pages: "1" });
+    expect(render.mock.calls[0]![1]).toEqual({ format: "svg" });
 
     // A preview of text that has changed since is dropped.
     let resolve!: (result: PaperBuildResult) => void;
