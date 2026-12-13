@@ -901,6 +901,10 @@ describe("paper manuscript body", () => {
     await waitFor(() => expect(screen.queryByText(/The engine may refuse this file/)).toBeNull());
     fireEvent.change(screen.getByLabelText(en["paper.citationSearch"]), { target: { value: "자동화" } });
 
+    // Ids that all belong to labels of the paper get their own reason.
+    pick("labels.bib", "@misc{fig:a, title={A}}\n@misc{sec:b, title={B}}");
+    expect(await screen.findByText(`labels.bib: ${en["paper.bibliographyReserved"]}`, { exact: false })).toBeTruthy();
+    expect(picker().value).toBe("hong2025");
     // A file the engine cannot read keeps the one that works.
     pick("refs.txt", "x");
     expect(await screen.findByText(/refs\.txt: /)).toBeTruthy();

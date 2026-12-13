@@ -32,6 +32,9 @@ export function validateBibliography(file: DocumentHandle): void {
   if (file.data.length > MAX_BIBLIOGRAPHY_BYTES) invalid(`the bibliography exceeds ${MAX_BIBLIOGRAPHY_BYTES} bytes`);
 }
 
+/** The engine reads these prefixes as labels of the paper, never as citations. */
+const RESERVED_LABEL = /^(?:fig|tbl|eq|sec):/;
+
 export interface BibliographyEntry {
   key: string;
   /** From CSL-JSON only. */
@@ -61,7 +64,7 @@ function bibtexEntryEnd(text: string, from: number): number {
   return text.length;
 }
 
-/** `unreadable` marks a numeric id that the engine cannot read: it takes only whole numbers of 64 bits. */
+/** `unreadable` marks an id that the engine cannot read: a number that is not whole or over 64 bits, or a BibTeX key with a control character. */
 type FileEntry = BibliographyEntry & { unreadable?: true };
 
 /** Whether a JSON number is spelled as an integer that fits an i64. */
@@ -79,11 +82,12 @@ function readEntries(file: DocumentHandle): FileEntry[] {
     // `|)`, not `)?`: an optional group never matches the empty key of `@misc{,`.
     // A directive has no key, so its body is skipped from its opening brace.
     // Any other type has the characters the engine's parser allows, such as the underscore of `@web_page`.
-    const opening = /%.*|@(comment|string|preamble)\s*\{|@[^\s\p{Cc}@{}"#'(),=%\\~]+\s*\{\s*(?:([^\s,}]*)\s*(?=[,}])|)/giu;
+    // `\p{White_Space}`, not `\s`: the engine's parser ends a key at U+0085 and keeps U+FEFF in it.
+    const opening = /%.*|@(comment|string|preamble)\p{White_Space}*\{|@[^\p{White_Space}\p{Cc}@{}"#'(),=%\\~]+\p{White_Space}*\{\p{White_Space}*(?:([^\p{White_Space},}]*)\p{White_Space}*(?=[,}])|)/giu;
     for (let match = opening.exec(text); match !== null; match = opening.exec(text)) {
       const [all, directive, key] = match;
       if (all.startsWith("%")) continue;
-      if (key !== undefined) entries.push({ key });
+      if (key !== undefined) entries.push({ key, ...(/\p{Cc}/u.test(key) ? { unreadable: true } : {}) });
       // The engine's parser ends a comment at its first closing brace, whatever was opened in it.
       opening.lastIndex = directive?.toLowerCase() === "comment"
         ? text.indexOf("}", opening.lastIndex) + 1 || text.length
@@ -116,14 +120,18 @@ function readEntries(file: DocumentHandle): FileEntry[] {
 export function bibliographyEntries(file: DocumentHandle): BibliographyEntry[] {
   const entries = new Map<string, BibliographyEntry>();
   for (const entry of readEntries(file)) {
-    // The engine reads these prefixes as labels of the paper, never as citations.
-    if (entry.unreadable || entry.key === "" || /^(?:fig|tbl|eq|sec):/.test(entry.key) || entries.has(entry.key)) continue;
+    if (entry.unreadable || entry.key === "" || RESERVED_LABEL.test(entry.key) || entries.has(entry.key)) continue;
     entries.set(entry.key, entry);
   }
   return [...entries.values()];
 }
 
-/** The keys of the file that `citationKeySupported` refuses and the numbers the engine cannot read as ids, those the picker leaves out included. */
+/** The keys no citation can name, because the engine reads them as labels of the paper. */
+export function reservedCitationKeys(file: DocumentHandle): string[] {
+  return [...new Set(readEntries(file).map(entry => entry.key).filter(key => RESERVED_LABEL.test(key)))];
+}
+
+/** The keys of the file that `citationKeySupported` refuses and those the engine cannot read, those the picker leaves out included. */
 export function unsupportedCitationKeys(file: DocumentHandle): string[] {
   return [...new Set(readEntries(file).filter(entry => entry.unreadable || !citationKeySupported(entry.key)).map(entry => entry.key))];
 }

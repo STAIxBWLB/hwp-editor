@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { HwpEngine } from "../src/engine.js";
+import { HwpEngineError } from "../src/errors.js";
 import type { FormBindingPlan } from "../src/forms.js";
 import { base64, createHttpEngine } from "../src/http-engine.js";
 import type { PaperMapV1 } from "../src/paper.js";
@@ -12,6 +13,13 @@ const hash = "a".repeat(64);
 const id = `occ-${hash}`;
 const plan: FormBindingPlan = { version: 1, source_sha256: hash, structural_sha256: hash, bindings: [{ key: "name", targets: [{ occurrence_id: id, max_chars: 10, allow_reflow: true }] }] };
 const same = { version: 1, source_sha256: hash, plan_sha256: hash, values_sha256: hash };
+
+/** The least that the format check takes for an HWPX: a stored `mimetype` as the first ZIP entry. */
+const hwpx = Buffer.alloc(30 + 8 + 19);
+hwpx.writeUInt32LE(0x04034b50, 0);
+hwpx.writeUInt16LE(8, 26);
+hwpx.write("mimetypeapplication/hwp+zip", 30, "latin1");
+const hwp = Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]);
 
 /** What a host answers each command with, beside the document's name and bytes. */
 const replies: Record<string, Record<string, unknown>> = {
@@ -46,13 +54,14 @@ const calls: Record<string, (engine: HwpEngine) => Promise<unknown>> = {
 };
 const paths: Record<string, string> = { "form-bindings": "form", "paper-build": "build", "paper-anonymize": "anonymize", apply_form_bindings: "form", paper_build: "build", paper_anonymize: "anonymize" };
 
-function answer(command: string, name: string): unknown {
+function answer(command: string, name: unknown, anonymized: Uint8Array = hwpx): unknown {
   if (command === "capabilities") return capabilities;
-  return { name, dataBase64: base64.encode(new TextEncoder().encode("%PDF-1.4")), ...replies[paths[command] ?? command] };
+  const data = command.endsWith("anonymize") ? anonymized : new TextEncoder().encode("%PDF-1.4");
+  return { name, dataBase64: base64.encode(data), ...replies[paths[command] ?? command] };
 }
-const transports: [string, (name: string) => HwpEngine][] = [
-  ["HTTP", name => createHttpEngine("/api", { fetch: async input => Response.json(answer(String(input).replace("/api/", ""), name)) })],
-  ["Tauri", name => createTauriEngine((async (command: string) => answer(command.replace("hwped_", ""), name)) as TauriInvoke)],
+const transports: [string, (name: unknown, anonymized?: Uint8Array) => HwpEngine][] = [
+  ["HTTP", (name, anonymized) => createHttpEngine("/api", { fetch: async input => Response.json(answer(String(input).replace("/api/", ""), name, anonymized)) })],
+  ["Tauri", (name, anonymized) => createTauriEngine((async (command: string) => answer(command.replace("hwped_", ""), name, anonymized)) as TauriInvoke)],
 ];
 
 describe("the name of a returned document (#225)", () => {
@@ -67,6 +76,21 @@ describe("the name of a returned document (#225)", () => {
       expect(error?.message, JSON.stringify(name)).toMatch(/is a path and not a file name.*plain file name/);
       expect(error?.message).not.toMatch(/hong|report\.hwpx|passwd/);
     }
+  });
+
+  it.each(cases)("%s %s refuses a document without a name", async (_transport, method, engine) => {
+    for (const name of ["", undefined, null, 1]) {
+      const error = await calls[method]!(engine(name)).then(() => undefined, (cause: unknown) => cause);
+      expect(error, String(name)).toBeInstanceOf(HwpEngineError);
+      expect(error).toMatchObject({ code: "failed", message: expect.stringMatching(/without a name; upgrade the host adapter/) });
+    }
+  });
+
+  it.each(transports)("%s names an anonymized copy by its format and never as the host did", async (_transport, engine) => {
+    const copy = async (data: Uint8Array) => ((await calls.anonymize!(engine("홍길동 논문.hwpx", data))) as { document: unknown }).document;
+    expect(await copy(hwpx)).toEqual({ name: "blind-review.hwpx", data: new Uint8Array(hwpx) });
+    expect(await copy(hwp)).toEqual({ name: "blind-review.hwp", data: new Uint8Array(hwp) });
+    await expect(copy(new Uint8Array([1, 2, 3]))).rejects.toThrow(/not HWP or HWPX; upgrade the host adapter/);
   });
 
   it.each(transports)("%s decodes an export larger than a regex group can repeat over", async transport => {

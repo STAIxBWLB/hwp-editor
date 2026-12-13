@@ -106,7 +106,11 @@ export interface HwpEditorProps {
   onPaperMap?: (map: PaperMapV1) => void;
   /** Markdown manuscript held by the host for the current paper build session. */
   paperManuscript?: string | null;
-  /** Called when the engine builds a manuscript; the host owns opening and saving the returned bytes. */
+  /**
+   * Called when the engine builds a manuscript; the host owns opening and saving the returned bytes.
+   * The paper belongs to the document still open in the editor: while the host reads another file,
+   * the editor knows nothing of it, so a build that ends then is reported. Check for a newer file before opening the paper.
+   */
   onPaperBuild?: (result: PaperBuildResult) => void;
   /** Called with the manuscript text and its attached images when the user saves them; edits live only in the session otherwise. */
   onPaperManuscript?: (manuscript: string, images: ImageAsset[]) => void;

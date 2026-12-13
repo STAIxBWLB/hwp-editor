@@ -36,6 +36,7 @@ export {
   MAX_BIBLIOGRAPHY_BYTES,
   PAPER_FEATURES,
   bibliographyEntries,
+  reservedCitationKeys,
   bibliographyExtension,
   citationKeySupported,
   unsupportedCitationKeys,

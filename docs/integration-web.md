@@ -52,6 +52,12 @@ async function toHandle(file: File) {
 <HwpEditor engine={engine} file={doc} />;
 ```
 
+The editor learns of another document only when its `file` changes. While the
+host still reads the picked file, a paper build of the open document can end and
+call `onPaperBuild`. A host that opens the built paper there (`setDoc`) must keep
+the order itself: give each pick a number and ignore the older result, or the
+later of the two replaces the other.
+
 Notes:
 
 - **Auth is the host's problem by design.** `HttpEngineOptions.fetch`

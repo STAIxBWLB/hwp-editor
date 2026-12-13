@@ -695,6 +695,7 @@ describe("venue lint", () => {
     expect((await handler(multipartRequest(`${base}/lint`, form))).status).toBe(200);
     expect(log()).toMatch(/^paper inspect (\S+)\/in\.hwpx --json\n(?:.*\n)*lint \1\/in\.hwpx --json --profile gongmun --venue \1\/venue-profile\.json --variant review --map \1\/paper-map\.json$/m);
     let before = log();
+    const part = (value: string) => ({ name: "field.txt", data: new TextEncoder().encode(value) });
     // A map of the caller has the roles a person assigned, so nothing is inspected.
     expect((await handler(multipartRequest(`${base}/lint`, { ...form, map: JSON.stringify(map) }))).status).toBe(200);
     expect(log().slice(before.length)).toMatch(/^lint .* --map \S+\/paper-map\.json$/m);
@@ -706,7 +707,11 @@ describe("venue lint", () => {
       [{ map: "{}" }, /"map" is invalid/], [{ map: "" }, /field "map" must be one non-empty string/], [{ venue: "" }, /field "venue" must be/],
       [{ venue: [form.venue, form.venue] }, /field "venue" must be one/], [{ variant: ["review", "final"] }, /field "variant" must be one/],
       [{ map: [JSON.stringify(map), JSON.stringify(map)] }, /field "map" must be one/],
-      [{ map: { name: "map.json", data: new TextEncoder().encode(JSON.stringify(map)) } }, /field "map" must be one non-empty string/], [{ venue: undefined, variant: undefined, map: JSON.stringify(map) }, /both fields/],
+      [{ map: part(JSON.stringify(map)) }, /field "map" must be one non-empty string/],
+      [{ venue: part(form.venue) }, /field "venue" must be one non-empty string/], [{ variant: part("final") }, /field "variant" must be one non-empty string/],
+      [{ venue: [form.venue, part(form.venue)] }, /field "venue" must be one/], [{ variant: [part("final"), "final"] }, /field "variant" must be one/],
+      [{ map: [JSON.stringify(map), part(JSON.stringify(map))] }, /field "map" must be one/],
+      [{ venue: undefined, variant: undefined, map: JSON.stringify(map) }, /both fields/],
     ] as const) {
       const response = await handler(multipartRequest(`${base}/lint`, { ...form, ...extra } as never));
       expect(response.status).toBe(400);

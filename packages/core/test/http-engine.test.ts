@@ -491,7 +491,7 @@ describe("paper anonymize multipart contract", () => {
       findings: [],
       clean: true,
     };
-    const bytes = new Uint8Array([1, 2, 3]);
+    const bytes = new Uint8Array([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]);
     const copyEngine = createHttpEngine("/api", { fetch: stubFetch(JSON.stringify({
       name: "blind-review.hwp", dataBase64: base64.encode(bytes), report: copyReport,
     }), { status: 200 }) });

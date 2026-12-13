@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { ChangeEvent, JSX } from "react";
-import { BIBLIOGRAPHY_EXTENSIONS, bibliographyEntries, MAX_BIBLIOGRAPHY_BYTES, unsupportedCitationKeys } from "@hwp-editor/core";
+import { BIBLIOGRAPHY_EXTENSIONS, bibliographyEntries, MAX_BIBLIOGRAPHY_BYTES, reservedCitationKeys, unsupportedCitationKeys } from "@hwp-editor/core";
 import type { DocumentHandle } from "@hwp-editor/core";
 import { ErrorLine } from "./ErrorLine.js";
 import { toEditorError } from "./errors.js";
@@ -55,13 +55,17 @@ export function ReferencesPanel({ body, bibliography, supported, onChange, onIns
     onReading(1);
     try {
       let next: DocumentHandle;
+      let reason = t("paper.bibliographyInvalid", { miB: MAX_BIBLIOGRAPHY_BYTES / (1024 * 1024) });
       try {
         if (file.size > MAX_BIBLIOGRAPHY_BYTES) throw new Error("too large");
         next = { name: file.name, data: new Uint8Array(await file.arrayBuffer()) };
         // A file with only refused ids attaches too, so the hint can name them.
-        if (bibliographyEntries(next).length === 0 && unsupportedCitationKeys(next).length === 0) throw new Error("no entries");
+        if (bibliographyEntries(next).length === 0 && unsupportedCitationKeys(next).length === 0) {
+          if (reservedCitationKeys(next).length > 0) reason = t("paper.bibliographyReserved");
+          throw new Error("no entry to cite");
+        }
       } catch (cause) {
-        throw new Error(`${file.name}: ${t("paper.bibliographyInvalid", { miB: MAX_BIBLIOGRAPHY_BYTES / (1024 * 1024) })}`, { cause });
+        throw new Error(`${file.name}: ${reason}`, { cause });
       }
       if (pick.current === current) { setQuery(""); onChange(next); }
     } catch (failure) {

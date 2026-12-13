@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bibliographyEntries, citationKeySupported, MAX_BIBLIOGRAPHY_BYTES, supportedPaperFeatures, unsupportedCitationKeys, validateBibliography } from "../src/bibliography.js";
+import { bibliographyEntries, reservedCitationKeys, citationKeySupported, MAX_BIBLIOGRAPHY_BYTES, supportedPaperFeatures, unsupportedCitationKeys, validateBibliography } from "../src/bibliography.js";
 
 const file = (name: string, text: string) => ({ name, data: new TextEncoder().encode(text) });
 
@@ -69,6 +69,13 @@ text @Book { hong:2025 , title = {B} } @misc{같은키,
     const ids = file("refs.json", '[{"id":1.5},{"id" : 1.0},{"id":1e0},{"id":9223372036854775808},{"id":{"id":8}},{"id":7},{"id":9007199254740993,"title":"a \\"id\\":5"},{"id":"1.0"}]');
     expect(unsupportedCitationKeys(ids)).toEqual(["1.5", "1.0", "1e0", "9223372036854775808", ""]);
     expect(bibliographyEntries(ids)).toEqual([{ key: "7" }, { key: "9007199254740993", title: 'a "id":5' }, { key: "1.0" }]);
+    // The engine's parser ends a key at U+0085 and U+00A0, keeps U+FEFF in it and refuses a control character in it.
+    const spaced = file("refs.bib", "@misc\u0085{a\u0085, title={A}}\n@misc{\u0085b\u00a0, title={B}}\n@misc{c\ufeff, title={C}}\n@misc{d\u0080, title={D}}");
+    expect(bibliographyEntries(spaced)).toEqual([{ key: "a" }, { key: "b" }, { key: "c\ufeff" }]);
+    expect(unsupportedCitationKeys(spaced)).toEqual(["d\u0080"]);
+    const labels = file("refs.bib", "@misc{fig:a, title={A}}\n@misc{sec:b, title={B}}\n@misc{figure, title={C}}");
+    expect(reservedCitationKeys(labels)).toEqual(["fig:a", "sec:b"]);
+    expect(bibliographyEntries(labels)).toEqual([{ key: "figure" }]);
     // An escaped member name is still `id`, and a string that looks like a number is a string.
     expect(bibliographyEntries(file("refs.json", '{"\\u0069d":42,"id2":1.0}'))).toEqual([{ key: "42" }]);
     expect(unsupportedCitationKeys(file("refs.json", '[{"id":"{number} 42"},{"id":42}]'))).toEqual(["{number} 42"]);

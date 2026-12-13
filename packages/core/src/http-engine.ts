@@ -26,7 +26,7 @@ import { isInsertionRefusal, type InsertionRefusal } from "./insertion-refusals.
 import type { HwpErrorCode } from "./errors.js";
 import type { EditOp } from "./ops.js";
 import type { CatEnvelope } from "./segments.js";
-import { validateProjectedMetadata } from "./segments.js";
+import { sniffDocumentFormat, validateProjectedMetadata } from "./segments.js";
 import { parseStyleTableResponse } from "./styles.js";
 import { carriesPresetSwitch, presetBatchOptions, readPresetBatch } from "./style-batch.js";
 import type { DocumentSpecV2 } from "./generated/document-spec-v2.js";
@@ -223,6 +223,10 @@ async function parseError(res: Response, callerName?: string): Promise<HwpEngine
  * check both transports share (#225). `D:report.hwpx` has no slash and still
  * names another drive on Windows. The message does not repeat the name: it can
  * hold a host folder or an author.
+ *
+ * `a.hwpx:b.hwpx` and `NUL.hwpx` pass: they stay in the folder and are plain
+ * names outside Windows, where refusing one would lose the edit of an open
+ * document. A host that saves on Windows refuses them when it saves (#236).
  */
 export function decodeDocumentName(name: unknown): string {
   if (typeof name !== "string" || name === "") throw new HwpEngineError("failed", "The host returned a document without a name; upgrade the host adapter and retry.");
@@ -234,23 +238,16 @@ export function decodeDocumentName(name: unknown): string {
 
 export function decodeTemplateDocument(raw: unknown, field: string): DocumentHandle {
   const value = reportObject(raw, field);
-  const name = reportString(value.name, `${field}.name`);
-  if (name === "") throw new Error(`Invalid template report: ${field}.name; upgrade the host/client to the agent-hwp 1.4.0 template contract and retry.`);
+  const name = decodeDocumentName(value.name);
   const encoded = reportString(value.dataBase64, `${field}.dataBase64`);
   if (encoded === "" || !isBase64(encoded)) {
     throw new Error(`Invalid template report: ${field}.dataBase64; upgrade the host/client to the agent-hwp 1.4.0 template contract and retry.`);
   }
-  return {
-    name: decodeDocumentName(name),
-    data: fromBase64(encoded),
-  };
+  return { name, data: fromBase64(encoded) };
 }
 
 export function decodePaperBuildResponse(raw: unknown): { document: Uint8Array; report: ReturnType<typeof parsePaperBuildReport> } {
   const value = reportObject(raw, "paperBuild.response");
-  if (reportString(value.name, "paperBuild.response.name") === "") {
-    throw new Error(`Invalid paper build response: name; upgrade the host adapter to agent-hwp ${PAPER_BUILD_MIN_VERSION} paper-build-report-v1 and retry.`);
-  }
   decodeDocumentName(value.name);
   const encoded = reportString(value.dataBase64, "paperBuild.response.dataBase64");
   if (encoded === "" || !isBase64(encoded)) {
@@ -282,13 +279,17 @@ export function decodePaperAnonymizeResponse(
     }
     return { report, document: null };
   }
-  if (typeof value.name !== "string" || value.name === "") {
-    throw new Error("Invalid paper anonymize response: name; upgrade the host adapter to the agent-hwp 2.6.0 anonymize-report-v1 API and retry.");
-  }
+  decodeDocumentName(value.name);
   if (typeof value.dataBase64 !== "string" || value.dataBase64 === "" || !isBase64(value.dataBase64)) {
     throw new Error("Invalid paper anonymize response: dataBase64; upgrade the host adapter to the agent-hwp 2.6.0 anonymize-report-v1 API and retry.");
   }
-  return { report, document: { name: decodeDocumentName(value.name), data: fromBase64(value.dataBase64) } };
+  const data = fromBase64(value.dataBase64);
+  const format = sniffDocumentFormat(data);
+  if (format === null) {
+    throw new Error("Invalid paper anonymize response: the returned file is not HWP or HWPX; upgrade the host adapter to the agent-hwp 2.6.0 anonymize-report-v1 API and retry.");
+  }
+  // Never the host's name: it can be the source's, with an author in it.
+  return { report, document: { name: `blind-review.${format}`, data } };
 }
 
 /** Both transports refuse an unknown format before anything is sent. */
@@ -301,12 +302,12 @@ export function decodeExportResponse(raw: unknown, format: ExportFormat): Export
     throw new Error(`Invalid export response: ${field}; upgrade the host adapter to agent-hwp ${EXPORT_MIN_VERSION} export support and retry.`);
   };
   const value = reportObject(raw, "export.response");
-  if (typeof value.name !== "string" || value.name === "") return invalid("name");
+  const name = decodeDocumentName(value.name);
   if (typeof value.dataBase64 !== "string" || !isBase64(value.dataBase64)) return invalid("dataBase64");
   const data = fromBase64(value.dataBase64);
   if (!exportBytesMatch(data, format)) return invalid(`the returned file is not ${format.toUpperCase()}`);
   if (!Array.isArray(value.warnings) || !value.warnings.every(warning => typeof warning === "string")) return invalid("warnings");
-  return { document: { name: decodeDocumentName(value.name), data }, warnings: value.warnings as string[] };
+  return { document: { name, data }, warnings: value.warnings as string[] };
 }
 
 export function createHttpEngine(
