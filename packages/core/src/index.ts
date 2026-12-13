@@ -41,6 +41,8 @@ export {
   validateBibliography,
 } from "./bibliography.js";
 export type { BibliographyEntry, PaperFeature } from "./bibliography.js";
+export { lintOptions, parseVenueProfile } from "./venue.js";
+export type { VenueLint, VenueProfileV1 } from "./venue.js";
 export { PAPER_MIN_VERSION, PAPER_REVIEW_MIN_VERSION, PAPER_METHODS, PAPER_ROLES, paperVersionSupported, paperReviewVersionSupported, parsePaperMap, parsePaperMethods } from "./paper.js";
 export {
   PAPER_BUILD_MIN_VERSION,

@@ -32,6 +32,7 @@ import { carriesPresetSwitch, presetBatchOptions, readPresetBatch } from "./styl
 import type { DocumentSpecV2 } from "./generated/document-spec-v2.js";
 import type { TemplateDataV1, TemplateSpecV1 } from "./spec.js";
 import type { LintProfile } from "./templates.js";
+import { lintOptions, type VenueLint } from "./venue.js";
 import { parseEmbeddedTemplates, parseFillReport, parseLintReport, parseTemplateInputs, parseTemplateMethods, parseTemplateReport, reportObject, reportString } from "./templates.js";
 import { parsePaperMap, parsePaperMethods } from "./paper.js";
 import { PAPER_BUILD_MIN_VERSION, parsePaperBuildReport, paperBuildVersionSupported } from "./paper-build.js";
@@ -407,9 +408,12 @@ export function createHttpEngine(
       return { document, ...(response.report !== undefined ? { report: parseTemplateReport(response.report) } : {}) };
     },
 
-    async lint(document, profile?: LintProfile) {
+    async lint(document, options?: LintProfile | VenueLint) {
+      const { profile, venue, variant } = lintOptions(options);
       const form = fileForm(document);
       if (profile !== undefined) form.append("profile", profile);
+      if (venue !== undefined) form.append("venue", JSON.stringify(venue));
+      if (variant !== undefined) form.append("variant", variant);
       return parseLintReport(await templateRequest<unknown>("/lint", { method: "POST", body: form }));
     },
 

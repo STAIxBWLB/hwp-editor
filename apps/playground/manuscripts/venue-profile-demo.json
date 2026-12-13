@@ -1,0 +1,16 @@
+{
+  "contract": "venue-profile-v1",
+  "id": "playground-demo",
+  "source": { "url": "https://example.org/author-guide", "read_date": "2026-12-13" },
+  "abstract_length": { "unit": "characters", "max": 600 },
+  "abstract_en_words": { "unit": "words", "max": 150 },
+  "keyword_count": { "unit": "items", "min": 3, "max": 5 },
+  "page_limit": 10,
+  "required_blocks": {
+    "all": ["title", "title_en", "abstract", "abstract_en", "keywords", "keywords_en", "references"],
+    "final": ["authors", "acknowledgement", "bio"]
+  },
+  "caption_language": "korean",
+  "caption_placement": { "figure": "bottom", "table": "top" },
+  "reference_format": { "style": "numeric" }
+}

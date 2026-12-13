@@ -150,7 +150,7 @@ empty list, so old hosts show disabled controls with upgrade guidance.
 | `hwped_slots` | `{ document, workspaceRoot? }` | `TemplateInputs` |
 | `hwped_fill` | `{ document, values, workspaceRoot? }` | `FillResponse` |
 | `hwped_template` | `{ spec, data, name, workspaceRoot? }` | `ComposeResponse` |
-| `hwped_lint` | `{ document, profile?, workspaceRoot? }` | `LintReport` |
+| `hwped_lint` | `{ document, profile?, venue?, variant?, workspaceRoot? }` | `LintReport` |
 | `hwped_list_templates` | `{ workspaceRoot? }` | `EmbeddedTemplate[]` |
 | `hwped_create` | `{ templateId, name, workspaceRoot? }` | `EditResponse` |
 
@@ -188,6 +188,16 @@ implemented `hwped_paper_build`. The client ignores the claim below that version
   a host-chosen name with that extension, and pass it with `--bib`.
 - `math` is sent only when `paperFeatures` contains `"math"` and the author
   turned it on. Its one value is `"latex"`; pass `--math latex`.
+
+## Venue lint (agent-hwp 2.7.0)
+
+`hwped_lint` carries `venue` (a `venue-profile-v1` object) and `variant`
+(`"review"` or `"final"`) together, and only when `paperFeatures` contains
+`"venue-lint"`. Write both the profile and the output of
+`ahwp paper inspect <document> --json` to the private directory, then run
+`ahwp lint <document> --json --profile <profile> --venue <file> --variant <variant> --map <inspected map>`.
+Inspect the document being linted; do not use the template's map. The HTTP
+fields of `/lint` have the same names, with `venue` as JSON.
 
 ## Source-bound forms (agent-hwp 2.0.0)
 

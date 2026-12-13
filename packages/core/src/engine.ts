@@ -1,5 +1,6 @@
 import type { FormDiscovery, FormBindingPlan, FormApplyOptions, FormApplyResult } from "./forms.js";
 import type { TemplateDataV1, TemplateSpecV1 } from "./spec.js";
+import type { VenueLint } from "./venue.js";
 import type { EmbeddedTemplate, FillResult, LintProfile, LintReport, TemplateInputs, TemplateMethod } from "./templates.js";
 import type { EditOp } from "./ops.js";
 import type { EditReport } from "./edit-report.js";
@@ -107,7 +108,7 @@ export interface Capabilities {
   styles?: "v1";
   /** Paper inspect/build commands supported by this host. */
   paperMethods?: PaperMethod[];
-  /** Optional paper-build inputs this host accepts. Absent on hosts without any. */
+  /** Optional paper inputs this host accepts. Absent on hosts without any. */
   paperFeatures?: PaperFeature[];
   /** Formats `exportDocument` can write. Absent on hosts without the command. */
   exportFormats?: ExportFormat[];
@@ -149,7 +150,7 @@ export interface HwpEngine {
   slots?(document: DocumentHandle): Promise<TemplateInputs>;
   fill?(document: DocumentHandle, values: Record<string, string>): Promise<FillResult>;
   template?(spec: TemplateSpecV1, data: TemplateDataV1, name: string): Promise<ComposeResult>;
-  lint?(document: DocumentHandle, profile?: LintProfile): Promise<LintReport>;
+  lint?(document: DocumentHandle, options?: LintProfile | VenueLint): Promise<LintReport>;
   listTemplates?(): Promise<EmbeddedTemplate[]>;
   create?(templateId: string, name: string): Promise<DocumentHandle>;
   /**

@@ -1,5 +1,5 @@
 import { formBindingSupported, parseFormDiscovery, parseFormBindingPlan, parseFormReceipt, parseFormPreview, validateFormValues } from "@hwp-editor/core";
-import { TEMPLATE_METHODS, templateVersionSupported, parseStyleTableResponse, STYLE_TABLE_PRESETS, parseTemplateInputs, parseFillReport, parseLintReport, parseEmbeddedTemplates, parseTemplateReport, stylesVersionSupported, type EditRefusalKind, type InsertionRefusal, type TemplateMethod, type LintProfile, type TemplateSpecV1, type TemplateDataV1 } from "@hwp-editor/core";
+import { TEMPLATE_METHODS, templateVersionSupported, parseStyleTableResponse, STYLE_TABLE_PRESETS, parseTemplateInputs, parseFillReport, parseLintReport, parseEmbeddedTemplates, parseTemplateReport, stylesVersionSupported, type EditRefusalKind, type InsertionRefusal, type TemplateMethod, type LintProfile, type VenueLint, parseVenueProfile, type TemplateSpecV1, type TemplateDataV1 } from "@hwp-editor/core";
 /**
  * Framework-agnostic HTTP handler implementing the wire contract of
  * packages/core/src/protocol.ts as Web Standards `(Request) => Response`.
@@ -801,7 +801,8 @@ export function createHwpEditorHandler(opts: RoutesOptions = {}): HwpEditorHandl
     // Styles tab enabled and every click refused.
     if (!stylesVersionSupported(caps.version) || typeof engine.styles !== "function") delete body.styles;
     if (!body.paperMethods!.includes("build")) delete body.paperImages;
-    const paperFeatures = body.paperMethods!.includes("build") ? supportedPaperFeatures(caps.paperFeatures, caps.version) : [];
+    const paperFeatures = supportedPaperFeatures(caps.paperFeatures, caps.version)
+      .filter(feature => feature === "venue-lint" ? body.templateMethods!.includes("lint") : body.paperMethods!.includes("build"));
     if (paperFeatures.length > 0) body.paperFeatures = paperFeatures;
     else delete body.paperFeatures;
     const exportFormats = typeof engine.exportDocument === "function" ? supportedExportFormats(caps.exportFormats, caps.version) : [];
@@ -809,6 +810,23 @@ export function createHwpEditorHandler(opts: RoutesOptions = {}): HwpEditorHandl
     else delete body.exportFormats;
     if (caps.formBindings !== "v1" || !formBindingSupported(caps.version) || !engine.discoverForms || !engine.applyFormBindings) delete body.formBindings;
     return json(body);
+  }
+
+  /** `lint`'s options from the form; a venue profile is refused unless the engine advertises it. */
+  async function formLintOptions(form: FormData, profile: LintProfile | undefined): Promise<LintProfile | VenueLint | undefined> {
+    const venue = formString(form, "venue"), variant = formString(form, "variant");
+    if (venue === undefined && variant === undefined) return profile;
+    if (venue === undefined || (variant !== "review" && variant !== "final")) {
+      throw new HwpCliError("bad_request", "A venue lint needs a venue profile and the variant review or final; send both fields and retry.");
+    }
+    const caps = await engine.capabilities();
+    if (!supportedPaperFeatures(caps.paperFeatures, caps.version).includes("venue-lint")) {
+      throw new HwpCliError("bad_request", "the configured engine does not lint against a venue profile; leave the venue field out, or configure a host that advertises venue-lint in paperFeatures, then retry");
+    }
+    let raw: unknown;
+    try { raw = JSON.parse(venue); } catch { throw new HwpCliError("bad_request", "The venue profile must be valid JSON; open a venue-profile-v1 file and retry."); }
+    try { return { ...(profile === undefined ? {} : { profile }), venue: parseVenueProfile(raw), variant }; }
+    catch (cause) { throw new HwpCliError("bad_request", cause instanceof Error ? cause.message : "invalid venue profile"); }
   }
 
   async function handleFormAction(req: Request, action: string, scope: string): Promise<Response> {
@@ -907,7 +925,8 @@ export function createHwpEditorHandler(opts: RoutesOptions = {}): HwpEditorHandl
     if (action === "lint") {
       const profile = formString(form, "profile");
       if (profile !== undefined && profile !== "gongmun" && profile !== "report") throw new HwpCliError("bad_request", "Invalid lint profile; select gongmun or report and retry.");
-      return json(validated(cli !== null ? await cli.lint(document, profile as LintProfile | undefined, call) : await engine.lint!(document, profile as LintProfile | undefined), parseLintReport));
+      const options = await formLintOptions(form, profile);
+      return json(validated(cli !== null ? await cli.lint(document, options, call) : await engine.lint!(document, options), parseLintReport));
     }
     let values: unknown;
     try { values = JSON.parse(formString(form, "values") ?? ""); } catch { throw new HwpCliError("bad_request", "Fill values must be valid JSON; send an object of strings and retry."); }

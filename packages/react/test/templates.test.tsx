@@ -2,7 +2,7 @@ import { createRef } from "react";
 import type { HwpEditorHandle } from "../src/HwpEditor.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import type { Capabilities, DocumentHandle, HwpEngine, TemplateInputs } from "@hwp-editor/core";
+import type { Capabilities, DocumentHandle, HwpEngine, LintReport, PaperFeature, TemplateInputs, VenueProfileV1 } from "@hwp-editor/core";
 import { TEMPLATE_METHODS } from "@hwp-editor/core";
 import { HwpEditor } from "../src/HwpEditor.js";
 import { en, ko } from "../src/messages.js";
@@ -322,6 +322,82 @@ describe("a lint failure belongs to the request that asked for it (#58 item 3)",
     // The line has no surface left to be painted on; the host is the party
     // that could still be told, and it must not be.
     expect(onError).not.toHaveBeenCalled();
+  });
+});
+
+describe("venue lint", () => {
+  const venue = (id: string, url = `https://example.org/${id}`): VenueProfileV1 => ({ contract: "venue-profile-v1", id, source: { url, read_date: "2026-12-13" } });
+  const venueEngine = (paperFeatures: PaperFeature[] = ["venue-lint"]) => {
+    const engine = templateEngine();
+    vi.spyOn(engine, "capabilities").mockResolvedValue({ version: "2.7.0", editable: true, formats: ["hwpx"], templateMethods: [...TEMPLATE_METHODS], paperFeatures });
+    return engine;
+  };
+  // jsdom's File has no arrayBuffer().
+  const profileFile = (name: string, text: string) => Object.defineProperty(new File([text], name), "arrayBuffer", { value: async () => new TextEncoder().encode(text).buffer });
+  const pick = () => screen.getByLabelText(en["lint.venue"]) as HTMLSelectElement;
+  const run = () => fireEvent.click(screen.getByRole("button", { name: en["lint.run"] }));
+
+  it("lints against a host profile, names its source and keeps the choice across tabs", async () => {
+    const engine = venueEngine();
+    const report: LintReport = { findings: [
+      { rule_id: "paper/page-limit", severity: "warning", line: 1, col: 1, message: "12 pages of 10" },
+      { rule_id: "R1", severity: "warning", line: 4, col: 2, message: "general" },
+    ] };
+    vi.spyOn(engine, "lint").mockResolvedValue(report as never);
+    // New profile objects on each render, as an inline prop gives.
+    const view = render(<HwpEditor engine={engine} file={original} venueProfiles={[venue("society")]} />);
+    fireEvent.click(await screen.findByRole("tab", { name: en["tabs.lint"] }));
+    expect(screen.queryByLabelText(en["lint.variant"])).toBeNull();
+    fireEvent.change(pick(), { target: { value: "host:society" } });
+    expect(screen.getByText(text => text.includes("https://example.org/society") && text.includes("2026-12-13") && text.includes(en["lint.venueNote"]))).toBeTruthy();
+    run();
+    const pageLimit = (await screen.findByText("12 pages of 10")).closest("li")!;
+    expect(engine.lint).toHaveBeenLastCalledWith(original, { profile: "gongmun", venue: venue("society"), variant: "review" });
+    // A venue rule has no place in the text; a general rule keeps its line.
+    expect(pageLimit.textContent).not.toContain(en["lint.location"]({ line: 1, col: 1 }));
+    expect(screen.getByText(en["lint.location"]({ line: 4, col: 2 }))).toBeTruthy();
+
+    view.rerender(<HwpEditor engine={engine} file={original} venueProfiles={[venue("society")]} />);
+    expect(screen.getByText("12 pages of 10")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText(en["lint.variant"]), { target: { value: "final" } });
+    await waitFor(() => expect(screen.queryByText("12 pages of 10")).toBeNull());
+
+    fireEvent.click(screen.getByRole("tab", { name: en["tabs.templates"] }));
+    fireEvent.click(screen.getByRole("tab", { name: en["tabs.lint"] }));
+    expect(pick().value).toBe("host:society");
+    run();
+    await waitFor(() => expect(engine.lint).toHaveBeenLastCalledWith(original, expect.objectContaining({ variant: "final" })));
+    fireEvent.change(pick(), { target: { value: "" } });
+    run();
+    await waitFor(() => expect(engine.lint).toHaveBeenLastCalledWith(original, "gongmun"));
+  });
+
+  it("opens a profile file and names why another file is not one", async () => {
+    const engine = venueEngine();
+    render(<HwpEditor engine={engine} file={original} />);
+    fireEvent.click(await screen.findByRole("tab", { name: en["tabs.lint"] }));
+    const input = screen.getByLabelText(en["lint.venueFile"]);
+    fireEvent.change(input, { target: { files: [profileFile("bad.json", JSON.stringify({ ...venue("opened"), page_limt: 3 }))] } });
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("bad.json");
+    expect(alert.textContent).toContain("profile.page_limt");
+    expect(pick().value).toBe("");
+    fireEvent.change(input, { target: { files: [profileFile("good.json", JSON.stringify(venue("opened")))] } });
+    await waitFor(() => expect(pick().value).toBe("file"));
+    expect(screen.queryByRole("alert")).toBeNull();
+    run();
+    await waitFor(() => expect(engine.lint).toHaveBeenLastCalledWith(original, { profile: "gongmun", venue: venue("opened"), variant: "review" }));
+  });
+
+  it("says why the venue is disabled and sends none", async () => {
+    const engine = venueEngine([]);
+    render(<HwpEditor engine={engine} file={original} venueProfiles={[venue("society")]} />);
+    fireEvent.click(await screen.findByRole("tab", { name: en["tabs.lint"] }));
+    expect(screen.getByText(en["lint.venueUnsupported"])).toBeTruthy();
+    expect(pick().disabled).toBe(true);
+    expect((screen.getByLabelText(en["lint.venueFile"]) as HTMLInputElement).disabled).toBe(true);
+    run();
+    await waitFor(() => expect(engine.lint).toHaveBeenLastCalledWith(original, "gongmun"));
   });
 });
 

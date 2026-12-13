@@ -28,7 +28,9 @@
  *   POST {base}/compose      JSON: ComposeRequest                  -> ComposeResponse
  *   POST {base}/slots        multipart: file=<document>            -> SlotsResponse
  *   POST {base}/fill         multipart: file=<document>, values=<JSON> -> FillResponse
- *   POST {base}/lint         multipart: file=<document>, profile?  -> LintResponse
+ *   POST {base}/lint         multipart: file=<document>, profile?,
+ *                            venue?=<VenueProfileV1 JSON> with variant=review|final (hosts with
+ *                            `venue-lint` in `paperFeatures` only)  -> LintResponse
  *   POST {base}/template     JSON: TemplateRequest                 -> TemplateResponse
  *   POST {base}/create       JSON: CreateRequest                   -> EditResponse
  *   GET  {base}/templates                                       -> TemplatesResponse

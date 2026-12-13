@@ -273,3 +273,43 @@ test("inserts an equation, previews it and builds it with its number", async ({ 
   expect((await (await readResponse).json()).markdown).toContain("$A = {c} over {n}$ (1)");
   expect(await downloadedText(await builtDownload)).not.toMatch(/@eq:|\$\$/);
 });
+
+test("lints the camera-ready paper and its blind-review copy clean against a venue profile", async ({ page }) => {
+  const { buildSection } = await openSeededManuscript(page);
+  const panel = page.getByRole("region", { name: en["paper.panelAria"], exact: true });
+  const lintPanel = page.getByRole("region", { name: en["lint.panelAria"], exact: true });
+  const lint = async (variant: "review" | "final") => {
+    await page.getByRole("tab", { name: en["tabs.lint"], exact: true }).click();
+    await lintPanel.getByLabel(en["lint.venue"], { exact: true }).selectOption({ label: "playground-demo" });
+    await lintPanel.getByLabel(en["lint.variant"], { exact: true }).selectOption(variant);
+    const response = page.waitForResponse(candidate => candidate.url().endsWith("/lint"));
+    await lintPanel.getByRole("button", { name: en["lint.run"], exact: true }).click();
+    expect((await response).ok()).toBe(true);
+  };
+
+  const finalDownload = page.waitForEvent("download", download => download.suggestedFilename().endsWith(".hwp"));
+  await buildSection.getByRole("button", { name: en["paper.build"], exact: true }).click();
+  expect((await finalDownload).suggestedFilename()).toBe("paper-template-demo-final.hwp");
+  await expect(page.locator(".hwped-title")).toHaveText("paper-template-demo-final.hwp");
+  await lint("final");
+  await expect(lintPanel.getByText(en["lint.clean"], { exact: true })).toBeVisible();
+
+  await page.getByRole("tab", { name: en["tabs.paper"], exact: true }).click();
+  const inspectResponse = page.waitForResponse(response => response.url().endsWith("/paper-inspect"));
+  await panel.getByRole("button", { name: en["paper.inspect"], exact: true }).click();
+  expect((await inspectResponse).ok()).toBe(true);
+  const anonymizeSection = panel.getByRole("region", { name: en["paper.anonymizeSection"], exact: true });
+  await anonymizeSection.getByRole("button", { name: en["paper.anonymizeFillNames"], exact: true }).click();
+  const copyDownload = page.waitForEvent("download", download => download.suggestedFilename().startsWith("blind-review"));
+  await anonymizeSection.getByRole("button", { name: en["paper.anonymizeSave"], exact: true }).click();
+  const copyPath = test.info().outputPath("blind-review.hwp");
+  await (await copyDownload).saveAs(copyPath);
+
+  await page.getByLabel("Document (.hwp, .hwpx):").setInputFiles(copyPath);
+  await expect(page.locator(".hwped-title")).toHaveText("blind-review.hwp");
+  // The same copy is not camera-ready: the authors are gone.
+  await lint("final");
+  await expect(lintPanel.getByText("paper/required-block").first()).toBeVisible();
+  await lint("review");
+  await expect(lintPanel.getByText(en["lint.clean"], { exact: true })).toBeVisible();
+});

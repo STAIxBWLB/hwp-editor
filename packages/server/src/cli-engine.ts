@@ -1,7 +1,7 @@
 import { createFormCommands } from "./form-engine.js";
 import { formBindingSupported, type FormDiscovery, type FormBindingPlan, type FormApplyOptions, type FormApplyResult } from "@hwp-editor/core";
 import { createPaperCommands, createTemplateCommands, engineCause } from "./template-engine.js";
-import { classifyEditRefusal, classifyInsertionRefusal, editRefusalMarker, engineErrorReason, withoutPaths, FILE_LINE_HEAD, insertionRefusalLine, STOPPED_WITHOUT_DIAGNOSTIC, unclassifiedEditLine, type EditRefusalKind, type InsertionRefusal, TEMPLATE_METHODS, templateVersionSupported, PAPER_METHODS, paperVersionSupported, PAPER_BUILD_MIN_VERSION, paperBuildVersionSupported, paperAnonymizeVersionSupported, parseEditReport, refusalCodesSupported, reportRefusalFields, sanitizeEditReport, presetBatchOptions, readPresetBatch, type EditReport, type TemplateInputs, type FillResult, type LintReport, type LintProfile, type EmbeddedTemplate, type TemplateSpecV1, type TemplateDataV1, type PaperMapV1, type PaperBuildRequest, type PaperBuildResult, type PaperAnonymizeRequest, type PaperAnonymizeResult, EXPORT_FORMATS, supportedExportFormats, PAPER_FEATURES, supportedPaperFeatures, type ExportFormat, type ExportResult } from "@hwp-editor/core";
+import { classifyEditRefusal, classifyInsertionRefusal, editRefusalMarker, engineErrorReason, withoutPaths, FILE_LINE_HEAD, insertionRefusalLine, STOPPED_WITHOUT_DIAGNOSTIC, unclassifiedEditLine, type EditRefusalKind, type InsertionRefusal, TEMPLATE_METHODS, templateVersionSupported, PAPER_METHODS, paperVersionSupported, PAPER_BUILD_MIN_VERSION, paperBuildVersionSupported, paperAnonymizeVersionSupported, parseEditReport, refusalCodesSupported, reportRefusalFields, sanitizeEditReport, presetBatchOptions, readPresetBatch, type EditReport, type TemplateInputs, type FillResult, type LintReport, type LintProfile, type VenueLint, type EmbeddedTemplate, type TemplateSpecV1, type TemplateDataV1, type PaperMapV1, type PaperBuildRequest, type PaperBuildResult, type PaperAnonymizeRequest, type PaperAnonymizeResult, EXPORT_FORMATS, supportedExportFormats, PAPER_FEATURES, supportedPaperFeatures, type ExportFormat, type ExportResult } from "@hwp-editor/core";
 /**
  * CliEngine — HwpEngine implementation that shells out to the hwp-cli binary.
  *
@@ -348,7 +348,7 @@ export interface CliEngine extends HwpEngine {
   slots(document: DocumentHandle, call?: CliCallOptions): Promise<TemplateInputs>;
   fill(document: DocumentHandle, values: Record<string, string>, call?: CliCallOptions): Promise<FillResult>;
   template(spec: TemplateSpecV1, data: TemplateDataV1, name: string, call?: CliCallOptions): Promise<ComposeResult>;
-  lint(document: DocumentHandle, profile?: LintProfile, call?: CliCallOptions): Promise<LintReport>;
+  lint(document: DocumentHandle, options?: LintProfile | VenueLint, call?: CliCallOptions): Promise<LintReport>;
   listTemplates(call?: CliCallOptions): Promise<EmbeddedTemplate[]>;
   create(templateId: string, name: string, call?: CliCallOptions): Promise<DocumentHandle>;
   /**
@@ -1528,7 +1528,10 @@ export function createCliEngine(opts: CliEngineOptions = {}): CliEngine {
     version: ensureVersion, work: withWorkDir, stage,
     async run(args, call) {
       const command = args[0] ?? "template";
-      const failureMessage = (): string => {
+      const failureMessage = (stderr: string): string => {
+        if (command === "paper" || args.includes("--venue")) {
+          return `ahwp lint could not check this document against the venue profile: ${engineCause(stderr) ?? "no engine cause"}. Open a document that paper build wrote, correct the profile, then retry with agent-hwp ${PAPER_BUILD_MIN_VERSION}.`;
+        }
         if (command === "slots" || command === "fields") {
           return `ahwp ${command} could not inspect this document with agent-hwp 1.4.0; check that it opens with ahwp info, then retry.`;
         }
@@ -1570,7 +1573,7 @@ export function createCliEngine(opts: CliEngineOptions = {}): CliEngine {
         try { return rethrowProtected(error); }
         catch (failure) {
           if (failure instanceof HwpCliError && failure.reason === "failed") {
-            throw new HwpCliError("failed", failureMessage(), failure.stderr, failure.detail);
+            throw new HwpCliError("failed", failureMessage(failure.stderr ?? ""), failure.stderr, failure.detail);
           }
           throw failure;
         }

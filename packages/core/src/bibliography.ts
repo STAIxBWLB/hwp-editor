@@ -2,8 +2,8 @@ import { HwpEngineError } from "./errors.js";
 import type { DocumentHandle } from "./engine.js";
 import { paperBuildVersionSupported } from "./paper-build.js";
 
-/** Optional paper-build inputs a host can advertise in `Capabilities.paperFeatures`. */
-export const PAPER_FEATURES = ["bibliography", "math"] as const;
+/** Optional paper inputs a host can advertise in `Capabilities.paperFeatures`. */
+export const PAPER_FEATURES = ["bibliography", "math", "venue-lint"] as const;
 export type PaperFeature = (typeof PAPER_FEATURES)[number];
 
 /** The known features a host may offer: none below the paper-build floor or without an advertisement. */
