@@ -48,11 +48,13 @@ export function citationKeySupported(key: string): boolean {
 
 /** Index after the brace that closes the entry, so that text inside a field is never read as an entry. */
 function bibtexEntryEnd(text: string, from: number, quotes: boolean): number {
-  const token = /\\[^]|[{}"]/g;
+  const token = /\\[^]|[{}"%]/g;
   token.lastIndex = from;
   let depth = 1, quoted = false;
   for (let match = token.exec(text); match !== null; match = token.exec(text)) {
-    if (match[0] === '"') quoted = quotes && depth === 1 && !quoted;
+    // Between fields a percent sign starts a comment; inside a value it is text.
+    if (match[0] === "%") { if (quotes && depth === 1 && !quoted) token.lastIndex = text.indexOf("\n", match.index) + 1 || text.length; }
+    else if (match[0] === '"') quoted = quotes && depth === 1 && !quoted;
     else if (!quoted && match[0] === "{") depth += 1;
     else if (!quoted && match[0] === "}" && --depth === 0) return token.lastIndex;
   }
@@ -61,9 +63,6 @@ function bibtexEntryEnd(text: string, from: number, quotes: boolean): number {
 
 /** `unreadable` marks a numeric id that the engine cannot read: it takes only whole numbers of 64 bits. */
 type FileEntry = BibliographyEntry & { unreadable?: true };
-
-/** Starts a numeric id that `readEntries` turned into text. No citation key may contain it. */
-const NUMERIC = "{number} ";
 
 /** Whether a JSON number is spelled as an integer that fits an i64. */
 const isInt64 = (token: string): boolean =>
@@ -89,14 +88,13 @@ function readEntries(file: DocumentHandle): FileEntry[] {
   }
   let raw: unknown;
   try { raw = JSON.parse(text); } catch { invalid("the bibliography is not valid JSON"); }
-  // `JSON.parse` turns 1.0 into 1 and rounds above 2^53, so a numeric id is read again as text, spelled as in the file.
-  // The pattern takes the strings of the valid file one by one, so it never matches inside one.
-  raw = JSON.parse(text.replace(/("[^"\\]*(?:\\.[^"\\]*)*")(?:(\s*:\s*)(-?\d[\d.eE+-]*))?/g, (all, name: string, colon?: string, token?: string) =>
-    name === '"id"' && token !== undefined ? `${name}${colon}"${NUMERIC}${token}"` : all));
-  for (const item of Array.isArray(raw) ? raw : [raw]) {
+  // `JSON.parse` turns 1.0 into 1 and rounds above 2^53, so the file is read again with each number as text, spelled as it is.
+  // The pattern takes the strings of the valid file one by one, so it never matches a number inside one.
+  const spelled: unknown = JSON.parse(text.replace(/"[^"\\]*(?:\\.[^"\\]*)*"|(-?\d[\d.eE+-]*)/g, (all, number?: string) => number === undefined ? all : `"${number}"`));
+  for (const [at, item] of (Array.isArray(raw) ? raw : [raw]).entries()) {
     if (typeof item !== "object" || item === null || Array.isArray(item)) invalid("the bibliography is not CSL-JSON");
     const { id, title } = item as { id?: unknown; title?: unknown };
-    const number = typeof id === "string" && id.startsWith(NUMERIC) ? id.slice(NUMERIC.length) : null;
+    const number = typeof id === "number" ? ((Array.isArray(spelled) ? spelled[at] : spelled) as { id: string }).id : null;
     entries.push({
       key: number ?? (typeof id === "string" ? id : ""),
       ...(number !== null && !isInt64(number) ? { unreadable: true } : {}),

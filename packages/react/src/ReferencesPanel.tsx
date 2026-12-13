@@ -23,6 +23,7 @@ export function ReferencesPanel({ body, bibliography, supported, onChange, onIns
   const idPrefix = useId();
   // Only the newest pick of a mounted panel may report its file.
   const pick = useRef(0);
+  const reading = useRef(false);
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState("");
   const [error, setError] = useState<ReturnType<typeof toEditorError> | null>(null);
@@ -34,14 +35,22 @@ export function ReferencesPanel({ body, bibliography, supported, onChange, onIns
   const matches = entries.filter(({ key, title = "" }) => `${key} ${title}`.toLowerCase().includes(needle));
   const key = matches.some(entry => entry.key === selected) ? selected : matches[0]?.key ?? "";
 
-  useEffect(() => () => { pick.current += 1; }, []);
+  /** Forget the file being read, so that a slow one no longer holds the build. */
+  const retirePick = (): void => {
+    pick.current += 1;
+    if (reading.current) onReading(-1);
+    reading.current = false;
+  };
+  useEffect(() => retirePick, []);
 
   const attach = async (event: ChangeEvent<HTMLInputElement>): Promise<void> => {
     const input = event.currentTarget;
     const file = input.files?.[0];
     if (file === undefined) return;
-    const current = ++pick.current;
+    retirePick();
+    const current = pick.current;
     setError(null);
+    reading.current = true;
     onReading(1);
     try {
       let next: DocumentHandle;
@@ -58,7 +67,7 @@ export function ReferencesPanel({ body, bibliography, supported, onChange, onIns
       if (pick.current === current) { setError(toEditorError(failure)); onError?.(failure); }
     } finally {
       input.value = "";
-      onReading(-1);
+      if (pick.current === current) retirePick();
     }
   };
 
@@ -80,7 +89,7 @@ export function ReferencesPanel({ body, bibliography, supported, onChange, onIns
         <>
           <p>
             <code>{bibliography.name}</code>{" "}
-            <button type="button" className="hwped-btn" onClick={() => { pick.current += 1; onChange(null); }}>
+            <button type="button" className="hwped-btn" onClick={() => { retirePick(); onChange(null); }}>
               {t("paper.removeBibliography", { name: bibliography.name })}
             </button>
           </p>

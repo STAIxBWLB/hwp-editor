@@ -58,10 +58,15 @@ text @Book { hong:2025 , title = {B} } @misc{같은키,
 
   it("names BibTeX keys with parentheses and numeric ids that cannot be read as written", () => {
     expect(unsupportedCitationKeys(file("refs.bib", "@misc{a(b), title = {A}}\n@misc{ok, title = {B}}"))).toEqual(["a(b)"]);
+    // A quotation mark in a comment opens no value, and a percent sign in a value opens no comment.
+    expect(unsupportedCitationKeys(file("refs.bib", '@misc{a, % 12" display }\n title = {50% "x}, note = "5% {y}"}\n@misc{b., title = {B}}'))).toEqual(["b."]);
     expect(unsupportedCitationKeys(file("refs.bib", "@misc{, title = {A}}\n@misc{ok, title = {B}}"))).toEqual([""]);
     const ids = file("refs.json", '[{"id":1.5},{"id" : 1.0},{"id":1e0},{"id":9223372036854775808},{"id":{"id":8}},{"id":7},{"id":9007199254740993,"title":"a \\"id\\":5"},{"id":"1.0"}]');
     expect(unsupportedCitationKeys(ids)).toEqual(["1.5", "1.0", "1e0", "9223372036854775808", ""]);
     expect(bibliographyEntries(ids)).toEqual([{ key: "7" }, { key: "9007199254740993", title: 'a "id":5' }, { key: "1.0" }]);
+    // An escaped member name is still `id`, and a string that looks like a number is a string.
+    expect(bibliographyEntries(file("refs.json", '{"\\u0069d":42,"id2":1.0}'))).toEqual([{ key: "42" }]);
+    expect(unsupportedCitationKeys(file("refs.json", '[{"id":"{number} 42"},{"id":42}]'))).toEqual(["{number} 42"]);
     expect(() => unsupportedCitationKeys(file("refs.json", "[[]]"))).toThrow(/not CSL-JSON/);
   });
 

@@ -99,6 +99,14 @@ export function PaperBuildControls({
     setError(null);
   }, [manuscript]);
   useEffect(() => () => { generation.current += 1; }, []);
+  // A removed panel is told here, before the effect above. A panel that Suspense hides is told too, and shown again later.
+  const shown = useRef(true);
+  const resume = useRef<() => void>(() => {});
+  useLayoutEffect(() => {
+    shown.current = true;
+    resume.current();
+    return () => { shown.current = false; };
+  }, []);
 
   const parsed = useMemo(() => {
     if (source === null) return { value: null, error: null };
@@ -225,6 +233,9 @@ export function PaperBuildControls({
     } catch (cause) {
       deliver = () => { setError(toEditorError(cause)); onError?.(cause); };
     }
+    if (generation.current !== current) return;
+    // Hidden: deliver when it is shown again. Removed: that never comes, and neither does the result.
+    if (!shown.current) await new Promise<void>(done => { resume.current = done; });
     if (generation.current !== current) return;
     // The host has committed another manuscript: the render that copies it retires this build.
     if (committedHostManuscript.current !== hostText && committedHostManuscript.current !== source) return;
