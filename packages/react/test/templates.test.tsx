@@ -393,6 +393,9 @@ describe("venue lint", () => {
     expect(alert.textContent).toContain("bad.json");
     expect(alert.textContent).toContain("profile.page_limt");
     expect(pick().value).toBe("");
+    fireEvent.change(input, { target: { files: [profileFile("big.json", " ".repeat(64 * 1024 + 1))] } });
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toContain(en["lint.venueTooLarge"]({ name: "big.json", kiB: 64 })));
+    expect(screen.getByRole("alert").textContent).not.toContain("venue-profile-v1");
     fireEvent.change(input, { target: { files: [profileFile("good.json", JSON.stringify(venue("opened")))] } });
     await waitFor(() => expect(pick().value).toBe("file"));
     expect(screen.queryByRole("alert")).toBeNull();

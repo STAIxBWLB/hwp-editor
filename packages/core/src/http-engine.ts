@@ -37,7 +37,7 @@ import { parseEmbeddedTemplates, parseFillReport, parseLintReport, parseTemplate
 import { parsePaperMap, parsePaperMethods } from "./paper.js";
 import { PAPER_BUILD_MIN_VERSION, parsePaperBuildReport, paperBuildVersionSupported } from "./paper-build.js";
 import { normalizePaperNames, parseAnonymizeReport, paperAnonymizeVersionSupported, PAPER_ANONYMIZE_MIN_VERSION } from "./paper-anonymize.js";
-import { EXPORT_MIN_VERSION, exportBytesMatch, isExportFormat, supportedExportFormats } from "./export.js";
+import { EXPORT_MIN_VERSION, exportBytesMatch, isExportFormat, requireExportFormat, supportedExportFormats } from "./export.js";
 import { supportedPaperFeatures, validateBibliography } from "./bibliography.js";
 import type { ExportFormat, ExportResult } from "./export.js";
 import type { PaperBuildRequest } from "./paper-build.js";
@@ -355,14 +355,44 @@ export function createHttpEngine(
     }
   }
 
-  async function exportRequest(init: RequestInit): Promise<unknown> {
-    try { return await request<unknown>("/export", init); }
+  async function exportRequest(init: RequestInit, format: ExportFormat): Promise<unknown> {
+    try {
+      requireExportFormat(await capabilities(), format);
+      return await request<unknown>("/export", init);
+    }
     catch (error) {
       if (error instanceof HwpEngineError && error.status === 404) throw new HwpEngineError("unavailable", `Export is unsupported by this host; upgrade the host adapter to agent-hwp ${EXPORT_MIN_VERSION} export support and retry.`, { cause: error });
       if (error instanceof SyntaxError) throw new HwpEngineError("failed", `Export returned invalid JSON; upgrade the host adapter to agent-hwp ${EXPORT_MIN_VERSION} export support and retry.`, { cause: error });
       if (error instanceof TypeError) throw new HwpEngineError("unavailable", "The export request could not reach the host; check the engine base URL and connection, then retry.", { cause: error });
       throw error;
     }
+  }
+
+  async function capabilities(): Promise<Capabilities> {
+    const raw = reportObject(await request<unknown>("/capabilities", { method: "GET" }), "capabilities");
+    const methods = raw.templateMethods === undefined ? [] : parseTemplateMethods(raw.templateMethods);
+    const paperMethods = raw.paperMethods === undefined ? [] : parsePaperMethods(raw.paperMethods);
+    const { formBindings, imageAssets, paperImages, paperFeatures: rawPaperFeatures, styles, exportFormats: rawExportFormats, ...rest } = raw as unknown as Capabilities;
+    delete rest.paperMethods;
+    const exportFormats = supportedExportFormats(rawExportFormats, String(raw.version));
+    const paperFeatures = supportedPaperFeatures(rawPaperFeatures, String(raw.version));
+    return {
+      ...rest,
+      templateMethods: methods,
+      paperMethods: paperMethods.filter(method => method === "inspect"
+        ? true
+        : method === "build"
+          ? paperBuildVersionSupported(String(raw.version))
+          : paperAnonymizeVersionSupported(String(raw.version))),
+      ...(formBindings === "v1" && formBindingSupported(raw.version as string) ? { formBindings: "v1" as const } : {}),
+      ...(imageAssets === "v1" ? { imageAssets: "v1" as const } : {}),
+      ...(paperImages === "v1" ? { paperImages: "v1" as const } : {}),
+      ...(paperFeatures.length > 0 ? { paperFeatures } : {}),
+      ...(exportFormats.length > 0 ? { exportFormats } : {}),
+      // Narrowed rather than passed through: a host that answers anything
+      // else has not advertised the family, and the tab reads this field.
+      ...(styles === "v1" ? { styles: "v1" as const } : {}),
+    };
   }
 
   function jsonRequest<T>(path: string, body: unknown): Promise<T> {
@@ -492,7 +522,7 @@ export function createHttpEngine(
       assertExportFormat(format);
       const form = fileForm(document);
       form.append("format", format);
-      return decodeExportResponse(await exportRequest({ method: "POST", body: form }), format);
+      return decodeExportResponse(await exportRequest({ method: "POST", body: form }, format), format);
     },
 
     async render(document, options = {}) {
@@ -590,32 +620,7 @@ export function createHttpEngine(
       });
     },
 
-    async capabilities(): Promise<Capabilities> {
-      const raw = reportObject(await request<unknown>("/capabilities", { method: "GET" }), "capabilities");
-      const methods = raw.templateMethods === undefined ? [] : parseTemplateMethods(raw.templateMethods);
-      const paperMethods = raw.paperMethods === undefined ? [] : parsePaperMethods(raw.paperMethods);
-      const { formBindings, imageAssets, paperImages, paperFeatures: rawPaperFeatures, styles, exportFormats: rawExportFormats, ...rest } = raw as unknown as Capabilities;
-      delete rest.paperMethods;
-      const exportFormats = supportedExportFormats(rawExportFormats, String(raw.version));
-      const paperFeatures = supportedPaperFeatures(rawPaperFeatures, String(raw.version));
-      return {
-        ...rest,
-        templateMethods: methods,
-        paperMethods: paperMethods.filter(method => method === "inspect"
-          ? true
-          : method === "build"
-            ? paperBuildVersionSupported(String(raw.version))
-            : paperAnonymizeVersionSupported(String(raw.version))),
-        ...(formBindings === "v1" && formBindingSupported(raw.version as string) ? { formBindings: "v1" as const } : {}),
-        ...(imageAssets === "v1" ? { imageAssets: "v1" as const } : {}),
-        ...(paperImages === "v1" ? { paperImages: "v1" as const } : {}),
-        ...(paperFeatures.length > 0 ? { paperFeatures } : {}),
-        ...(exportFormats.length > 0 ? { exportFormats } : {}),
-        // Narrowed rather than passed through: a host that answers anything
-        // else has not advertised the family, and the tab reads this field.
-        ...(styles === "v1" ? { styles: "v1" as const } : {}),
-      };
-    },
+    capabilities,
   };
 }
 

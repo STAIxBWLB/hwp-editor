@@ -207,7 +207,7 @@ export function multipartRequest(
       text(`--${boundary}\r\nContent-Disposition: form-data; name="${key}"\r\n\r\n${value}\r\n`);
       continue;
     }
-    if (key !== "file" && key !== "template" && key !== "asset" && key !== "bibliography") continue;
+    if (key !== "file" && key !== "template" && key !== "asset" && key !== "bibliography" && key !== "map") continue;
     for (const part of Array.isArray(value) ? value : [value]) {
       if (typeof part !== "object" || part === null || !("name" in part) || !("data" in part)) continue;
       text(

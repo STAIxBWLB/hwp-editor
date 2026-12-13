@@ -783,14 +783,29 @@ describe("document export contract", () => {
   const pdf = new TextEncoder().encode("%PDF-1.4");
   const body = { name: "doc.pdf", dataBase64: Buffer.from(pdf).toString("base64"), warnings: ["font_substituted"] };
 
+  const exportHost = (version: string, convert: (target: string, init: RequestInit) => Response) => createHttpEngine("/api", {
+    fetch: (async (target: string, init: RequestInit) => target.endsWith("/capabilities")
+      ? new Response(JSON.stringify({ version, editable: true, formats: ["hwpx"], exportFormats: ["pdf"] }))
+      : convert(target, init)) as unknown as typeof fetch,
+  });
+
+  it("refuses before the conversion when the host is too old or does not offer the format", async () => {
+    const convert = vi.fn(() => new Response(JSON.stringify(body)));
+    await expect(exportHost("2.6.0", convert).exportDocument!(doc, "pdf")).rejects.toMatchObject({
+      code: "unavailable", message: expect.stringMatching(/PDF export \(agent-hwp 2\.6\.0\); upgrade it to agent-hwp 2\.7\.0/),
+    });
+    await expect(exportHost("2.7.0", convert).exportDocument!(doc, "hwp")).rejects.toMatchObject({ code: "unavailable" });
+    expect(convert).not.toHaveBeenCalled();
+  });
+
   it("sends the document and format, then decodes the bytes and warnings", async () => {
     let url = "";
     let form: FormData | undefined;
-    const engine = createHttpEngine("/api", { fetch: ((target: string, init: RequestInit) => {
+    const engine = exportHost("2.7.0", (target, init) => {
       url = target;
       form = init.body as FormData;
-      return Promise.resolve(new Response(JSON.stringify(body)));
-    }) as unknown as typeof fetch });
+      return new Response(JSON.stringify(body));
+    });
     const result = await engine.exportDocument!(doc, "pdf");
     expect(url).toBe("/api/export");
     expect(form?.get("file")).toBeInstanceOf(File);
@@ -806,7 +821,7 @@ describe("document export contract", () => {
       [{ ...body, name: "" }, /name/], [{ ...body, dataBase64: "%%" }, /dataBase64/],
       [{ ...body, dataBase64: "UEsDBA==" }, /not PDF/], [{ ...body, warnings: [1] }, /warnings/],
     ] as const) {
-      const engine = createHttpEngine("/api", { fetch: stubFetch(JSON.stringify(bad), { status: 200 }) });
+      const engine = exportHost("2.7.0", () => new Response(JSON.stringify(bad)));
       await expect(engine.exportDocument!(doc, "pdf")).rejects.toThrow(message);
     }
   });

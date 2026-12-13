@@ -71,6 +71,7 @@ export function PaperBuildControls({
   const [variant, setVariant] = useState<"review" | "final">("final");
   const [math, setMath] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [outdated, setOutdated] = useState(false);
   const [reading, setReading] = useState(0);
   const [buildResult, setBuildResult] = useState<PaperBuildResult | null>(null);
   const [error, setError] = useState<ReturnType<typeof toEditorError> | null>(null);
@@ -89,10 +90,6 @@ export function PaperBuildControls({
     setBuildResult(null);
     setError(null);
   }, [manuscript]);
-  useEffect(() => {
-    generation.current += 1;
-    setBusy(false);
-  }, [template]);
   useEffect(() => () => { generation.current += 1; }, []);
 
   const parsed = useMemo(() => {
@@ -117,6 +114,14 @@ export function PaperBuildControls({
   const mathSupported = capabilities?.paperFeatures?.includes("math") ?? false;
   // The author turns this on. The engine pairs any two dollar signs, so a guess from the text could eat a price.
   const mathOn = math && mathSupported;
+
+  // A build of older inputs is dropped, so its result never stands for what is on screen.
+  useEffect(() => {
+    generation.current += 1;
+    setBusy(false);
+    if (busy) setOutdated(true);
+    // `busy` is read, not watched: a build that starts or ends changes no input.
+  }, [template, map, source, images, bibliography, variant, mathOn]);
 
   const commit = (nextSource: string): void => {
     synchronizedManuscript.current = nextSource;
@@ -193,6 +198,7 @@ export function PaperBuildControls({
     ) return;
     const current = ++generation.current;
     setBusy(true);
+    setOutdated(false);
     setBuildResult(null);
     setError(null);
     let result: PaperBuildResult;
@@ -419,6 +425,7 @@ export function PaperBuildControls({
             </select>
           </div>
           {imageProblem !== "" && <p className="hwped-hint" role="status">{imageProblem}</p>}
+          {outdated && <p className="hwped-hint" role="status">{t("paper.buildOutdated")}</p>}
           <button type="button" className="hwped-btn hwped-btn-primary" disabled={disabled} onClick={() => void build()}>
             {busy ? t("paper.building") : t("paper.build")}
           </button>

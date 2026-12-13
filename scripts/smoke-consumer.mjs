@@ -343,8 +343,8 @@ run("node", ["probe.mjs"], appDir);
 run("node", ["--no-experimental-require-module", "probe.cjs"], appDir);
 run("node", ["probe-core-only.mjs"], coreOnlyDir);
 const coreDist = (file) => readFileSync(join(appDir, "node_modules/@hwp-editor/core/dist", file), "utf8");
-if (!/from\s*"marked"/.test(coreDist("index.js"))) throw new Error("the core ESM build no longer imports marked");
-if (!coreDist("index.cjs").includes("MarkedJS")) throw new Error("the core CJS build lost the marked license");
+if (!/from\s*"marked"/.test(coreDist("index.js"))) throw new Error("the core ESM build no longer imports marked; keep `noExternal` for the CommonJS build only in packages/core/tsup.config.ts, then run `node scripts/smoke-consumer.mjs` again");
+if (!coreDist("index.cjs").includes("MarkedJS")) throw new Error("the core CJS build lost the marked license; restore `banner` for the CommonJS build in packages/core/tsup.config.ts, then run `node scripts/smoke-consumer.mjs` again");
 console.log("[runtime] every documented subpath loaded under ESM import and CJS require");
 
 // ===========================================================================

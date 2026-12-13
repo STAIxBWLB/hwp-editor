@@ -1,4 +1,5 @@
-import type { DocumentHandle } from "./engine.js";
+import type { Capabilities, DocumentHandle } from "./engine.js";
+import { HwpEngineError } from "./errors.js";
 import { paperBuildVersionSupported } from "./paper-build.js";
 import { sniffDocumentFormat } from "./segments.js";
 
@@ -23,6 +24,12 @@ export function supportedExportFormats(raw: unknown, version: string): ExportFor
   // The floor is the paper build command's, so it is the same check.
   if (!Array.isArray(raw) || !paperBuildVersionSupported(version)) return [];
   return EXPORT_FORMATS.filter(format => raw.includes(format));
+}
+
+/** Refuse before the conversion runs: an older engine can return a file that Hancom Office does not open. */
+export function requireExportFormat({ version, exportFormats }: Capabilities, format: ExportFormat): void {
+  if (exportFormats?.includes(format)) return;
+  throw new HwpEngineError("unavailable", `This host does not offer ${format.toUpperCase()} export (agent-hwp ${version}); upgrade it to agent-hwp ${EXPORT_MIN_VERSION} or newer with "${format}" in exportFormats, then retry.`);
 }
 
 /** Whether the bytes are the format that was asked for. */

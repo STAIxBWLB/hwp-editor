@@ -770,7 +770,7 @@ describe("paper manuscript body", () => {
     fireEvent.click(await screen.findByRole("tab", { name: en["tabs.paper"] }));
     fireEvent.click(screen.getByRole("button", { name: en["paper.inspect"] }));
     await screen.findByText("title_en", { selector: "strong" });
-    return { engine, paperBuild, onPaperManuscript, reload: (next: string) => view.rerender(<HwpEditor {...props} paperManuscript={next} />) };
+    return { engine, paperBuild, onPaperBuild: props.onPaperBuild, onPaperManuscript, reload: (next: string) => view.rerender(<HwpEditor {...props} paperManuscript={next} />) };
   }
   // jsdom's File has no arrayBuffer().
   const image = (name: string, data = png) => {
@@ -873,6 +873,14 @@ describe("paper manuscript body", () => {
     fireEvent.click(screen.getByRole("button", { name: en["paper.insertCitation"] }));
     expect(body().value).toContain("F[@hong2025]irst.");
 
+    // The engine refuses a whole file for one id it cannot cite, so the id is named now.
+    expect(screen.queryByText(/The engine may refuse this file/)).toBeNull();
+    pick("ids.json", JSON.stringify([{ id: "a b" }, { id: "hong2025" }, { id: "a." }]));
+    expect(await screen.findByText(en["paper.citationKeysRefused"]({ count: 2, keys: '"a b", "a."' }))).toBeTruthy();
+    pick("refs.json", JSON.stringify([{ id: "kim2026" }, { id: "hong2025", title: "서식 자동화" }]));
+    await waitFor(() => expect(screen.queryByText(/The engine may refuse this file/)).toBeNull());
+    fireEvent.change(screen.getByLabelText(en["paper.citationSearch"]), { target: { value: "자동화" } });
+
     // A file the engine cannot read keeps the one that works.
     pick("refs.txt", "x");
     expect(await screen.findByText(/refs\.txt: /)).toBeTruthy();
@@ -891,6 +899,35 @@ describe("paper manuscript body", () => {
     await waitFor(() => expect(picker().value).toBe("a"));
     reload("---\ntitle: Another\n---\nOther.\n");
     await waitFor(() => expect(screen.queryByLabelText(en["paper.citationLabel"])).toBeNull());
+  });
+
+  it("drops a running build when one of its inputs changes, and says so", async () => {
+    const { paperBuild, onPaperBuild } = await open(source, { paperImages: "v1", paperFeatures: ["bibliography", "math"] });
+    const changes: [string, () => void][] = [
+      ["body", () => fireEvent.change(body(), { target: { value: "Other.\n" } })],
+      ["front matter", () => fireEvent.change(screen.getByLabelText(en["paper.titleLabel"]), { target: { value: "Other title" } })],
+      ["images", () => attach(image("flow.png"))],
+      ["bibliography", () => fireEvent.change(screen.getByLabelText(en["paper.bibliographyLabel"]), {
+        target: { files: [image("refs.bib", new TextEncoder().encode("@misc{a, title = {A}}"))] },
+      })],
+      ["variant", () => fireEvent.change(screen.getByLabelText(en["paper.variantLabel"]), { target: { value: "review" } })],
+      ["math", () => fireEvent.click(screen.getByRole("checkbox", { name: en["paper.mathLabel"] }))],
+    ];
+    for (const [input, change] of changes) {
+      let resolve!: (result: PaperBuildResult) => void;
+      paperBuild.mockImplementationOnce(() => new Promise(done => { resolve = done; }));
+      fireEvent.click(buildButton());
+      expect(screen.queryByText(en["paper.buildOutdated"]), input).toBeNull();
+      change();
+      expect(await screen.findByText(en["paper.buildOutdated"]), input).toBeTruthy();
+      await waitFor(() => expect(buildButton().disabled, input).toBe(false));
+      await act(async () => resolve({ document: new Uint8Array([1]), report: {} as never }));
+      expect(onPaperBuild, input).not.toHaveBeenCalled();
+      expect(screen.queryByRole("heading", { name: en["paper.buildReport"] }), input).toBeNull();
+    }
+    fireEvent.click(buildButton());
+    await waitFor(() => expect(onPaperBuild).toHaveBeenCalledTimes(1));
+    expect(screen.queryByText(en["paper.buildOutdated"])).toBeNull();
   });
 
   it("holds the build while a picked file is being read", async () => {

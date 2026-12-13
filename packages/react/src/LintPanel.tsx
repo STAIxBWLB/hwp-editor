@@ -66,13 +66,14 @@ export function LintPanel({ map, venueProfiles, choice, onChoice }: LintPanelPro
     if (file === undefined) return;
     const current = ++pick.current;
     setVenueError(null);
+    const tooLarge = file.size > MAX_VENUE_PROFILE_BYTES;
     try {
-      if (file.size > MAX_VENUE_PROFILE_BYTES) throw new Error(`> ${MAX_VENUE_PROFILE_BYTES / 1024} KiB`);
+      if (tooLarge) throw new Error(t("lint.venueTooLarge", { name: file.name, kiB: MAX_VENUE_PROFILE_BYTES / 1024 }));
       const opened = parseVenueProfile(JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer())));
       if (pick.current === current) choose({ opened, key: "file" });
     } catch (cause) {
       if (pick.current !== current) return;
-      const failure = new Error(t("lint.venueInvalid", { name: file.name, reason: cause instanceof Error ? cause.message : String(cause) }), { cause });
+      const failure = tooLarge ? cause : new Error(t("lint.venueInvalid", { name: file.name, reason: cause instanceof Error ? cause.message : String(cause) }), { cause });
       setVenueError(toEditorError(failure));
       onError?.(failure);
     } finally { input.value = ""; }

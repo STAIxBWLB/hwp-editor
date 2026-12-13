@@ -53,7 +53,7 @@ import { PAPER_BUILD_MIN_VERSION, paperBuildVersionSupported } from "./paper-bui
 import { normalizePaperNames, paperAnonymizeVersionSupported, PAPER_ANONYMIZE_MIN_VERSION } from "./paper-anonymize.js";
 import type { PaperBuildRequest } from "./paper-build.js";
 import type { PaperAnonymizeRequest } from "./paper-anonymize.js";
-import { EXPORT_MIN_VERSION, supportedExportFormats } from "./export.js";
+import { EXPORT_MIN_VERSION, requireExportFormat, supportedExportFormats } from "./export.js";
 import { supportedPaperFeatures, validateBibliography } from "./bibliography.js";
 import { parseEditReport, sanitizeEditReport, refusalCodesSupported } from "./edit-report.js";
 import type { EditReport } from "./edit-report.js";
@@ -521,6 +521,7 @@ export function createTauriEngine(
 
     async exportDocument(document, format) {
       assertExportFormat(format);
+      requireExportFormat(await capabilities(), format);
       return decodeExportResponse(await call<unknown>("hwped_export", { document: ref(document), format, ...scope() }), format);
     },
 

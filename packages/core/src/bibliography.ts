@@ -38,6 +38,14 @@ export interface BibliographyEntry {
   title?: string;
 }
 
+/**
+ * Whether agent-hwp 2.7.0 accepts the key. It refuses the whole file for one key it cannot cite.
+ * Only a hint: the engine owns this grammar, and a later release can accept more.
+ */
+export function citationKeySupported(key: string): boolean {
+  return key !== "" && !/(?![-\w:./#%+?&~])\p{ASCII}|\p{White_Space}|[-_:./#%+?&~]$/u.test(key);
+}
+
 /** Index after the brace that closes the entry, so that text inside a field is never read as an entry. */
 function bibtexEntryEnd(text: string, from: number, quotes: boolean): number {
   const token = /\\[^]|[{}"]/g;

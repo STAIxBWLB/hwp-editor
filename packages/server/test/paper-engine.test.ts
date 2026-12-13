@@ -708,7 +708,8 @@ describe("venue lint", () => {
     for (const [extra, message] of [
       [{ variant: undefined }, /both fields/], [{ variant: "draft" }, /both fields/], [{ venue: undefined }, /both fields/],
       [{ venue: "{" }, /valid JSON/], [{ venue: JSON.stringify({ ...venue, page_limt: 3 }) }, /profile\.page_limt/],
-      [{ map: "{}" }, /"map" is invalid/], [{ venue: undefined, variant: undefined, map: JSON.stringify(map) }, /both fields/],
+      [{ map: "{}" }, /"map" is invalid/], [{ map: "" }, /field "map" must be one non-empty string/], [{ venue: "" }, /field "venue" must be/],
+      [{ map: { name: "map.json", data: new TextEncoder().encode(JSON.stringify(map)) } }, /field "map" must be one non-empty string/], [{ venue: undefined, variant: undefined, map: JSON.stringify(map) }, /both fields/],
     ] as const) {
       const response = await handler(multipartRequest(`${base}/lint`, { ...form, ...extra } as never));
       expect(response.status).toBe(400);
