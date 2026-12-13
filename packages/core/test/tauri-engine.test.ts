@@ -82,6 +82,23 @@ describe("Tauri paper build command", () => {
     expect(calls).toHaveLength(2);
   });
 
+  it("sends the bibliography as base64 and narrows the advertised features", async () => {
+    const { invoke, calls } = mockInvoke({
+      hwped_paper_build: { name: "built.hwpx", dataBase64: base64.encode(new Uint8Array([1])), report },
+      hwped_capabilities: { version: "2.7.0", editable: true, formats: ["hwpx"], paperFeatures: ["bibliography", "other"] },
+    });
+    const engine = createTauriEngine(invoke);
+    const request = { template: doc, map, manuscript: "---\ntitle: A\n---\nBody [@a].\n", variant: "final" as const };
+    const data = new TextEncoder().encode("@misc{a, title = {A}}");
+    await engine.paperBuild!({ ...request, bibliography: { name: "refs.bib", data } });
+    expect(calls[0]?.args).toMatchObject({ bibliography: { name: "refs.bib", dataBase64: base64.encode(data) } });
+    await expect(engine.paperBuild!({ ...request, bibliography: { name: "refs.txt", data } })).rejects.toThrow(/extension/);
+    expect(calls).toHaveLength(1);
+    expect((await engine.capabilities()).paperFeatures).toEqual(["bibliography"]);
+    const old = createTauriEngine(mockInvoke({ hwped_capabilities: { version: "2.6.0", editable: true, formats: ["hwpx"], paperFeatures: ["bibliography"] } }).invoke);
+    expect(await old.capabilities()).not.toHaveProperty("paperFeatures");
+  });
+
   it("names the required command and engine version when an older host lacks it", async () => {
     const invoke: TauriInvoke = async <T>(cmd: string): Promise<T> => {
       if (cmd === "hwped_paper_build") throw new Error("unknown command hwped_paper_build");
@@ -91,15 +108,15 @@ describe("Tauri paper build command", () => {
     const error = await engine.paperBuild!({ template: doc, map, manuscript: "---\ntitle: A\n---\nBody", variant: "final" })
       .then(() => null, reason => reason as Error & { code?: string });
     expect(error?.code).toBe("unavailable");
-    expect(error?.message).toMatch(/agent-hwp 2\.6\.0 paper-build-report-v1 support/);
+    expect(error?.message).toMatch(/agent-hwp 2\.7\.0 paper-build-report-v1 support/);
   });
 
-  it("filters an untrusted build capability below stable 2.6.0", async () => {
+  it("filters an untrusted build capability below stable 2.7.0", async () => {
     const old = createTauriEngine(mockInvoke({ hwped_capabilities: {
       version: "2.5.0", editable: true, formats: ["hwpx"], paperMethods: ["inspect", "build", "anonymize"],
     } }).invoke);
     await expect(old.capabilities()).resolves.toMatchObject({ paperMethods: ["inspect"] });
-    expect(paperBuildVersionSupported("2.6.0-rc.1")).toBe(false);
+    expect(paperBuildVersionSupported("2.7.0-rc.1")).toBe(false);
   });
 });
 

@@ -34,9 +34,10 @@ import type { TemplateDataV1, TemplateSpecV1 } from "./spec.js";
 import type { LintProfile } from "./templates.js";
 import { parseEmbeddedTemplates, parseFillReport, parseLintReport, parseTemplateInputs, parseTemplateMethods, parseTemplateReport, reportObject, reportString } from "./templates.js";
 import { parsePaperMap, parsePaperMethods } from "./paper.js";
-import { parsePaperBuildReport, paperBuildVersionSupported } from "./paper-build.js";
+import { PAPER_BUILD_MIN_VERSION, parsePaperBuildReport, paperBuildVersionSupported } from "./paper-build.js";
 import { normalizePaperNames, parseAnonymizeReport, paperAnonymizeVersionSupported, PAPER_ANONYMIZE_MIN_VERSION } from "./paper-anonymize.js";
 import { EXPORT_MIN_VERSION, exportBytesMatch, isExportFormat, supportedExportFormats } from "./export.js";
+import { supportedPaperFeatures, validateBibliography } from "./bibliography.js";
 import type { ExportFormat, ExportResult } from "./export.js";
 import type { PaperBuildRequest } from "./paper-build.js";
 import type { PaperAnonymizeRequest } from "./paper-anonymize.js";
@@ -227,11 +228,11 @@ export function decodeTemplateDocument(raw: unknown, field: string): DocumentHan
 export function decodePaperBuildResponse(raw: unknown): { document: Uint8Array; report: ReturnType<typeof parsePaperBuildReport> } {
   const value = reportObject(raw, "paperBuild.response");
   if (reportString(value.name, "paperBuild.response.name") === "") {
-    throw new Error("Invalid paper build response: name; upgrade the host adapter to agent-hwp 2.6.0 paper-build-report-v1 and retry.");
+    throw new Error(`Invalid paper build response: name; upgrade the host adapter to agent-hwp ${PAPER_BUILD_MIN_VERSION} paper-build-report-v1 and retry.`);
   }
   const encoded = reportString(value.dataBase64, "paperBuild.response.dataBase64");
   if (encoded === "" || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(encoded)) {
-    throw new Error("Invalid paper build response: dataBase64; upgrade the host adapter to agent-hwp 2.6.0 paper-build-report-v1 and retry.");
+    throw new Error(`Invalid paper build response: dataBase64; upgrade the host adapter to agent-hwp ${PAPER_BUILD_MIN_VERSION} paper-build-report-v1 and retry.`);
   }
   return { document: fromBase64(encoded), report: parsePaperBuildReport(value.report) };
 }
@@ -337,7 +338,7 @@ export function createHttpEngine(
     try { return await request<T>(route, init); }
     catch (error) {
       if (error instanceof HwpEngineError && error.status === 404) throw new HwpEngineError("unavailable", `Paper build ${route} is unsupported by this host; upgrade the host adapter to the paper-build-report-v1 API and retry.`, { cause: error });
-      if (error instanceof SyntaxError) throw new HwpEngineError("failed", `Paper build ${route} returned invalid JSON; upgrade the host adapter to the agent-hwp 2.6.0 contract and retry.`, { cause: error });
+      if (error instanceof SyntaxError) throw new HwpEngineError("failed", `Paper build ${route} returned invalid JSON; upgrade the host adapter to the agent-hwp ${PAPER_BUILD_MIN_VERSION} contract and retry.`, { cause: error });
       if (error instanceof TypeError) throw new HwpEngineError("unavailable", `Paper build request ${route} could not reach the host; check the engine base URL and connection, then retry.`, { cause: error });
       throw error;
     }
@@ -463,6 +464,10 @@ export function createHttpEngine(
       form.append("manuscript", request.manuscript);
       form.append("variant", request.variant);
       appendImageAssets(form, assets);
+      if (request.bibliography !== undefined) {
+        validateBibliography(request.bibliography);
+        form.append("bibliography", new Blob([request.bibliography.data as BlobPart]), request.bibliography.name);
+      }
       return decodePaperBuildResponse(await paperBuildRequest<unknown>("/paper-build", { method: "POST", body: form }));
     },
 
@@ -583,9 +588,10 @@ export function createHttpEngine(
       const raw = reportObject(await request<unknown>("/capabilities", { method: "GET" }), "capabilities");
       const methods = raw.templateMethods === undefined ? [] : parseTemplateMethods(raw.templateMethods);
       const paperMethods = raw.paperMethods === undefined ? [] : parsePaperMethods(raw.paperMethods);
-      const { formBindings, imageAssets, paperImages, styles, exportFormats: rawExportFormats, ...rest } = raw as unknown as Capabilities;
+      const { formBindings, imageAssets, paperImages, paperFeatures: rawPaperFeatures, styles, exportFormats: rawExportFormats, ...rest } = raw as unknown as Capabilities;
       delete rest.paperMethods;
       const exportFormats = supportedExportFormats(rawExportFormats, String(raw.version));
+      const paperFeatures = supportedPaperFeatures(rawPaperFeatures, String(raw.version));
       return {
         ...rest,
         templateMethods: methods,
@@ -597,6 +603,7 @@ export function createHttpEngine(
         ...(formBindings === "v1" && formBindingSupported(raw.version as string) ? { formBindings: "v1" as const } : {}),
         ...(imageAssets === "v1" ? { imageAssets: "v1" as const } : {}),
         ...(paperImages === "v1" ? { paperImages: "v1" as const } : {}),
+        ...(paperFeatures.length > 0 ? { paperFeatures } : {}),
         ...(exportFormats.length > 0 ? { exportFormats } : {}),
         // Narrowed rather than passed through: a host that answers anything
         // else has not advertised the family, and the tab reads this field.

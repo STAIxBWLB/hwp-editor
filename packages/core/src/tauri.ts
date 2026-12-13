@@ -48,11 +48,12 @@ import type { LintProfile } from "./templates.js";
 import { parseEmbeddedTemplates, parseFillReport, parseLintReport, parseTemplateInputs, parseTemplateMethods, parseTemplateReport, reportObject, reportString } from "./templates.js";
 import { MAX_PAPER_IMAGES, validateImageAssets } from "./assets.js";
 import { parsePaperMap, parsePaperMethods } from "./paper.js";
-import { paperBuildVersionSupported } from "./paper-build.js";
+import { PAPER_BUILD_MIN_VERSION, paperBuildVersionSupported } from "./paper-build.js";
 import { normalizePaperNames, paperAnonymizeVersionSupported, PAPER_ANONYMIZE_MIN_VERSION } from "./paper-anonymize.js";
 import type { PaperBuildRequest } from "./paper-build.js";
 import type { PaperAnonymizeRequest } from "./paper-anonymize.js";
 import { EXPORT_MIN_VERSION, supportedExportFormats } from "./export.js";
+import { supportedPaperFeatures, validateBibliography } from "./bibliography.js";
 import { parseEditReport, sanitizeEditReport, refusalCodesSupported } from "./edit-report.js";
 import type { EditReport } from "./edit-report.js";
 import type {
@@ -397,7 +398,7 @@ export function createTauriEngine(
       if (PAPER_COMMANDS.has(cmd) && isUnknownCommand(error)) {
         const version = cmd === "hwped_export" ? `${EXPORT_MIN_VERSION} export`
           : cmd === "hwped_paper_anonymize" ? `${PAPER_ANONYMIZE_MIN_VERSION} anonymize-report-v1`
-          : cmd === "hwped_paper_build" ? "2.6.0 paper-build-report-v1" : "2.5.0 paper-map-v1";
+          : cmd === "hwped_paper_build" ? `${PAPER_BUILD_MIN_VERSION} paper-build-report-v1` : "2.5.0 paper-map-v1";
         throw new HwpEngineError(
           "unavailable",
           `${cmd} is unsupported by this host; upgrade the host to agent-hwp ${version} support and retry.`,
@@ -412,9 +413,10 @@ export function createTauriEngine(
     const raw = reportObject(await call<unknown>("hwped_capabilities", {}), "capabilities");
     const methods = raw.templateMethods === undefined ? [] : parseTemplateMethods(raw.templateMethods);
     const paperMethods = raw.paperMethods === undefined ? [] : parsePaperMethods(raw.paperMethods);
-    const { formBindings, editOps, paperImages, styles, exportFormats: rawExportFormats, ...rest } = raw as unknown as Capabilities;
+    const { formBindings, editOps, paperImages, paperFeatures: rawPaperFeatures, styles, exportFormats: rawExportFormats, ...rest } = raw as unknown as Capabilities;
     delete rest.paperMethods;
     const exportFormats = supportedExportFormats(rawExportFormats, String(raw.version));
+    const paperFeatures = supportedPaperFeatures(rawPaperFeatures, String(raw.version));
     // This client has no image-byte Tauri edit command, even if a host claims one.
     delete rest.imageAssets;
     return {
@@ -427,6 +429,7 @@ export function createTauriEngine(
           : paperAnonymizeVersionSupported(String(raw.version))),
       ...(formBindings === "v1" && formBindingSupported(raw.version as string) ? { formBindings: "v1" as const } : {}),
       ...(paperImages === "v1" ? { paperImages: "v1" as const } : {}),
+      ...(paperFeatures.length > 0 ? { paperFeatures } : {}),
       ...(exportFormats.length > 0 ? { exportFormats } : {}),
       ...(editOps === "v1" ? { editOps: "v1" as const } : {}),
       ...(styles === "v1" ? { styles: "v1" as const } : {}),
@@ -496,9 +499,12 @@ export function createTauriEngine(
       const map = parsePaperMap(request.map);
       const assets = request.assets ?? [];
       validateImageAssets(assets, MAX_PAPER_IMAGES);
+      const { bibliography } = request;
+      if (bibliography !== undefined) validateBibliography(bibliography);
       return decodePaperBuildResponse(await call<unknown>("hwped_paper_build", {
         template: ref(request.template), map, manuscript: request.manuscript, variant: request.variant,
-        ...(assets.length === 0 ? {} : { assets: assets.map(({ name, data }) => ({ name, dataBase64: base64.encode(data) })) }), ...scope(),
+        ...(assets.length === 0 ? {} : { assets: assets.map(({ name, data }) => ({ name, dataBase64: base64.encode(data) })) }),
+        ...(bibliography === undefined ? {} : { bibliography: { name: bibliography.name, dataBase64: base64.encode(bibliography.data) } }), ...scope(),
       }));
     },
 

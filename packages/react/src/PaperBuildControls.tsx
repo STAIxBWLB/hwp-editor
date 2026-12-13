@@ -66,9 +66,11 @@ export function PaperBuildControls({
   const [source, setSource] = useState<string | null>(manuscript);
   const [keywordDrafts, setKeywordDrafts] = useState<KeywordDrafts>(() => keywordDraftsFrom(manuscript));
   const [images, setImages] = useState<ImageAsset[]>([]);
+  const [bibliography, setBibliography] = useState<DocumentHandle | null>(null);
   const [session, setSession] = useState(0);
   const [variant, setVariant] = useState<"review" | "final">("final");
   const [busy, setBusy] = useState(false);
+  const [reading, setReading] = useState(0);
   const [buildResult, setBuildResult] = useState<PaperBuildResult | null>(null);
   const [error, setError] = useState<ReturnType<typeof toEditorError> | null>(null);
   const synchronizedManuscript = useRef(manuscript);
@@ -80,6 +82,7 @@ export function PaperBuildControls({
     setSource(manuscript);
     setKeywordDrafts(keywordDraftsFrom(manuscript));
     setImages([]);
+    setBibliography(null);
     setSession(current => current + 1);
     setBuildResult(null);
     setError(null);
@@ -187,7 +190,7 @@ export function PaperBuildControls({
     let result: PaperBuildResult;
     try {
       const assets = images.filter(image => references.names.includes(image.name));
-      result = await engine.paperBuild({ template, map, manuscript: source, variant, ...(assets.length === 0 ? {} : { assets }) });
+      result = await engine.paperBuild({ template, map, manuscript: source, variant, ...(assets.length === 0 ? {} : { assets }), ...(bibliography === null ? {} : { bibliography }) });
     } catch (cause) {
       if (generation.current === current) {
         setError(toEditorError(cause));
@@ -223,7 +226,7 @@ export function PaperBuildControls({
   const statusMessage = !status.supported
     ? paperBuildStatusReason(t, status)
     : callbackMissing ? t("paper.buildHostMissing") : "";
-  const disabled = busy || !status.supported || callbackMissing || template === null || map === null ||
+  const disabled = busy || reading > 0 || !status.supported || callbackMissing || template === null || map === null ||
     !mapBuildable || source === null || parsed.value === null || imageProblem !== "";
 
   if (map === null && source === null && buildResult === null) return null;
@@ -376,6 +379,9 @@ export function PaperBuildControls({
 
           <PaperBodyEditor key={session} body={parsed.value?.body ?? ""} images={images} imagesSupported={imagesSupported}
             referencedImages={references.names} onImagesChange={setImages}
+            bibliography={bibliography} bibliographySupported={capabilities?.paperFeatures?.includes("bibliography") ?? false}
+            onReading={change => setReading(count => count + change)}
+            onBibliographyChange={next => { setBibliography(next); setBuildResult(null); }}
             onBodyChange={body => { if (source !== null) commit(writePaperBody(source, body)); }} />
           <p className="hwped-hint">{t("paper.sessionOnly")}</p>
           {onPaperManuscript !== undefined && source !== null && (

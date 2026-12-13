@@ -1,5 +1,5 @@
 import type { DocumentHandle } from "./engine.js";
-import { paperBuildVersionSupported } from "./paper-build.js";
+import { paperAnonymizeVersionSupported } from "./paper-anonymize.js";
 import { sniffDocumentFormat } from "./segments.js";
 
 /** Formats `ahwp convert` is offered for. DOCX is not listed: the engine drops captions there (agent-hwp #829). */
@@ -20,8 +20,8 @@ export function isExportFormat(value: unknown): value is ExportFormat {
 
 /** The known formats a host may offer: none below the verified engine release or without an advertisement. */
 export function supportedExportFormats(raw: unknown, version: string): ExportFormat[] {
-  // The floor is the paper build's, so it is the same check.
-  if (!Array.isArray(raw) || !paperBuildVersionSupported(version)) return [];
+  // The floor is the paper anonymize command's, so it is the same check.
+  if (!Array.isArray(raw) || !paperAnonymizeVersionSupported(version)) return [];
   return EXPORT_FORMATS.filter(format => raw.includes(format));
 }
 

@@ -4,10 +4,11 @@ import {
   imageAssetMediaType, isImageAssetName, MAX_IMAGE_ASSET_BYTES, MAX_IMAGE_ASSETS_TOTAL_BYTES, MAX_PAPER_IMAGES,
   paperFigureMarkdown, paperLabelIdValid, paperLabels, paperTableMarkdown,
 } from "@hwp-editor/core";
-import type { ImageAsset } from "@hwp-editor/core";
+import type { DocumentHandle, ImageAsset } from "@hwp-editor/core";
 import { ErrorLine } from "./ErrorLine.js";
 import { toEditorError } from "./errors.js";
 import { useHwpEditorContext } from "./context.js";
+import { ReferencesPanel } from "./ReferencesPanel.js";
 
 export interface PaperBodyEditorProps {
   /** Markdown after the front matter. */
@@ -16,8 +17,13 @@ export interface PaperBodyEditorProps {
   imagesSupported: boolean;
   /** Image names the manuscript uses; a generated name never takes one of them. */
   referencedImages: string[];
+  bibliography: DocumentHandle | null;
+  bibliographySupported: boolean;
   onBodyChange: (body: string) => void;
   onImagesChange: Dispatch<SetStateAction<ImageAsset[]>>;
+  onBibliographyChange: (bibliography: DocumentHandle | null) => void;
+  /** 1 when a file read starts and -1 when it ends, so that the host can hold a build meanwhile. */
+  onReading: (change: 1 | -1) => void;
 }
 
 /** Keep the file's own name when it is safe, free and matches the bytes; otherwise generate one. */
@@ -97,7 +103,8 @@ function CaptionedInsert({ kind, images = [], labels, disabled = false, onInsert
 }
 
 export function PaperBodyEditor({
-  body: source, images, imagesSupported, referencedImages, onBodyChange, onImagesChange,
+  body: source, images, imagesSupported, referencedImages, bibliography, bibliographySupported,
+  onBodyChange, onImagesChange, onBibliographyChange, onReading,
 }: PaperBodyEditorProps): JSX.Element {
   const { onError, t } = useHwpEditorContext();
   const idPrefix = useId();
@@ -135,8 +142,8 @@ export function PaperBodyEditor({
     const lead = !block || before === "" ? "" : "\n".repeat(Math.max(0, 2 - (/\n*$/.exec(before)?.[0].length ?? 0)));
     const tail = block
       ? after === "" ? "\n" : "\n".repeat(Math.max(0, 2 - (/^\n*/.exec(after)?.[0].length ?? 0)))
-      // The engine would read a letter or digit right after the reference as part of its label.
-      : /^[A-Za-z0-9_.:-]*[A-Za-z0-9_-]/.test(after) ? " " : "";
+      // The engine would read a letter or digit right after a label reference as part of it.
+      : text.startsWith("@") && /^[A-Za-z0-9_.:-]*[A-Za-z0-9_-]/.test(after) ? " " : "";
     nextCursor.current = start + lead.length + text.length;
     onBodyChange(`${before}${lead}${text}${tail}${after}`);
   };
@@ -147,6 +154,7 @@ export function PaperBodyEditor({
     if (files.length === 0) return;
     setError(null);
     setReading(true);
+    onReading(1);
     try {
       const next = [...images];
       for (const file of files) {
@@ -165,6 +173,7 @@ export function PaperBodyEditor({
       if (mounted.current) { setError(toEditorError(failure)); onError?.(failure); }
     } finally {
       input.value = "";
+      onReading(-1);
       if (mounted.current) setReading(false);
     }
   };
@@ -214,6 +223,9 @@ export function PaperBodyEditor({
         <button type="button" className="hwped-btn" disabled={selectedReference === ""}
           onClick={() => insert(`@${selectedReference}`, false)}>{t("paper.insertReference")}</button>
       </div>
+
+      <ReferencesPanel body={body} bibliography={bibliography} supported={bibliographySupported}
+        onChange={onBibliographyChange} onInsert={text => insert(text, false)} onReading={onReading} />
     </section>
   );
 }

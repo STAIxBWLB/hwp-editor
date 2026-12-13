@@ -31,6 +31,16 @@ export type {
 } from "./paper-anonymize.js";
 export { EXPORT_FORMATS, EXPORT_MIN_VERSION, exportBytesMatch, isExportFormat, supportedExportFormats } from "./export.js";
 export type { ExportFormat, ExportResult } from "./export.js";
+export {
+  BIBLIOGRAPHY_EXTENSIONS,
+  MAX_BIBLIOGRAPHY_BYTES,
+  PAPER_FEATURES,
+  bibliographyEntries,
+  bibliographyExtension,
+  supportedPaperFeatures,
+  validateBibliography,
+} from "./bibliography.js";
+export type { BibliographyEntry, PaperFeature } from "./bibliography.js";
 export { PAPER_MIN_VERSION, PAPER_REVIEW_MIN_VERSION, PAPER_METHODS, PAPER_ROLES, paperVersionSupported, paperReviewVersionSupported, parsePaperMap, parsePaperMethods } from "./paper.js";
 export {
   PAPER_BUILD_MIN_VERSION,

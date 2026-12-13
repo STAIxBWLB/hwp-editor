@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { readFile } from "node:fs/promises";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Download, type Page } from "@playwright/test";
 import { en } from "@hwp-editor/react";
 
 test("paper inspection displays the engine map and downloads it unchanged", async ({ page }) => {
@@ -156,7 +156,7 @@ test("checks the final paper and downloads a blind-review copy without replacing
   await expect(page.locator(".hwped-title")).toHaveText("paper-template-demo-final.hwp");
 });
 
-test("attaches an image, inserts a captioned figure and its reference, and builds them", async ({ page }) => {
+async function openSeededManuscript(page: Page) {
   await page.goto("/editor");
   await page.getByLabel("fixture", { exact: true }).selectOption("paper-template-demo.hwpx");
   await expect(page.locator(".hwped-title")).toHaveText("paper-template-demo.hwpx");
@@ -167,13 +167,7 @@ test("attaches an image, inserts a captioned figure and its reference, and build
   await panel.getByRole("button", { name: en["paper.inspect"], exact: true }).click();
   expect((await inspectResponse).ok()).toBe(true);
   await page.getByRole("button", { name: "Load seeded manuscript", exact: true }).click();
-
   const bodySection = buildSection.getByRole("region", { name: en["paper.bodySection"], exact: true });
-  await bodySection.getByLabel(en["paper.imagesLabel"]).setInputFiles({
-    name: "flow.png", mimeType: "image/png",
-    buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==", "base64"),
-  });
-  await expect(bodySection.getByRole("list", { name: en["paper.imagesAttached"], exact: true })).toContainText("flow.png");
   const body = bodySection.getByLabel(en["paper.bodyLabel"], { exact: true });
   const placeCursor = (marker: string) => body.evaluate((element: HTMLTextAreaElement, text: string) => {
     const at = element.value.indexOf(text);
@@ -181,6 +175,24 @@ test("attaches an image, inserts a captioned figure and its reference, and build
     element.focus();
     element.setSelectionRange(at, at);
   }, marker);
+  return { buildSection, bodySection, body, placeCursor };
+}
+
+/** Captions and references are in neither the read envelope nor the outlined SVG, so read the downloaded file as text. */
+async function downloadedText(download: Download): Promise<string> {
+  const path = test.info().outputPath("built.hwp"), output = test.info().outputPath("built.txt");
+  await download.saveAs(path);
+  execFileSync(process.env.HWP_EDITOR_BIN || process.env.HWP_CLI || "ahwp", ["convert", path, "-o", output], { stdio: "ignore" });
+  return readFile(output, "utf8");
+}
+
+test("attaches an image, inserts a captioned figure and its reference, and builds them", async ({ page }) => {
+  const { buildSection, bodySection, body, placeCursor } = await openSeededManuscript(page);
+  await bodySection.getByLabel(en["paper.imagesLabel"]).setInputFiles({
+    name: "flow.png", mimeType: "image/png",
+    buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==", "base64"),
+  });
+  await expect(bodySection.getByRole("list", { name: en["paper.imagesAttached"], exact: true })).toContainText("flow.png");
 
   await placeCursor("정확도는 다음과 같이");
   const figure = bodySection.getByRole("group", { name: en["paper.insertFigure"], exact: true });
@@ -202,14 +214,34 @@ test("attaches an image, inserts a captioned figure and its reference, and build
   await expect(page.locator(".hwped-title")).toHaveText("paper-template-demo-final.hwp");
   const envelope = await (await readResponse).json();
   expect(envelope.segments.some((segment: { kind: string }) => segment.kind === "image")).toBe(true);
-  // Captions are in neither the read envelope nor the outlined SVG, so read the downloaded file as text.
-  const path = test.info().outputPath("built.hwp"), output = test.info().outputPath("built.txt");
-  await (await builtDownload).saveAs(path);
-  execFileSync(process.env.HWP_EDITOR_BIN || process.env.HWP_CLI || "ahwp", ["convert", path, "-o", output], { stdio: "ignore" });
-  const text = await readFile(output, "utf8");
+  const text = await downloadedText(await builtDownload);
   expect(text).toContain("<그림 1>정확도는");
   expect(text).toContain("<그림 1> 제안 방법의 처리 흐름");
   expect(text).toContain("<표 1>은 두 방법의");
   expect(text).toContain("<표 1> 실험 결과");
   expect(text).not.toMatch(/@fig:|@tbl:/);
+});
+
+test("loads a bibliography, cites an entry and lists it in the built document", async ({ page }) => {
+  const { buildSection, bodySection, body, placeCursor } = await openSeededManuscript(page);
+  await bodySection.getByLabel(en["paper.bibliographyLabel"], { exact: true }).setInputFiles({
+    name: "references.bib", mimeType: "application/x-bibtex",
+    buffer: Buffer.from(`@article{hong2025, author = {홍길동}, title = {문서 서식 자동화의 과제}, journal = {가상정보학회지}, year = {2025}}
+@article{kim2026, author = {Kim, Cheol-su}, title = {Template-Driven Formatting}, journal = {Journal of Synthetic Studies}, year = {2026}}
+`),
+  });
+  await bodySection.getByLabel(en["paper.citationSearch"], { exact: true }).fill("kim");
+  await expect(bodySection.getByLabel(en["paper.citationLabel"], { exact: true })).toHaveValue("kim2026");
+  await placeCursor("정확도는 다음과 같이");
+  await bodySection.getByRole("button", { name: en["paper.insertCitation"], exact: true }).click();
+  await expect(body).toHaveValue(/\[@kim2026\]정확도는/);
+
+  const buildResponse = page.waitForResponse(response => response.url().endsWith("/paper-build"));
+  const builtDownload = page.waitForEvent("download", download => download.suggestedFilename().endsWith(".hwp"));
+  await buildSection.getByRole("button", { name: en["paper.build"], exact: true }).click();
+  expect((await buildResponse).ok()).toBe(true);
+  const text = await downloadedText(await builtDownload);
+  expect(text).toContain("[1]정확도는");
+  expect(text).toMatch(/^\[1\] Kim.*Template-Driven Formatting/m);
+  expect(text).not.toContain("@kim2026");
 });

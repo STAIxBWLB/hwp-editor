@@ -8,6 +8,7 @@ import {
   EXPORT_MIN_VERSION, exportBytesMatch, isExportFormat, supportedExportFormats,
   engineErrorReason, withoutPaths,
   MAX_PAPER_IMAGES, paperImageReferences, validateImageAssets,
+  bibliographyExtension, validateBibliography,
   parseFillReport, parseLintReport, parseTemplateReport, parseTemplateInputs, reportSchemaVersion, reportArray, reportCount, reportObject, reportString,
   opsToJson,
   type ComposeResult, type DocumentHandle, type EmbeddedTemplate, type FillResult,
@@ -35,9 +36,9 @@ function bad(message: string): never {
 }
 
 /**
- * Every image a paper build opens must be one the caller uploaded. agent-hwp
- * 2.6.0 resolves Markdown image paths without sandbox roots, so a path, a URL
- * or HTML image syntax is refused here, before the engine can read a host file.
+ * Every image a paper build opens must be one the caller uploaded. A path,
+ * a URL or HTML image syntax is refused here, before the engine can read a host
+ * file; `--root` on the build keeps the engine to the same directory.
  */
 export function assertPaperBuildImages({ manuscript, assets = [] }: Pick<PaperBuildRequest, "manuscript" | "assets">): void {
   validateImageAssets(assets, MAX_PAPER_IMAGES);
@@ -289,6 +290,8 @@ export function createPaperCommands(deps: PaperDependencies) {
     async paperBuild(request: PaperBuildRequest, call?: CliCallOptions): Promise<PaperBuildResult> {
       if (typeof request.manuscript !== "string") bad("Paper manuscript must be Markdown text; open a .md file and retry.");
       assertPaperBuildImages(request);
+      const { bibliography } = request;
+      if (bibliography !== undefined) validateBibliography(bibliography);
       if (!paperBuildVersionSupported(await deps.version())) {
         throw new HwpCliError("version", `Paper build requires agent-hwp >= ${PAPER_BUILD_MIN_VERSION}; upgrade HWP_EDITOR_BIN and retry.`);
       }
@@ -303,9 +306,16 @@ export function createPaperCommands(deps: PaperDependencies) {
         await writeFile(manuscriptFile, request.manuscript, { mode: 0o600 });
         // The engine resolves a relative image path from the manuscript's directory.
         for (const asset of request.assets ?? []) await writeFile(path.join(dir, asset.name), asset.data, { mode: 0o600 });
+        const bibliographyArgs: string[] = [];
+        if (bibliography !== undefined) {
+          const file = path.join(dir, `bibliography${bibliographyExtension(bibliography.name)}`);
+          await writeFile(file, bibliography.data, { mode: 0o600 });
+          bibliographyArgs.push("--bib", file);
+        }
         const stdout = await deps.run([
           "paper", "build", "--template", template, "--map", mapFile,
-          "--from", manuscriptFile, "-o", output, "--variant", request.variant, "--report",
+          "--from", manuscriptFile, "-o", output, "--variant", request.variant,
+          "--root", dir, ...bibliographyArgs, "--report",
         ], call);
         const report = (() => {
           try { return parsePaperBuildReport(JSON.parse(stdout)); }

@@ -398,7 +398,29 @@ describe("paper build multipart contract", () => {
     expect(await read("v2")).not.toHaveProperty("paperImages");
   });
 
-  it("filters a build claim from a host below stable 2.6.0", async () => {
+  it("sends the bibliography part, refuses a bad one before the request and reads the capability", async () => {
+    const bodies: FormData[] = [];
+    const engine = createHttpEngine("/api", {
+      fetch: ((_url: string, init: RequestInit) => {
+        bodies.push(init.body as FormData);
+        return Promise.resolve(new Response(JSON.stringify({ name: "built.hwpx", dataBase64: base64.encode(new Uint8Array([1])), report })));
+      }) as unknown as typeof fetch,
+    });
+    const request = { template: doc, map: paperMap, manuscript: "---\ntitle: A\n---\nBody [@a].\n", variant: "review" as const };
+    const data = new TextEncoder().encode("@misc{a, title = {A}}");
+    await engine.paperBuild!({ ...request, bibliography: { name: "refs.bib", data } });
+    const part = bodies[0]!.get("bibliography") as File;
+    expect([part.name, part.size]).toEqual(["refs.bib", data.length]);
+    await expect(engine.paperBuild!({ ...request, bibliography: { name: "refs.txt", data } })).rejects.toThrow(/extension/);
+    expect(bodies).toHaveLength(1);
+    const read = (version: string) => createHttpEngine("/api", {
+      fetch: stubFetch(JSON.stringify({ version, editable: true, formats: ["hwpx"], paperFeatures: ["bibliography", "other"] }), { status: 200 }),
+    }).capabilities();
+    expect((await read("2.7.0")).paperFeatures).toEqual(["bibliography"]);
+    expect(await read("2.6.0")).not.toHaveProperty("paperFeatures");
+  });
+
+  it("filters a build claim from a host below stable 2.7.0", async () => {
     const engine = createHttpEngine("/api", {
       fetch: stubFetch(JSON.stringify({
         version: "2.5.0",

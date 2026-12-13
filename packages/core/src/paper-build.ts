@@ -4,8 +4,11 @@ import { isImageAssetName } from "./assets.js";
 import type { DocumentHandle, ImageAsset } from "./engine.js";
 import { PAPER_ROLES, type PaperMapV1, type PaperRole } from "./paper.js";
 
-/** Manuscript building and its report contract were introduced in agent-hwp 2.6.0. */
-export const PAPER_BUILD_MIN_VERSION = "2.6.0";
+/**
+ * 2.6.0 introduced the build, but Hancom Office refuses the captioned documents it
+ * writes, and it has no `--root`. 2.7.0 is the first release with both corrected.
+ */
+export const PAPER_BUILD_MIN_VERSION = "2.7.0";
 
 export type PaperBuildVariant = "review" | "final";
 export type PaperOmittedBlock =
@@ -73,6 +76,8 @@ export interface PaperBuildRequest {
   variant: PaperBuildVariant;
   /** Images the manuscript refers to by name. Needs `Capabilities.paperImages`. */
   assets?: ImageAsset[];
+  /** BibTeX or CSL-JSON file for `[@key]` citations. Needs `bibliography` in `Capabilities.paperFeatures`. */
+  bibliography?: DocumentHandle;
 }
 
 export interface PaperBuildResult {
@@ -160,12 +165,12 @@ export function parsePaperBuildReport(raw: unknown): PaperBuildReportV1 {
   };
 }
 
-/** Stable agent-hwp releases at or above 2.6.0 support paper build. */
+/** Stable agent-hwp releases at or above `PAPER_BUILD_MIN_VERSION` support paper build. */
 export function paperBuildVersionSupported(version: string): boolean {
   const match = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/.exec(version);
   if (match === null || match[4] !== undefined) return false;
   const actual = [Number(match[1]), Number(match[2]), Number(match[3])];
-  const required = [2, 6, 0];
+  const required = PAPER_BUILD_MIN_VERSION.split(".").map(Number);
   for (let index = 0; index < required.length; index += 1) {
     const difference = actual[index]! - required[index]!;
     if (difference !== 0) return difference > 0;
@@ -291,10 +296,16 @@ export interface PaperImageReferences {
   unsupported: boolean;
 }
 
-/** The images a manuscript refers to. The client and the server share this one grammar. */
+/**
+ * The images a manuscript body refers to. The client and the server share this one
+ * grammar. The engine writes front matter values as text, so they are not read here;
+ * `--root` holds if the engine ever splits the manuscript differently.
+ */
 export function paperImageReferences(manuscript: string): PaperImageReferences {
+  let body = manuscript;
+  try { body = splitFrontMatter(manuscript).body; } catch { /* Without front matter, everything is body. */ }
   const names = new Set<string>();
-  const rest = manuscript.replace(IMAGE_REFERENCE, (match, _caption: string, name: string) => {
+  const rest = body.replace(IMAGE_REFERENCE, (match, _caption: string, name: string) => {
     if (!isImageAssetName(name)) return match;
     names.add(name);
     return "";

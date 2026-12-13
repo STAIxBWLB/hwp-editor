@@ -1,0 +1,56 @@
+import { describe, expect, it } from "vitest";
+import { bibliographyEntries, MAX_BIBLIOGRAPHY_BYTES, supportedPaperFeatures, validateBibliography } from "../src/bibliography.js";
+
+const file = (name: string, text: string) => ({ name, data: new TextEncoder().encode(text) });
+
+describe("paper bibliography", () => {
+  it("accepts the engine's formats within the size limit only", () => {
+    for (const name of ["refs.bib", "REFS.BIB", "refs.json", "refs.csljson"]) expect(() => validateBibliography(file(name, "x"))).not.toThrow();
+    expect(() => validateBibliography(file("refs.ris", "x"))).toThrow(/extension must be .* select a BibTeX/);
+    expect(() => validateBibliography(file("refs.bib", ""))).toThrow(/empty/);
+    expect(() => validateBibliography({ name: "refs.bib", data: new Uint8Array(MAX_BIBLIOGRAPHY_BYTES) })).not.toThrow();
+    expect(() => validateBibliography({ name: "refs.bib", data: new Uint8Array(MAX_BIBLIOGRAPHY_BYTES + 1) })).toThrow(/exceeds 4194304 bytes/);
+  });
+
+  it("lists BibTeX keys in file order without the non-entry commands", () => {
+    const text = `@comment{skip, x}
+@string{jss = "Journal"}
+@article{kim2026,
+  title = {Contact @home, or @work{x, y}},
+  note = {Example:
+@misc{inner, title = {X}} and \\} 5" tape},
+  abstract = "One {
+@misc{quoted, x} more",
+}
+% @misc{off, title = {O}}
+@comment{ a " mark and
+@misc{commented, title = {C}}
+}
+text @Book { hong:2025 , title = {B} } @misc{같은키,
+  note = {x}
+} @misc{last,}
+@article{kim2026, title = {again}}
+@misc{fig:label, title = {a label}}
+`;
+    expect(bibliographyEntries(file("refs.bib", text))).toEqual([
+      { key: "kim2026" }, { key: "hong:2025" }, { key: "같은키" }, { key: "last" },
+    ]);
+  });
+
+  it("lists CSL-JSON ids with their titles, from a list or one item", () => {
+    expect(bibliographyEntries(file("refs.json", JSON.stringify([
+      { id: "kim2026", title: "Formatting" }, { id: 7 }, { title: "no id" }, { id: "kim2026", title: "again" },
+    ])))).toEqual([{ key: "kim2026", title: "Formatting" }, { key: "7" }]);
+    expect(bibliographyEntries(file("refs.csljson", '{"id":"one","title":"T"}'))).toEqual([{ key: "one", title: "T" }]);
+    expect(() => bibliographyEntries(file("refs.json", "{"))).toThrow(/not valid JSON/);
+    expect(() => bibliographyEntries(file("refs.json", "[1]"))).toThrow(/not CSL-JSON/);
+    expect(() => bibliographyEntries({ name: "refs.bib", data: new Uint8Array([0xff, 0xfe]) })).toThrow(/not UTF-8/);
+  });
+
+  it("offers only known, advertised features on a stable 2.7.0 engine", () => {
+    expect(supportedPaperFeatures(["bibliography", "other"], "2.7.0")).toEqual(["bibliography"]);
+    expect(supportedPaperFeatures(["bibliography"], "2.6.0")).toEqual([]);
+    expect(supportedPaperFeatures(["bibliography"], "2.7.0-rc.1")).toEqual([]);
+    expect(supportedPaperFeatures("bibliography", "2.7.0")).toEqual([]);
+  });
+});
