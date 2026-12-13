@@ -22,6 +22,8 @@ export interface PaperBodyEditorProps {
   onBodyChange: (body: string) => void;
   onImagesChange: Dispatch<SetStateAction<ImageAsset[]>>;
   onBibliographyChange: (bibliography: DocumentHandle | null) => void;
+  /** 1 when a file read starts and -1 when it ends, so that the host can hold a build meanwhile. */
+  onReading: (change: 1 | -1) => void;
 }
 
 /** Keep the file's own name when it is safe, free and matches the bytes; otherwise generate one. */
@@ -102,7 +104,7 @@ function CaptionedInsert({ kind, images = [], labels, disabled = false, onInsert
 
 export function PaperBodyEditor({
   body: source, images, imagesSupported, referencedImages, bibliography, bibliographySupported,
-  onBodyChange, onImagesChange, onBibliographyChange,
+  onBodyChange, onImagesChange, onBibliographyChange, onReading,
 }: PaperBodyEditorProps): JSX.Element {
   const { onError, t } = useHwpEditorContext();
   const idPrefix = useId();
@@ -152,6 +154,7 @@ export function PaperBodyEditor({
     if (files.length === 0) return;
     setError(null);
     setReading(true);
+    onReading(1);
     try {
       const next = [...images];
       for (const file of files) {
@@ -170,6 +173,7 @@ export function PaperBodyEditor({
       if (mounted.current) { setError(toEditorError(failure)); onError?.(failure); }
     } finally {
       input.value = "";
+      onReading(-1);
       if (mounted.current) setReading(false);
     }
   };
@@ -221,7 +225,7 @@ export function PaperBodyEditor({
       </div>
 
       <ReferencesPanel body={body} bibliography={bibliography} supported={bibliographySupported}
-        onChange={onBibliographyChange} onInsert={text => insert(text, false)} />
+        onChange={onBibliographyChange} onInsert={text => insert(text, false)} onReading={onReading} />
     </section>
   );
 }

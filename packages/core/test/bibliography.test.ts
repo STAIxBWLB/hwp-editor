@@ -17,8 +17,16 @@ describe("paper bibliography", () => {
 @string{jss = "Journal"}
 @article{kim2026,
   title = {Contact @home, or @work{x, y}},
+  note = {Example:
+@misc{inner, title = {X}} and \\} 5" tape},
+  abstract = "One {
+@misc{quoted, x} more",
 }
-@Book ( hong:2025 , title = {B} ) @misc{같은키,
+% @misc{off, title = {O}}
+@comment{ a " mark and
+@misc{commented, title = {C}}
+}
+text @Book { hong:2025 , title = {B} } @misc{같은키,
   note = {x}
 } @misc{last,}
 @article{kim2026, title = {again}}

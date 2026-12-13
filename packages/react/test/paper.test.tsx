@@ -718,7 +718,7 @@ describe("paper manuscript body", () => {
   // jsdom's File has no arrayBuffer().
   const image = (name: string, data = png) => {
     const file = new File([data], name);
-    Object.defineProperty(file, "arrayBuffer", { value: async () => data.buffer });
+    Object.defineProperty(file, "arrayBuffer", { value: async () => data.buffer, configurable: true });
     return file;
   };
   const body = () => screen.getByLabelText<HTMLTextAreaElement>(en["paper.bodyLabel"]);
@@ -834,6 +834,20 @@ describe("paper manuscript body", () => {
     await waitFor(() => expect(picker().value).toBe("a"));
     reload("---\ntitle: Another\n---\nOther.\n");
     await waitFor(() => expect(screen.queryByLabelText(en["paper.citationLabel"])).toBeNull());
+  });
+
+  it("holds the build while a picked file is being read", async () => {
+    await open(source, { paperFeatures: ["bibliography"], paperImages: "v1" });
+    for (const [label, file] of [[en["paper.bibliographyLabel"], image("refs.bib", new TextEncoder().encode("@misc{a, title = {A}}"))], [en["paper.imagesLabel"], image("flow.png")]] as const) {
+      const bytes = await file.arrayBuffer();
+      let resolve!: (data: ArrayBuffer) => void;
+      Object.defineProperty(file, "arrayBuffer", { value: () => new Promise(done => { resolve = done; }) });
+      expect(buildButton().disabled).toBe(false);
+      fireEvent.change(screen.getByLabelText(label), { target: { files: [file] } });
+      expect(buildButton().disabled).toBe(true);
+      await act(async () => resolve(bytes));
+      expect(buildButton().disabled).toBe(false);
+    }
   });
 
   it("disables the bibliography field when the host does not offer it", async () => {

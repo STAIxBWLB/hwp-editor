@@ -13,10 +13,12 @@ export interface ReferencesPanelProps {
   supported: boolean;
   onChange: (bibliography: DocumentHandle | null) => void;
   onInsert: (markdown: string) => void;
+  /** 1 when a file read starts and -1 when it ends, so that the host can hold a build meanwhile. */
+  onReading: (change: 1 | -1) => void;
 }
 
 /** Attach one bibliography for the session and cite its entries. The engine formats them. */
-export function ReferencesPanel({ body, bibliography, supported, onChange, onInsert }: ReferencesPanelProps): JSX.Element {
+export function ReferencesPanel({ body, bibliography, supported, onChange, onInsert, onReading }: ReferencesPanelProps): JSX.Element {
   const { onError, t } = useHwpEditorContext();
   const idPrefix = useId();
   // Only the newest pick of a mounted panel may report its file.
@@ -38,6 +40,7 @@ export function ReferencesPanel({ body, bibliography, supported, onChange, onIns
     if (file === undefined) return;
     const current = ++pick.current;
     setError(null);
+    onReading(1);
     try {
       let next: DocumentHandle;
       try {
@@ -52,6 +55,7 @@ export function ReferencesPanel({ body, bibliography, supported, onChange, onIns
       if (pick.current === current) { setError(toEditorError(failure)); onError?.(failure); }
     } finally {
       input.value = "";
+      onReading(-1);
     }
   };
 

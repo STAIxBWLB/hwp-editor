@@ -38,6 +38,19 @@ export interface BibliographyEntry {
   title?: string;
 }
 
+/** Index after the brace that closes the entry, so that text inside a field is never read as an entry. */
+function bibtexEntryEnd(text: string, from: number, quotes: boolean): number {
+  const token = /\\[^]|[{}"]/g;
+  token.lastIndex = from;
+  let depth = 1, quoted = false;
+  for (let match = token.exec(text); match !== null; match = token.exec(text)) {
+    if (match[0] === '"') quoted = quotes && depth === 1 && !quoted;
+    else if (!quoted && match[0] === "{") depth += 1;
+    else if (!quoted && match[0] === "}" && --depth === 0) return token.lastIndex;
+  }
+  return text.length;
+}
+
 /**
  * The entries a citation picker can offer, in file order. Nothing is formatted
  * here, and an entry the engine cannot read is reported by the build.
@@ -53,10 +66,13 @@ export function bibliographyEntries(file: DocumentHandle): BibliographyEntry[] {
     entries.set(key, { key, ...(typeof title === "string" && title !== "" ? { title } : {}) });
   };
   if (bibliographyExtension(file.name) === ".bib") {
-    // ponytail: keys only, from entries that open a line or follow a closing brace; a field
-    // value with such a line is listed too, and the build names that key. Parse BibTeX if titles are needed.
-    for (const [, type, key] of text.matchAll(/(?:^|[})])[^\S\r\n]*@([A-Za-z]+)\s*[{(]\s*([^\s,{}()]+)\s*(?=[,})])/gm)) {
-      if (!/^(?:comment|string|preamble)$/i.test(type!)) add(key!);
+    // ponytail: keys only; parse the fields if titles are needed.
+    const opening = /%.*|@([A-Za-z]+)\s*\{\s*(?:([^\s,{}()]+)\s*(?=[,}]))?/g;
+    for (let match = opening.exec(text); match !== null; match = opening.exec(text)) {
+      const [, type, key] = match;
+      if (type === undefined) continue;
+      if (key !== undefined && !/^(?:comment|string|preamble)$/i.test(type)) add(key);
+      opening.lastIndex = bibtexEntryEnd(text, opening.lastIndex, !/^comment$/i.test(type));
     }
     return [...entries.values()];
   }
