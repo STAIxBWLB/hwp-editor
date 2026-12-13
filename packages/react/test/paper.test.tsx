@@ -345,16 +345,16 @@ describe("paper setup panel", () => {
     expect(engine.paperInspect).not.toHaveBeenCalled();
   });
 
-  it("disables building below ahwp 2.6.0 and when the host omits paperBuild", async () => {
+  it("disables building below ahwp 2.7.0 and when the host omits paperBuild", async () => {
     const manuscript = "---\ntitle: Demo\n---\n\n# Body\n";
-    const oldEngine = paperEngine("2.5.0", ["inspect", "build"]);
+    const oldEngine = paperEngine("2.6.0", ["inspect", "build"]);
     const oldView = render(<HwpEditor engine={oldEngine} file={document} paperManuscript={manuscript} onPaperBuild={vi.fn()} />);
     fireEvent.click(await screen.findByRole("tab", { name: en["tabs.paper"] }));
-    expect(await screen.findByText(en["paper.buildVersionRequired"]({ version: "2.6.0" }))).toBeTruthy();
+    expect(await screen.findByText(en["paper.buildVersionRequired"]({ version: "2.7.0" }))).toBeTruthy();
     expect((screen.getByRole("button", { name: en["paper.build"] }) as HTMLButtonElement).disabled).toBe(true);
     oldView.unmount();
 
-    const missingEngine = paperEngine("2.6.0", ["inspect", "build"]);
+    const missingEngine = paperEngine("2.7.0", ["inspect", "build"]);
     const missingView = render(<HwpEditor engine={missingEngine} file={document} paperManuscript={manuscript} onPaperBuild={vi.fn()} />);
     fireEvent.click(await screen.findByRole("tab", { name: en["tabs.paper"] }));
     expect(await screen.findByText(en["paper.buildCommandMissing"])).toBeTruthy();
@@ -384,7 +384,7 @@ describe("paper setup panel", () => {
       page_count: 3,
     };
     const result: PaperBuildResult = { document: new Uint8Array([1, 2, 3]), report };
-    const engine = paperEngine("2.6.0", ["inspect", "build"]);
+    const engine = paperEngine("2.7.0", ["inspect", "build"]);
     const paperBuild = vi.fn(async (_request: PaperBuildRequest) => result);
     engine.paperBuild = paperBuild;
     const onPaperBuild = vi.fn();
@@ -700,8 +700,8 @@ describe("paper manuscript body", () => {
   const source = "---\ntitle: Synthetic study\n---\n# Introduction\n\nFirst.\n\nLast.\n";
 
   async function open(manuscript: string, extra: Partial<Capabilities> = { paperImages: "v1" }) {
-    const engine = paperEngine("2.6.0", ["inspect", "build"]);
-    vi.spyOn(engine, "capabilities").mockResolvedValue({ version: "2.6.0", editable: true, formats: ["hwpx"], paperMethods: ["inspect", "build"], ...extra });
+    const engine = paperEngine("2.7.0", ["inspect", "build"]);
+    vi.spyOn(engine, "capabilities").mockResolvedValue({ version: "2.7.0", editable: true, formats: ["hwpx"], paperMethods: ["inspect", "build"], ...extra });
     const paperBuild = vi.fn(async (_request: PaperBuildRequest): Promise<PaperBuildResult> => ({
       document: new Uint8Array([1]),
       report: { contract: "paper-build-report-v1", variant: "final", roles_used: {}, roles_missing: [], omitted_blocks: [], page_count: 1 },
@@ -794,6 +794,52 @@ describe("paper manuscript body", () => {
     expect(screen.getByText(en["paper.imageReferenceUnsupported"])).toBeTruthy();
     expect(buildButton().disabled).toBe(true);
     expect(paperBuild).not.toHaveBeenCalled();
+  });
+
+  it("attaches a bibliography, finds an entry, cites it and builds with the file", async () => {
+    const { paperBuild, reload } = await open(`${source}\nSee [@old].\n`, { paperFeatures: ["bibliography"] });
+    paperBuild.mockRejectedValueOnce(new Error("citation key `old` is undefined at source line 9"));
+    const picker = () => screen.getByLabelText<HTMLSelectElement>(en["paper.citationLabel"]);
+    const pick = (name: string, text: string) => fireEvent.change(screen.getByLabelText(en["paper.bibliographyLabel"]), {
+      target: { files: [image(name, new TextEncoder().encode(text))] },
+    });
+    expect(screen.getByText(en["paper.bibliographyMissing"])).toBeTruthy();
+    pick("refs.json", JSON.stringify([{ id: "kim2026", title: "Formatting" }, { id: "hong2025", title: "서식 자동화" }]));
+    await waitFor(() => expect(picker().value).toBe("kim2026"));
+    expect(screen.queryByText(en["paper.bibliographyMissing"])).toBeNull();
+
+    fireEvent.change(screen.getByLabelText(en["paper.citationSearch"]), { target: { value: "자동화" } });
+    expect(picker().value).toBe("hong2025");
+    const at = body().value.indexOf("irst.");
+    fireEvent.focus(body());
+    body().setSelectionRange(at, at);
+    fireEvent.click(screen.getByRole("button", { name: en["paper.insertCitation"] }));
+    expect(body().value).toContain("F[@hong2025]irst.");
+
+    // A file the engine cannot read keeps the one that works.
+    pick("refs.txt", "x");
+    expect(await screen.findByText(/refs\.txt: /)).toBeTruthy();
+    expect(picker().value).toBe("hong2025");
+
+    fireEvent.click(buildButton());
+    expect(await screen.findByText(/citation key `old` is undefined/)).toBeTruthy();
+    expect(paperBuild.mock.calls[0]![0].bibliography?.name).toBe("refs.json");
+    fireEvent.click(screen.getByRole("button", { name: en["paper.removeBibliography"]({ name: "refs.json" }) }));
+    expect(screen.queryByLabelText(en["paper.citationLabel"])).toBeNull();
+    fireEvent.click(buildButton());
+    await waitFor(() => expect(paperBuild).toHaveBeenCalledTimes(2));
+    expect(paperBuild.mock.calls[1]![0]).not.toHaveProperty("bibliography");
+
+    pick("refs.bib", "@misc{a, title = {A}}");
+    await waitFor(() => expect(picker().value).toBe("a"));
+    reload("---\ntitle: Another\n---\nOther.\n");
+    await waitFor(() => expect(screen.queryByLabelText(en["paper.citationLabel"])).toBeNull());
+  });
+
+  it("disables the bibliography field when the host does not offer it", async () => {
+    await open(source);
+    expect(screen.getByLabelText<HTMLInputElement>(en["paper.bibliographyLabel"]).disabled).toBe(true);
+    expect(screen.getByText(en["paper.bibliographyUnsupported"])).toBeTruthy();
   });
 
   it("reports a file that is not an image and attaches nothing", async () => {

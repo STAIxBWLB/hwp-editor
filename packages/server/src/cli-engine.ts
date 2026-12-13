@@ -1,7 +1,7 @@
 import { createFormCommands } from "./form-engine.js";
 import { formBindingSupported, type FormDiscovery, type FormBindingPlan, type FormApplyOptions, type FormApplyResult } from "@hwp-editor/core";
 import { createPaperCommands, createTemplateCommands } from "./template-engine.js";
-import { classifyEditRefusal, classifyInsertionRefusal, editRefusalMarker, engineErrorReason, withoutPaths, FILE_LINE_HEAD, insertionRefusalLine, STOPPED_WITHOUT_DIAGNOSTIC, unclassifiedEditLine, type EditRefusalKind, type InsertionRefusal, TEMPLATE_METHODS, templateVersionSupported, PAPER_METHODS, paperVersionSupported, PAPER_BUILD_MIN_VERSION, paperBuildVersionSupported, paperAnonymizeVersionSupported, parseEditReport, refusalCodesSupported, reportRefusalFields, sanitizeEditReport, presetBatchOptions, readPresetBatch, type EditReport, type TemplateInputs, type FillResult, type LintReport, type LintProfile, type EmbeddedTemplate, type TemplateSpecV1, type TemplateDataV1, type PaperMapV1, type PaperBuildRequest, type PaperBuildResult, type PaperAnonymizeRequest, type PaperAnonymizeResult, EXPORT_FORMATS, supportedExportFormats, type ExportFormat, type ExportResult } from "@hwp-editor/core";
+import { classifyEditRefusal, classifyInsertionRefusal, editRefusalMarker, engineErrorReason, withoutPaths, FILE_LINE_HEAD, insertionRefusalLine, STOPPED_WITHOUT_DIAGNOSTIC, unclassifiedEditLine, type EditRefusalKind, type InsertionRefusal, TEMPLATE_METHODS, templateVersionSupported, PAPER_METHODS, paperVersionSupported, PAPER_BUILD_MIN_VERSION, paperBuildVersionSupported, paperAnonymizeVersionSupported, parseEditReport, refusalCodesSupported, reportRefusalFields, sanitizeEditReport, presetBatchOptions, readPresetBatch, type EditReport, type TemplateInputs, type FillResult, type LintReport, type LintProfile, type EmbeddedTemplate, type TemplateSpecV1, type TemplateDataV1, type PaperMapV1, type PaperBuildRequest, type PaperBuildResult, type PaperAnonymizeRequest, type PaperAnonymizeResult, EXPORT_FORMATS, supportedExportFormats, PAPER_FEATURES, supportedPaperFeatures, type ExportFormat, type ExportResult } from "@hwp-editor/core";
 /**
  * CliEngine — HwpEngine implementation that shells out to the hwp-cli binary.
  *
@@ -359,7 +359,7 @@ export interface CliEngine extends HwpEngine {
   styles(document: DocumentHandle, call?: CliCallOptions): Promise<StyleTable>;
   /** Paper-map inspection requires agent-hwp >= 2.5.0. */
   paperInspect(document: DocumentHandle, call?: CliCallOptions): Promise<PaperMapV1>;
-  /** Paper manuscript build requires a stable agent-hwp >= 2.6.0. */
+  /** Paper manuscript build requires a stable agent-hwp >= 2.7.0. */
   paperBuild(request: PaperBuildRequest, call?: CliCallOptions): Promise<PaperBuildResult>;
   /** Blind-review scanning and copy generation require stable agent-hwp >= 2.6.0. */
   paperAnonymize(request: PaperAnonymizeRequest, call?: CliCallOptions): Promise<PaperAnonymizeResult>;
@@ -2014,6 +2014,7 @@ export function createCliEngine(opts: CliEngineOptions = {}): CliEngine {
     async capabilities(): Promise<Capabilities> {
       const version = await ensureVersion();
       const exportFormats = supportedExportFormats(EXPORT_FORMATS, version);
+      const paperFeatures = supportedPaperFeatures(PAPER_FEATURES, version);
       return {
         version,
         editable: true,
@@ -2033,6 +2034,7 @@ export function createCliEngine(opts: CliEngineOptions = {}): CliEngine {
         // verified against 1.4.0 only, so an older host must not advertise it.
         ...(imageAssetsVersionSupported(version) ? { imageAssets: "v1" as const } : {}),
         ...(paperBuildVersionSupported(version) ? { paperImages: "v1" as const } : {}),
+        ...(paperFeatures.length > 0 ? { paperFeatures } : {}),
         ...(exportFormats.length > 0 ? { exportFormats } : {}),
       };
     },

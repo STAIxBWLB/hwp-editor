@@ -66,6 +66,7 @@ export function PaperBuildControls({
   const [source, setSource] = useState<string | null>(manuscript);
   const [keywordDrafts, setKeywordDrafts] = useState<KeywordDrafts>(() => keywordDraftsFrom(manuscript));
   const [images, setImages] = useState<ImageAsset[]>([]);
+  const [bibliography, setBibliography] = useState<DocumentHandle | null>(null);
   const [session, setSession] = useState(0);
   const [variant, setVariant] = useState<"review" | "final">("final");
   const [busy, setBusy] = useState(false);
@@ -80,6 +81,7 @@ export function PaperBuildControls({
     setSource(manuscript);
     setKeywordDrafts(keywordDraftsFrom(manuscript));
     setImages([]);
+    setBibliography(null);
     setSession(current => current + 1);
     setBuildResult(null);
     setError(null);
@@ -187,7 +189,7 @@ export function PaperBuildControls({
     let result: PaperBuildResult;
     try {
       const assets = images.filter(image => references.names.includes(image.name));
-      result = await engine.paperBuild({ template, map, manuscript: source, variant, ...(assets.length === 0 ? {} : { assets }) });
+      result = await engine.paperBuild({ template, map, manuscript: source, variant, ...(assets.length === 0 ? {} : { assets }), ...(bibliography === null ? {} : { bibliography }) });
     } catch (cause) {
       if (generation.current === current) {
         setError(toEditorError(cause));
@@ -376,6 +378,8 @@ export function PaperBuildControls({
 
           <PaperBodyEditor key={session} body={parsed.value?.body ?? ""} images={images} imagesSupported={imagesSupported}
             referencedImages={references.names} onImagesChange={setImages}
+            bibliography={bibliography} bibliographySupported={capabilities?.paperFeatures?.includes("bibliography") ?? false}
+            onBibliographyChange={next => { setBibliography(next); setBuildResult(null); }}
             onBodyChange={body => { if (source !== null) commit(writePaperBody(source, body)); }} />
           <p className="hwped-hint">{t("paper.sessionOnly")}</p>
           {onPaperManuscript !== undefined && source !== null && (

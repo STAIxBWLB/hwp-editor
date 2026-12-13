@@ -94,7 +94,7 @@ describe("paper manuscript front matter", () => {
     const parsed = parsePaperFrontMatter(source);
     const changed = writePaperFrontMatter(source, { ...parsed.frontMatter, title: "제목 변경" });
     expect(Buffer.from(parsePaperFrontMatter(changed).body, "utf8")).toEqual(Buffer.from(parsed.body, "utf8"));
-    expect(PAPER_BUILD_MIN_VERSION).toBe("2.6.0");
+    expect(PAPER_BUILD_MIN_VERSION).toBe("2.7.0");
   });
 });
 
@@ -116,6 +116,8 @@ describe("paper image references", () => {
     ["![가 \\[1\\] \\< \\\\](flow.JPEG)", ["flow.JPEG"]],
     ["![a](one.png)![b](two.png) ![c](one.png)", ["one.png", "two.png"]],
     ["No image here [link](/etc/hosts).", []],
+    // The engine reads images from the body only.
+    ["---\ntitle: \"![a](/private/secret.png)\"\n---\n![b](flow.png)\n", ["flow.png"]],
   ])("accepts %s", (manuscript, names) => {
     expect(paperImageReferences(manuscript)).toEqual({ names, unsupported: false });
   });
@@ -207,11 +209,10 @@ describe("paper captions and labels", () => {
 });
 
 describe("paper build capability", () => {
-  it("requires a stable agent-hwp 2.6.0 release", () => {
-    expect(paperBuildVersionSupported("2.5.9")).toBe(false);
-    expect(paperBuildVersionSupported("2.6.0-rc.1")).toBe(false);
-    expect(paperBuildVersionSupported("2.6.0")).toBe(true);
+  it("requires a stable agent-hwp 2.7.0 release", () => {
+    expect(paperBuildVersionSupported("2.6.9")).toBe(false);
+    expect(paperBuildVersionSupported("2.7.0-rc.1")).toBe(false);
     expect(paperBuildVersionSupported("2.7.0")).toBe(true);
-    expect(paperBuildVersionSupported("v2.6.0")).toBe(false);
+    expect(paperBuildVersionSupported("v2.7.0")).toBe(false);
   });
 });

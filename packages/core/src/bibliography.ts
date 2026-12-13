@@ -1,0 +1,71 @@
+import { HwpEngineError } from "./errors.js";
+import type { DocumentHandle } from "./engine.js";
+import { paperBuildVersionSupported } from "./paper-build.js";
+
+/** Optional paper-build inputs a host can advertise in `Capabilities.paperFeatures`. */
+export const PAPER_FEATURES = ["bibliography"] as const;
+export type PaperFeature = (typeof PAPER_FEATURES)[number];
+
+/** The known features a host may offer: none below the paper-build floor or without an advertisement. */
+export function supportedPaperFeatures(raw: unknown, version: string): PaperFeature[] {
+  if (!Array.isArray(raw) || !paperBuildVersionSupported(version)) return [];
+  return PAPER_FEATURES.filter(feature => raw.includes(feature));
+}
+
+export const MAX_BIBLIOGRAPHY_BYTES = 4 * 1024 * 1024;
+export const BIBLIOGRAPHY_EXTENSIONS = [".bib", ".json", ".csljson"] as const;
+
+/** The extension that tells the engine the format, or null for a name it would refuse. */
+export function bibliographyExtension(name: string): (typeof BIBLIOGRAPHY_EXTENSIONS)[number] | null {
+  return BIBLIOGRAPHY_EXTENSIONS.find(extension => name.toLowerCase().endsWith(extension)) ?? null;
+}
+
+function invalid(message: string): never {
+  throw new HwpEngineError("bad_request", `${message}; select a BibTeX (.bib) or CSL-JSON (.json, .csljson) file and retry.`);
+}
+
+/** Check the name and size. The engine judges the contents. */
+export function validateBibliography(file: DocumentHandle): void {
+  if (file === null || typeof file !== "object" || typeof file.name !== "string" || !(file.data instanceof Uint8Array)) invalid("a bibliography requires a name and Uint8Array data");
+  if (bibliographyExtension(file.name) === null) invalid("the bibliography extension must be .bib, .json or .csljson");
+  if (file.data.length === 0) invalid("the bibliography file is empty");
+  if (file.data.length > MAX_BIBLIOGRAPHY_BYTES) invalid(`the bibliography exceeds ${MAX_BIBLIOGRAPHY_BYTES} bytes`);
+}
+
+export interface BibliographyEntry {
+  key: string;
+  /** From CSL-JSON only. */
+  title?: string;
+}
+
+/**
+ * The entries a citation picker can offer, in file order. Nothing is formatted
+ * here, and an entry the engine cannot read is reported by the build.
+ */
+export function bibliographyEntries(file: DocumentHandle): BibliographyEntry[] {
+  validateBibliography(file);
+  let text: string;
+  try { text = new TextDecoder("utf-8", { fatal: true }).decode(file.data); } catch { invalid("the bibliography is not UTF-8 text"); }
+  const entries = new Map<string, BibliographyEntry>();
+  const add = (key: string, title?: unknown): void => {
+    // The engine reads these prefixes as labels of the paper, never as citations.
+    if (key === "" || /^(?:fig|tbl|eq|sec):/.test(key) || entries.has(key)) return;
+    entries.set(key, { key, ...(typeof title === "string" && title !== "" ? { title } : {}) });
+  };
+  if (bibliographyExtension(file.name) === ".bib") {
+    // ponytail: keys only, from entries that open a line or follow a closing brace; a field
+    // value with such a line is listed too, and the build names that key. Parse BibTeX if titles are needed.
+    for (const [, type, key] of text.matchAll(/(?:^|[})])[^\S\r\n]*@([A-Za-z]+)\s*[{(]\s*([^\s,{}()]+)\s*(?=[,})])/gm)) {
+      if (!/^(?:comment|string|preamble)$/i.test(type!)) add(key!);
+    }
+    return [...entries.values()];
+  }
+  let raw: unknown;
+  try { raw = JSON.parse(text); } catch { invalid("the bibliography is not valid JSON"); }
+  for (const item of Array.isArray(raw) ? raw : [raw]) {
+    if (typeof item !== "object" || item === null) invalid("the bibliography is not CSL-JSON");
+    const { id, title } = item as { id?: unknown; title?: unknown };
+    if (typeof id === "string" || typeof id === "number") add(String(id), title);
+  }
+  return [...entries.values()];
+}

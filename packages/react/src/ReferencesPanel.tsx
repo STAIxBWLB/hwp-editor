@@ -1,0 +1,102 @@
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import type { ChangeEvent, JSX } from "react";
+import { BIBLIOGRAPHY_EXTENSIONS, bibliographyEntries, MAX_BIBLIOGRAPHY_BYTES } from "@hwp-editor/core";
+import type { DocumentHandle } from "@hwp-editor/core";
+import { ErrorLine } from "./ErrorLine.js";
+import { toEditorError } from "./errors.js";
+import { useHwpEditorContext } from "./context.js";
+
+export interface ReferencesPanelProps {
+  /** Markdown body, read only to notice citations that have no bibliography. */
+  body: string;
+  bibliography: DocumentHandle | null;
+  supported: boolean;
+  onChange: (bibliography: DocumentHandle | null) => void;
+  onInsert: (markdown: string) => void;
+}
+
+/** Attach one bibliography for the session and cite its entries. The engine formats them. */
+export function ReferencesPanel({ body, bibliography, supported, onChange, onInsert }: ReferencesPanelProps): JSX.Element {
+  const { onError, t } = useHwpEditorContext();
+  const idPrefix = useId();
+  // Only the newest pick of a mounted panel may report its file.
+  const pick = useRef(0);
+  const [query, setQuery] = useState("");
+  const [selected, setSelected] = useState("");
+  const [error, setError] = useState<ReturnType<typeof toEditorError> | null>(null);
+  // Read once in `attach`, so a file that reaches this line parses.
+  const entries = useMemo(() => bibliography === null ? [] : bibliographyEntries(bibliography), [bibliography]);
+  const needle = query.trim().toLowerCase();
+  const matches = entries.filter(({ key, title = "" }) => `${key} ${title}`.toLowerCase().includes(needle));
+  const key = matches.some(entry => entry.key === selected) ? selected : matches[0]?.key ?? "";
+
+  useEffect(() => () => { pick.current += 1; }, []);
+
+  const attach = async (event: ChangeEvent<HTMLInputElement>): Promise<void> => {
+    const input = event.currentTarget;
+    const file = input.files?.[0];
+    if (file === undefined) return;
+    const current = ++pick.current;
+    setError(null);
+    try {
+      let next: DocumentHandle;
+      try {
+        if (file.size > MAX_BIBLIOGRAPHY_BYTES) throw new Error("too large");
+        next = { name: file.name, data: new Uint8Array(await file.arrayBuffer()) };
+        if (bibliographyEntries(next).length === 0) throw new Error("no entries");
+      } catch (cause) {
+        throw new Error(`${file.name}: ${t("paper.bibliographyInvalid", { miB: MAX_BIBLIOGRAPHY_BYTES / (1024 * 1024) })}`, { cause });
+      }
+      if (pick.current === current) { setQuery(""); onChange(next); }
+    } catch (failure) {
+      if (pick.current === current) { setError(toEditorError(failure)); onError?.(failure); }
+    } finally {
+      input.value = "";
+    }
+  };
+
+  const fileId = `${idPrefix}-file`, searchId = `${idPrefix}-search`, entryId = `${idPrefix}-entry`;
+  return (
+    <fieldset className="hwped-field-item">
+      <legend>{t("paper.bibliographySection")}</legend>
+      <div className="hwped-field">
+        <label className="hwped-label" htmlFor={fileId}>{t("paper.bibliographyLabel")}</label>
+        <input id={fileId} type="file" accept={BIBLIOGRAPHY_EXTENSIONS.join(",")} disabled={!supported}
+          onChange={event => void attach(event)} />
+        {!supported && <p className="hwped-hint">{t("paper.bibliographyUnsupported")}</p>}
+        {supported && bibliography === null && /\[@(?!(?:fig|tbl|eq|sec):)[^\s\]]/.test(body) && (
+          <p className="hwped-hint" role="status">{t("paper.bibliographyMissing")}</p>
+        )}
+        {error !== null && <ErrorLine prefix={t("error.prefix.bibliography")} {...error} />}
+      </div>
+      {bibliography !== null && (
+        <>
+          <p>
+            <code>{bibliography.name}</code>{" "}
+            <button type="button" className="hwped-btn" onClick={() => { pick.current += 1; onChange(null); }}>
+              {t("paper.removeBibliography", { name: bibliography.name })}
+            </button>
+          </p>
+          <div className="hwped-field">
+            <label className="hwped-label" htmlFor={searchId}>{t("paper.citationSearch")}</label>
+            <input className="hwped-input" id={searchId} type="search" value={query} onChange={event => setQuery(event.currentTarget.value)} />
+          </div>
+          <div className="hwped-field">
+            <label className="hwped-label" htmlFor={entryId}>{t("paper.citationLabel")}</label>
+            <select className="hwped-input" id={entryId} value={key} disabled={matches.length === 0}
+              onChange={event => setSelected(event.currentTarget.value)}>
+              {matches.length === 0 && <option value="">{t("paper.citationNone")}</option>}
+              {matches.map(entry => (
+                <option key={entry.key} value={entry.key}>{entry.title === undefined ? entry.key : `${entry.key}: ${entry.title}`}</option>
+              ))}
+            </select>
+            <button type="button" className="hwped-btn" disabled={key === ""} onClick={() => onInsert(`[@${key}]`)}>
+              {t("paper.insertCitation")}
+            </button>
+          </div>
+          <p className="hwped-hint">{t("paper.bibliographyHint")}</p>
+        </>
+      )}
+    </fieldset>
+  );
+}

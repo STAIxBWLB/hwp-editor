@@ -10,6 +10,7 @@ import type { PaperMapV1, PaperMethod } from "./paper.js";
 import type { PaperBuildRequest, PaperBuildResult } from "./paper-build.js";
 import type { PaperAnonymizeRequest, PaperAnonymizeResult } from "./paper-anonymize.js";
 import type { ExportFormat, ExportResult } from "./export.js";
+import type { PaperFeature } from "./bibliography.js";
 
 export interface ImageAsset {
   name: string;
@@ -106,6 +107,8 @@ export interface Capabilities {
   styles?: "v1";
   /** Paper inspect/build commands supported by this host. */
   paperMethods?: PaperMethod[];
+  /** Optional paper-build inputs this host accepts. Absent on hosts without any. */
+  paperFeatures?: PaperFeature[];
   /** Formats `exportDocument` can write. Absent on hosts without the command. */
   exportFormats?: ExportFormat[];
   /** hwp-cli version string, e.g. "0.16.0". */

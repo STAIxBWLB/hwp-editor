@@ -51,6 +51,9 @@ import {
   exportBytesMatch,
   isExportFormat,
   supportedExportFormats,
+  MAX_BIBLIOGRAPHY_BYTES,
+  supportedPaperFeatures,
+  validateBibliography,
   normalizePaperNames,
   parseAnonymizeReport,
   type PaperAnonymizeRequest,
@@ -356,14 +359,27 @@ async function formImageAssets(form: FormData, maxCount: number): Promise<ImageA
   return assets;
 }
 
+/** The optional, bounded `bibliography` part of a paper build. */
+async function formBibliography(form: FormData): Promise<DocumentHandle | undefined> {
+  const values = form.getAll("bibliography");
+  if (values.length === 0) return undefined;
+  if (values.length > 1 || typeof values[0] === "string") throw new HwpCliError("bad_request", 'multipart field "bibliography" must be one file; attach one .bib, .json or .csljson file and retry');
+  const file = values[0] as File;
+  if (file.size > MAX_BIBLIOGRAPHY_BYTES) throw new HwpCliError("bad_request", `bibliography exceeds ${MAX_BIBLIOGRAPHY_BYTES} bytes; send a smaller file and retry`);
+  const bibliography = { name: file.name, data: new Uint8Array(await file.arrayBuffer()) };
+  try { validateBibliography(bibliography); }
+  catch (cause) { throw new HwpCliError("bad_request", cause instanceof Error ? cause.message : "invalid bibliography"); }
+  return bibliography;
+}
+
 async function formPaperBuildRequest(req: Request): Promise<PaperBuildRequest> {
   let form: FormData;
   try { form = await req.formData(); }
   catch { throw new HwpCliError("bad_request", "expected multipart/form-data with template, map, manuscript and variant fields, and one asset part per image"); }
 
-  const allowed = new Set(["template", "map", "manuscript", "variant", "asset"]);
+  const allowed = new Set(["template", "map", "manuscript", "variant", "asset", "bibliography"]);
   form.forEach((_value, key) => {
-    if (!allowed.has(key)) throw new HwpCliError("bad_request", `Unexpected paper build field ${key}; send template, map, manuscript, variant and asset only.`);
+    if (!allowed.has(key)) throw new HwpCliError("bad_request", `Unexpected paper build field ${key}; send template, map, manuscript, variant, asset and bibliography only.`);
   });
   const files = form.getAll("template");
   if (files.length !== 1 || typeof files[0] === "string") throw new HwpCliError("bad_request", 'multipart field "template" must contain exactly one HWPX document');
@@ -391,7 +407,11 @@ async function formPaperBuildRequest(req: Request): Promise<PaperBuildRequest> {
   try { map = parsePaperMap(rawMap); }
   catch { throw new HwpCliError("bad_request", 'multipart field "map" is invalid; inspect the template again and retry.'); }
   const assets = await formImageAssets(form, MAX_PAPER_IMAGES);
-  return { template: { name: templateName, data: templateBytes }, map, manuscript, variant: variants[0] as "review" | "final", ...(assets.length === 0 ? {} : { assets }) };
+  const bibliography = await formBibliography(form);
+  return {
+    template: { name: templateName, data: templateBytes }, map, manuscript, variant: variants[0] as "review" | "final",
+    ...(assets.length === 0 ? {} : { assets }), ...(bibliography === undefined ? {} : { bibliography }),
+  };
 }
 
 async function formPaperAnonymizeRequest(req: Request): Promise<PaperAnonymizeRequest> {
@@ -689,8 +709,12 @@ export function createHwpEditorHandler(opts: RoutesOptions = {}): HwpEditorHandl
     await requirePaperBuild();
     const buildRequest = await formPaperBuildRequest(req);
     assertPaperBuildImages(buildRequest);
-    if (buildRequest.assets !== undefined && (await engine.capabilities()).paperImages !== "v1") {
+    const capabilities = await engine.capabilities();
+    if (buildRequest.assets !== undefined && capabilities.paperImages !== "v1") {
       throw new HwpCliError("bad_request", "the configured engine does not support images in a paper build; remove the images, or configure a host that advertises paperImages v1, then retry");
+    }
+    if (buildRequest.bibliography !== undefined && !supportedPaperFeatures(capabilities.paperFeatures, capabilities.version).includes("bibliography")) {
+      throw new HwpCliError("bad_request", "the configured engine does not support a bibliography in a paper build; remove the file, or configure a host that advertises bibliography in paperFeatures, then retry");
     }
     const result = cli !== null
       ? await cli.paperBuild(buildRequest, { signal: req.signal, scope })
@@ -770,6 +794,9 @@ export function createHwpEditorHandler(opts: RoutesOptions = {}): HwpEditorHandl
     // Styles tab enabled and every click refused.
     if (!stylesVersionSupported(caps.version) || typeof engine.styles !== "function") delete body.styles;
     if (!body.paperMethods!.includes("build")) delete body.paperImages;
+    const paperFeatures = body.paperMethods!.includes("build") ? supportedPaperFeatures(caps.paperFeatures, caps.version) : [];
+    if (paperFeatures.length > 0) body.paperFeatures = paperFeatures;
+    else delete body.paperFeatures;
     const exportFormats = typeof engine.exportDocument === "function" ? supportedExportFormats(caps.exportFormats, caps.version) : [];
     if (exportFormats.length > 0) body.exportFormats = exportFormats;
     else delete body.exportFormats;
