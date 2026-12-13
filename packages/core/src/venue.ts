@@ -1,4 +1,5 @@
 import { HwpEngineError } from "./errors.js";
+import { parsePaperMap, type PaperMapV1 } from "./paper.js";
 import type { PaperBuildVariant } from "./paper-build.js";
 import type { LintProfile } from "./templates.js";
 
@@ -35,6 +36,11 @@ export interface VenueLint {
   profile?: LintProfile;
   venue: VenueProfileV1;
   variant: PaperBuildVariant;
+  /**
+   * The role map of this document, with the roles a person assigned. Without it the host
+   * inspects the document, which finds only the roles that the style names show.
+   */
+  map?: PaperMapV1;
 }
 
 /** Answers the path of the first value the contract refuses, or null. */
@@ -109,5 +115,5 @@ export function lintOptions(options?: LintProfile | VenueLint): Partial<VenueLin
   if (options.variant !== "review" && options.variant !== "final") {
     throw new HwpEngineError("bad_request", "Invalid lint variant; select review or final and retry.");
   }
-  return { ...(options.profile === undefined ? {} : { profile: options.profile }), venue: parseVenueProfile(options.venue), variant: options.variant };
+  return { ...(options.profile === undefined ? {} : { profile: options.profile }), venue: parseVenueProfile(options.venue), variant: options.variant, ...(options.map === undefined ? {} : { map: parsePaperMap(options.map) }) };
 }

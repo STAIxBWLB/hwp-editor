@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { createHttpEngine, base64 } from "../src/http-engine.js";
 import { createTauriEngine, type TauriInvoke } from "../src/tauri.js";
 import type { DocumentHandle } from "../src/engine.js";
+import type { PaperMapV1 } from "../src/paper.js";
 import type { VenueLint } from "../src/venue.js";
 
 const doc: DocumentHandle = { name: "서식.hwpx", data: new TextEncoder().encode("doc") };
@@ -60,6 +61,11 @@ describe("HTTP template transport", () => {
     expect([form.get("profile"), form.get("venue"), form.get("variant")]).toEqual(["report", JSON.stringify(venueLint.venue), "final"]);
     await expect(engine.lint?.(doc, { ...venueLint, venue: { ...venueLint.venue, id: "" } })).rejects.toThrow("profile.id");
     expect(calls).toHaveLength(1);
+    expect(form.get("map")).toBeNull();
+    await engine.lint?.(doc, { ...venueLint, map: paperMap as PaperMapV1 });
+    expect(JSON.parse(String((calls[1]?.init.body as FormData).get("map")))).toEqual(paperMap);
+    await expect(engine.lint?.(doc, { ...venueLint, map: {} as never })).rejects.toThrow();
+    expect(calls).toHaveLength(2);
   });
 
   it("refuses malformed fill and lint reports with field causes", async () => {

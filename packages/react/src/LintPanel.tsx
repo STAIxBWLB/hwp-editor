@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { ChangeEvent, JSX } from "react";
 import { parseVenueProfile } from "@hwp-editor/core";
-import type { LintFinding, LintProfile, LintReport, PaperBuildVariant, VenueProfileV1 } from "@hwp-editor/core";
+import type { LintFinding, LintProfile, LintReport, PaperBuildVariant, PaperMapV1, VenueProfileV1 } from "@hwp-editor/core";
 import { ErrorLine } from "./ErrorLine.js";
 import { toEditorError } from "./errors.js";
 import { useHwpEditorContext } from "./context.js";
@@ -20,12 +20,14 @@ export interface VenueChoice {
 export const NO_VENUE: VenueChoice = { opened: null, key: "", variant: "review" };
 
 export interface LintPanelProps {
+  /** The role map of the open document from the Paper panel, or null when that panel has none for it. */
+  map: PaperMapV1 | null;
   venueProfiles: readonly VenueProfileV1[];
   choice: VenueChoice;
   onChoice: (choice: VenueChoice) => void;
 }
 
-export function LintPanel({ venueProfiles, choice, onChoice }: LintPanelProps): JSX.Element {
+export function LintPanel({ map, venueProfiles, choice, onChoice }: LintPanelProps): JSX.Element {
   const { engine, store, state, capabilities, onError, t } = useHwpEditorContext();
   const status = templateMethodStatus(engine, capabilities, "lint");
   const [profile, setProfile] = useState<LintProfile>("gongmun");
@@ -50,7 +52,7 @@ export function LintPanel({ venueProfiles, choice, onChoice }: LintPanelProps): 
     setReport(null);
     setBusy(false);
     setError(null);
-  }, [document, profile, venueIdentity]);
+  }, [document, profile, venueIdentity, map]);
   useEffect(() => () => { generation.current += 1; pick.current += 1; }, []);
 
   const choose = (next: Partial<VenueChoice>): void => {
@@ -81,7 +83,7 @@ export function LintPanel({ venueProfiles, choice, onChoice }: LintPanelProps): 
     const current = ++generation.current;
     setBusy(true); setError(null); setReport(null);
     try {
-      const result = await engine.lint(document, venue === undefined ? profile : { profile, venue, variant: choice.variant });
+      const result = await engine.lint(document, venue === undefined ? profile : { profile, venue, variant: choice.variant, ...(map === null ? {} : { map }) });
       if (generation.current === current && store.getState().document === document) setReport(result);
     } catch (e) {
       // One guard for both halves of the failure. A lint that answers after
@@ -140,6 +142,7 @@ export function LintPanel({ venueProfiles, choice, onChoice }: LintPanelProps): 
               <option value="final">{t("paper.variantFinal")}</option>
             </select>
             <p className="hwped-hint">{t("lint.venueSource", { url: venue.source.url, date: venue.source.read_date })} {t("lint.venueNote")}</p>
+            <p className="hwped-hint">{t(map === null ? "lint.rolesInferred" : "lint.rolesFromPaper")}</p>
           </div>}
           <button type="button" className="hwped-btn hwped-btn-primary" disabled={document === null || busy} onClick={() => void run()}>
             {busy ? t("lint.running") : t("lint.run")}

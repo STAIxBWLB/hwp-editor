@@ -193,10 +193,12 @@ implemented `hwped_paper_build`. The client ignores the claim below that version
 
 `hwped_lint` carries `venue` (a `venue-profile-v1` object) and `variant`
 (`"review"` or `"final"`) together, and only when `paperFeatures` contains
-`"venue-lint"`. Write both the profile and the output of
-`ahwp paper inspect <document> --json` to the private directory, then run
-`ahwp lint <document> --json --profile <profile> --venue <file> --variant <variant> --map <inspected map>`.
-Inspect the document being linted; do not use the template's map. The HTTP
+`"venue-lint"`. An optional `map` (a `paper-map-v1` object) carries the roles
+the user assigned to this document; the editor sends it for the document
+inspected in the Paper panel and for the last build. Write the profile and the map to the
+private directory; without a map, write the output of
+`ahwp paper inspect <document> --json` instead. Then run
+`ahwp lint <document> --json --profile <profile> --venue <file> --variant <variant> --map <map>`. The HTTP
 fields of `/lint` have the same names, with `venue` as JSON.
 
 ## Source-bound forms (agent-hwp 2.0.0)

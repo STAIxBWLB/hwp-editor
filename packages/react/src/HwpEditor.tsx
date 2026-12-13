@@ -39,7 +39,7 @@ import { PRESET_LABEL, StylesPanel } from "./StylesPanel.js";
 import { TableGrid } from "./TableGrid.js";
 import { FieldsPanel } from "./FieldsPanel.js";
 import { TemplatePanel } from "./TemplatePanel.js";
-import { PaperPanel } from "./PaperPanel.js";
+import { PaperPanel, type MappedPaper } from "./PaperPanel.js";
 import { LintPanel, NO_VENUE } from "./LintPanel.js";
 import { DocumentPanel } from "./DocumentPanel.js";
 import { ImagePanel } from "./ImagePanel.js";
@@ -302,7 +302,8 @@ export const HwpEditor = forwardRef<HwpEditorHandle, HwpEditorProps>(
     const emitPaperMap = useCallback((map: PaperMapV1): void => {
       cbRef.current.onPaperMap?.(map);
     }, []);
-    const emitPaperBuild = useCallback((result: PaperBuildResult): void => {
+    const emitPaperBuild = useCallback((result: PaperBuildResult, map: PaperMapV1): void => {
+      setBuiltPaper({ data: result.document, map });
       cbRef.current.onPaperBuild?.(result);
     }, []);
     const emitPaperManuscript = useCallback((manuscript: string, images: ImageAsset[]): void => {
@@ -384,6 +385,14 @@ export const HwpEditor = forwardRef<HwpEditorHandle, HwpEditorProps>(
   // The Paper panel holds unsaved front matter and inspection state, so it stays mounted (hidden) once opened.
   const [paperOpened, setPaperOpened] = useState(false);
   const [venueChoice, setVenueChoice] = useState(NO_VENUE);
+  // A map is used only for the document it describes: the one inspected in the Paper panel, or the last build.
+  const [inspectedPaper, setInspectedPaper] = useState<MappedPaper | null>(null);
+  const [builtPaper, setBuiltPaper] = useState<MappedPaper | null>(null);
+  const openData = state.document?.data;
+  // By content, because a host can save the build and read the file again.
+  const lintMap = useMemo(() => [inspectedPaper, builtPaper].find(paper => paper !== null && openData !== undefined && (
+    paper.data === openData || (paper.data.length === openData.length && paper.data.every((byte, index) => byte === openData[index]))
+  ))?.map ?? null, [inspectedPaper, builtPaper, openData]);
   if (tab === "paper" && !paperOpened) setPaperOpened(true);
     const [composing, setComposing] = useState(false);
     /**
@@ -1709,6 +1718,7 @@ export const HwpEditor = forwardRef<HwpEditorHandle, HwpEditorProps>(
                 <div hidden={tab !== "paper"}>
                   <PaperPanel
                     onPaperMap={emitPaperMap}
+                    onMapChange={setInspectedPaper}
                     manuscript={paperManuscript ?? null}
                     {...(onPaperBuild === undefined ? {} : { onPaperBuild: emitPaperBuild })}
                     {...(onPaperManuscript === undefined ? {} : { onPaperManuscript: emitPaperManuscript })}
@@ -1728,7 +1738,7 @@ export const HwpEditor = forwardRef<HwpEditorHandle, HwpEditorProps>(
                   onInsert={insertComponent}
                 />
               )}
-              {tab === "lint" && <LintPanel venueProfiles={venueProfiles ?? []} choice={venueChoice} onChoice={setVenueChoice} />}
+              {tab === "lint" && <LintPanel map={lintMap} venueProfiles={venueProfiles ?? []} choice={venueChoice} onChoice={setVenueChoice} />}
               {tab === "document" && <DocumentPanel />}
               {tab === "images" && <ImagePanel />}
             </aside>

@@ -196,7 +196,7 @@ export function createTemplateCommands(deps: Dependencies) {
     },
     async lint(document: DocumentHandle, options?: LintProfile | VenueLint, call?: CliCallOptions): Promise<LintReport> {
       await requireVersion();
-      const { profile = "gongmun", venue, variant } = lintOptions(options);
+      const { profile = "gongmun", venue, variant, map } = lintOptions(options);
       if (profile !== "gongmun" && profile !== "report") bad("Unknown lint profile; select gongmun or report and retry.");
       if (venue !== undefined && !paperBuildVersionSupported(await deps.version())) {
         throw new HwpCliError("version", `Venue lint requires agent-hwp >= ${PAPER_BUILD_MIN_VERSION}; upgrade HWP_EDITOR_BIN and retry.`);
@@ -208,9 +208,9 @@ export function createTemplateCommands(deps: Dependencies) {
           const venueFile = path.join(dir, "venue-profile.json");
           const mapFile = path.join(dir, "paper-map.json");
           await writeFile(venueFile, JSON.stringify(venue), { mode: 0o600 });
-          // The engine needs the roles of a built document; inspecting the document itself
-          // keeps a map of another template, or of an older copy, out of the result.
-          await writeFile(mapFile, await deps.run(["paper", "inspect", input, "--json"], call), { mode: 0o600 });
+          // The engine needs the roles of a built document. Inspecting it finds only the roles
+          // that the style names show, so a map with the author's own assignments comes first.
+          await writeFile(mapFile, map !== undefined ? JSON.stringify(map) : await deps.run(["paper", "inspect", input, "--json"], call), { mode: 0o600 });
           venueArgs.push("--venue", venueFile, "--variant", variant, "--map", mapFile);
         }
         return parse("lint", await deps.run(["lint", input, "--json", "--profile", profile, ...venueArgs], call), raw => {

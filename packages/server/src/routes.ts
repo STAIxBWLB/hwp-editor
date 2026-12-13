@@ -814,8 +814,8 @@ export function createHwpEditorHandler(opts: RoutesOptions = {}): HwpEditorHandl
 
   /** `lint`'s options from the form; a venue profile is refused unless the engine advertises it. */
   async function formLintOptions(form: FormData, profile: LintProfile | undefined): Promise<LintProfile | VenueLint | undefined> {
-    const venue = formString(form, "venue"), variant = formString(form, "variant");
-    if (venue === undefined && variant === undefined) return profile;
+    const venue = formString(form, "venue"), variant = formString(form, "variant"), mapText = formString(form, "map");
+    if (venue === undefined && variant === undefined && mapText === undefined) return profile;
     if (venue === undefined || (variant !== "review" && variant !== "final")) {
       throw new HwpCliError("bad_request", "A venue lint needs a venue profile and the variant review or final; send both fields and retry.");
     }
@@ -825,7 +825,10 @@ export function createHwpEditorHandler(opts: RoutesOptions = {}): HwpEditorHandl
     }
     let raw: unknown;
     try { raw = JSON.parse(venue); } catch { throw new HwpCliError("bad_request", "The venue profile must be valid JSON; open a venue-profile-v1 file and retry."); }
-    try { return { ...(profile === undefined ? {} : { profile }), venue: parseVenueProfile(raw), variant }; }
+    let map: PaperMapV1 | undefined;
+    try { if (mapText !== undefined) map = parsePaperMap(JSON.parse(mapText)); }
+    catch { throw new HwpCliError("bad_request", 'multipart field "map" is invalid; inspect this document again or omit the map, then retry.'); }
+    try { return { ...(profile === undefined ? {} : { profile }), venue: parseVenueProfile(raw), variant, ...(map === undefined ? {} : { map }) }; }
     catch (cause) { throw new HwpCliError("bad_request", cause instanceof Error ? cause.message : "invalid venue profile"); }
   }
 

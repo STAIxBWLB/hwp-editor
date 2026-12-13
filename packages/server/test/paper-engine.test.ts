@@ -699,10 +699,16 @@ describe("venue lint", () => {
     const handler = createHwpEditorHandler({ bin, sessions: false });
     expect((await handler(multipartRequest(`${base}/lint`, form))).status).toBe(200);
     expect(log()).toMatch(/^paper inspect (\S+)\/in\.hwpx --json\n(?:.*\n)*lint \1\/in\.hwpx --json --profile gongmun --venue \1\/venue-profile\.json --variant review --map \1\/paper-map\.json$/m);
-    const before = log();
+    let before = log();
+    // A map of the caller has the roles a person assigned, so nothing is inspected.
+    expect((await handler(multipartRequest(`${base}/lint`, { ...form, map: JSON.stringify(map) }))).status).toBe(200);
+    expect(log().slice(before.length)).toMatch(/^lint .* --map \S+\/paper-map\.json$/m);
+    expect(log().slice(before.length)).not.toMatch(/^paper /m);
+    before = log();
     for (const [extra, message] of [
       [{ variant: undefined }, /both fields/], [{ variant: "draft" }, /both fields/], [{ venue: undefined }, /both fields/],
       [{ venue: "{" }, /valid JSON/], [{ venue: JSON.stringify({ ...venue, page_limt: 3 }) }, /profile\.page_limt/],
+      [{ map: "{}" }, /"map" is invalid/], [{ venue: undefined, variant: undefined, map: JSON.stringify(map) }, /both fields/],
     ] as const) {
       const response = await handler(multipartRequest(`${base}/lint`, { ...form, ...extra } as never));
       expect(response.status).toBe(400);

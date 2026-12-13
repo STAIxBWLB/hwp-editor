@@ -15,14 +15,22 @@ export interface PaperPanelProps {
   onPaperMap?: (map: PaperMapV1) => void;
   /** Markdown opened by the host for this paper build session. */
   manuscript?: string | null;
-  /** Called with built bytes and the engine report. */
-  onPaperBuild?: (result: PaperBuildResult) => void;
+  /** Called with built bytes, the engine report and the map the build used. */
+  onPaperBuild?: (result: PaperBuildResult, map: PaperMapV1) => void;
   /** Called with the current manuscript text and its attached images when the user saves them. */
   onPaperManuscript?: (manuscript: string, images: ImageAsset[]) => void;
   /** Called with a scrubbed copy and its engine report. */
   onPaperAnonymize?: (document: DocumentHandle, report: AnonymizeReportV1) => void;
   /** Receives each exported file; the open document is not replaced. */
   onPaperExport?: (document: DocumentHandle) => void;
+  /** Called with the map this panel shows, corrections included, and the document it belongs to. */
+  onMapChange?: (paper: MappedPaper | null) => void;
+}
+
+/** A role map and the bytes of the document it describes; a host gives a build its own name. */
+export interface MappedPaper {
+  data: DocumentHandle["data"];
+  map: PaperMapV1;
 }
 
 const BUILD_CONSTRAINED_ROLES = new Set<PaperRole>([
@@ -75,7 +83,7 @@ function selectionsForMap(map: PaperMapV1): Partial<Record<PaperRole, string>> {
   return selections;
 }
 
-export function PaperPanel({ onPaperMap, manuscript = null, onPaperBuild, onPaperManuscript, onPaperAnonymize, onPaperExport }: PaperPanelProps = {}): JSX.Element {
+export function PaperPanel({ onPaperMap, manuscript = null, onPaperBuild, onPaperManuscript, onPaperAnonymize, onPaperExport, onMapChange }: PaperPanelProps = {}): JSX.Element {
   const { engine, store, state, envelope, capabilities, editable, onError, t } = useHwpEditorContext();
   const status = paperInspectStatus(engine, capabilities);
   const reviewStatus = paperReviewStatus(capabilities);
@@ -86,6 +94,9 @@ export function PaperPanel({ onPaperMap, manuscript = null, onPaperBuild, onPape
   const [roleForSelection, setRoleForSelection] = useState<PaperRole | "">("");
 
   useEffect(() => setCurrentManuscript(manuscript), [manuscript]);
+  useEffect(() => {
+    onMapChange?.(map === null || inspectedTemplate === null ? null : { data: inspectedTemplate.data, map });
+  }, [map, inspectedTemplate, onMapChange]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ReturnType<typeof toEditorError> | null>(null);
   const generation = useRef(0);

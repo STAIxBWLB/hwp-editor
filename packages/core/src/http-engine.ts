@@ -409,11 +409,12 @@ export function createHttpEngine(
     },
 
     async lint(document, options?: LintProfile | VenueLint) {
-      const { profile, venue, variant } = lintOptions(options);
+      const { profile, venue, variant, map } = lintOptions(options);
       const form = fileForm(document);
       if (profile !== undefined) form.append("profile", profile);
       if (venue !== undefined) form.append("venue", JSON.stringify(venue));
       if (variant !== undefined) form.append("variant", variant);
+      if (map !== undefined) form.append("map", JSON.stringify(map));
       return parseLintReport(await templateRequest<unknown>("/lint", { method: "POST", body: form }));
     },
 
