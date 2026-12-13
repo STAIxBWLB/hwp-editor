@@ -319,10 +319,10 @@ export function paperImageReferences(manuscript: string): PaperImageReferences {
 }
 
 /**
- * Whether a build should convert math: the body has `$...$` or `$$...$$` outside code and figure captions.
- * The engine pairs dollar signs more loosely, so a wrong yes turns a price range such as
- * `US$5-$10` into an equation and loses the amount. As in Pandoc, no digit follows a closing
- * dollar sign; a dollar sign right after a Latin letter is a currency.
+ * Whether the body seems to have math: `$...$` or `$$...$$` outside code and figure captions.
+ * For a hint only. The engine pairs dollar signs more loosely and turns a price range such as
+ * `US$5-$10` into an equation, so the author turns math on. As in Pandoc, no digit follows a
+ * closing dollar sign; a dollar sign right after a Latin letter is a currency.
  */
 export function paperHasMath(body: string): boolean {
   const text = (readableText(body) ?? body).replace(/(\{#fig:[A-Za-z0-9_.:-]+ caption_en=)"[^"\r\n]*"/g, "$1");

@@ -856,7 +856,16 @@ describe("paper manuscript body", () => {
     const latex = group.getByLabelText(en["paper.equationLabel"]);
     const insertEquation = group.getByRole("button", { name: en["paper.insertEquation"] });
     const preview = () => group.getByRole("button", { name: en["paper.equationPreview"] });
+    const math = screen.getByRole<HTMLInputElement>("checkbox", { name: en["paper.mathLabel"] });
+    // Math in the text is a hint only: the engine would also take a price range for math.
+    expect(screen.getByText(en["paper.mathOff"])).toBeTruthy();
+    fireEvent.click(buildButton());
+    await waitFor(() => expect(paperBuild).toHaveBeenCalled());
+    expect(paperBuild.mock.calls[0]![0]).not.toHaveProperty("math");
+    fireEvent.click(math);
     expect(screen.getByText(en["paper.mathOn"])).toBeTruthy();
+    fireEvent.click(math);
+    paperBuild.mockClear();
     for (const [text, id, message] of [
       ["$x$", "a", en["paper.equationInvalid"]],
       ["x", "a b", en["paper.labelInvalid"]],
@@ -889,12 +898,14 @@ describe("paper manuscript body", () => {
     fireEvent.change(group.getByLabelText(en["paper.labelIdLabel"]), { target: { value: "ratio" } });
     fireEvent.click(insertEquation);
     expect(body().value).toContain("$$\\frac{a}{b}$$ {#eq:ratio}");
+    expect(math.checked).toBe(true);
     paperBuild.mockClear();
     fireEvent.click(buildButton());
     await waitFor(() => expect(paperBuild).toHaveBeenCalledWith(expect.objectContaining({ math: "latex" })));
 
     reload("---\ntitle: Another\n---\nPrice \\$5.\n");
     await waitFor(() => expect(screen.queryByText(en["paper.mathOn"])).toBeNull());
+    expect(screen.queryByText(en["paper.mathOff"])).toBeNull();
     paperBuild.mockClear();
     fireEvent.click(buildButton());
     await waitFor(() => expect(paperBuild).toHaveBeenCalled());

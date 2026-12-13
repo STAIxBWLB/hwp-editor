@@ -69,6 +69,7 @@ export function PaperBuildControls({
   const [bibliography, setBibliography] = useState<DocumentHandle | null>(null);
   const [session, setSession] = useState(0);
   const [variant, setVariant] = useState<"review" | "final">("final");
+  const [math, setMath] = useState(false);
   const [busy, setBusy] = useState(false);
   const [reading, setReading] = useState(0);
   const [buildResult, setBuildResult] = useState<PaperBuildResult | null>(null);
@@ -83,6 +84,7 @@ export function PaperBuildControls({
     setKeywordDrafts(keywordDraftsFrom(manuscript));
     setImages([]);
     setBibliography(null);
+    setMath(false);
     setSession(current => current + 1);
     setBuildResult(null);
     setError(null);
@@ -113,7 +115,8 @@ export function PaperBuildControls({
   const body = parsed.value?.body ?? "";
   const hasMath = useMemo(() => paperHasMath(body), [body]);
   const mathSupported = capabilities?.paperFeatures?.includes("math") ?? false;
-  const mathOn = hasMath && mathSupported;
+  // The author turns this on. The engine pairs any two dollar signs, so a guess from the text could eat a price.
+  const mathOn = math && mathSupported;
 
   const commit = (nextSource: string): void => {
     synchronizedManuscript.current = nextSource;
@@ -388,8 +391,15 @@ export function PaperBuildControls({
             onReading={change => setReading(count => count + change)}
             onBibliographyChange={next => { setBibliography(next); setBuildResult(null); }}
             mathSupported={mathSupported} template={template} map={mapBuildable && status.supported ? map : null}
+            onEquation={() => setMath(true)}
             onBodyChange={next => { if (source !== null) commit(writePaperBody(source, next)); }} />
-          {hasMath && <p className="hwped-hint">{t(mathOn ? "paper.mathOn" : "paper.mathUnsupported")}</p>}
+          {mathSupported && (
+            <label className="hwped-label">
+              <input type="checkbox" checked={math} onChange={event => { setMath(event.currentTarget.checked); setBuildResult(null); }} />
+              {" "}{t("paper.mathLabel")}
+            </label>
+          )}
+          {(mathOn || hasMath) && <p className="hwped-hint">{t(mathOn ? "paper.mathOn" : mathSupported ? "paper.mathOff" : "paper.mathUnsupported")}</p>}
           <p className="hwped-hint">{t("paper.sessionOnly")}</p>
           {onPaperManuscript !== undefined && source !== null && (
             <button type="button" className="hwped-btn" onClick={() => onPaperManuscript(source, images)}>

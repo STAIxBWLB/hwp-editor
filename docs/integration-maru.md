@@ -186,8 +186,8 @@ implemented `hwped_paper_build`. The client ignores the claim below that version
 - `bibliography` is sent only when `paperFeatures` contains `"bibliography"`.
   Accept one `.bib`, `.json` or `.csljson` file of at most 4 MiB, stage it under
   a host-chosen name with that extension, and pass it with `--bib`.
-- `math` is sent only when `paperFeatures` contains `"math"` and the body has
-  math. Its one value is `"latex"`; pass `--math latex`.
+- `math` is sent only when `paperFeatures` contains `"math"` and the author
+  turned it on. Its one value is `"latex"`; pass `--math latex`.
 
 ## Source-bound forms (agent-hwp 2.0.0)
 

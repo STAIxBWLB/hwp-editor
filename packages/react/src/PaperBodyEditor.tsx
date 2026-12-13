@@ -25,6 +25,8 @@ export interface PaperBodyEditorProps {
   template: DocumentHandle | null;
   map: PaperMapV1 | null;
   onBodyChange: (body: string) => void;
+  /** An equation was inserted from the form. */
+  onEquation: () => void;
   onImagesChange: Dispatch<SetStateAction<ImageAsset[]>>;
   onBibliographyChange: (bibliography: DocumentHandle | null) => void;
   /** 1 when a file read starts and -1 when it ends, so that the host can hold a build meanwhile. */
@@ -110,7 +112,7 @@ function CaptionedInsert({ kind, images = [], labels, disabled = false, onInsert
 export function PaperBodyEditor({
   body: source, images, imagesSupported, referencedImages, bibliography, bibliographySupported,
   mathSupported, template, map,
-  onBodyChange, onImagesChange, onBibliographyChange, onReading,
+  onBodyChange, onEquation, onImagesChange, onBibliographyChange, onReading,
 }: PaperBodyEditorProps): JSX.Element {
   const { onError, t } = useHwpEditorContext();
   const idPrefix = useId();
@@ -218,7 +220,7 @@ export function PaperBodyEditor({
 
       <CaptionedInsert kind="fig" images={images} labels={labels} disabled={!imagesSupported} onInsert={text => insert(text, true)} />
       <CaptionedInsert kind="tbl" labels={labels} onInsert={text => insert(text, true)} />
-      <EquationInsert labels={labels} supported={mathSupported} template={template} map={map} onInsert={text => insert(text, true)} />
+      <EquationInsert labels={labels} supported={mathSupported} template={template} map={map} onInsert={text => { insert(text, true); onEquation(); }} />
 
       <div className="hwped-field">
         <label className="hwped-label" htmlFor={referenceId}>{t("paper.referenceLabel")}</label>
