@@ -279,11 +279,11 @@ export const HwpEditor = forwardRef<HwpEditorHandle, HwpEditorProps>(
     const cbRef = useRef({ onReady, onError, onChange, onDirtyChange, onPaperMap, onPaperBuild, onPaperManuscript, onPaperAnonymize, onPaperExport });
     // No dependency array on purpose: this runs after EVERY render, so a
     // dispatcher fired later always reaches the host's latest identity rather
-    // than a mount-time closure. An insertion effect, because a build that was
-    // waiting for a hidden editor settles right after the commit that shows it,
-    // before any passive effect. Unlike a layout effect it is silent in a
-    // React 18 server render.
-    useInsertionEffect(() => {
+    // than a mount-time closure. Declared above the load effect because React
+    // runs a component's effects in declaration order, and passive like it: a
+    // callback published before the old load is cancelled would receive the
+    // outcome of that load.
+    useEffect(() => {
       cbRef.current = { onReady, onError, onChange, onDirtyChange, onPaperMap, onPaperBuild, onPaperManuscript, onPaperAnonymize, onPaperExport };
     });
 
@@ -643,7 +643,8 @@ export const HwpEditor = forwardRef<HwpEditorHandle, HwpEditorProps>(
       if (dropped > 0) noteNotice(t("components.insertedOpsDropped", { count: dropped }));
     }, [envelope, insertedHidden, noteNotice, store, t]);
 
-    // Only a record, in the commit itself.
+    // Only a record, in the commit itself. Unlike a layout effect it is silent
+    // in a React 18 server render.
     useInsertionEffect(() => {
       committedInput.current = { engine, file };
     }, [engine, file]);

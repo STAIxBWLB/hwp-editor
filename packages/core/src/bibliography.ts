@@ -78,7 +78,8 @@ function readEntries(file: DocumentHandle): FileEntry[] {
     // ponytail: keys only; parse the fields if titles are needed.
     // `|)`, not `)?`: an optional group never matches the empty key of `@misc{,`.
     // A directive has no key, so its body is skipped from its opening brace.
-    const opening = /%.*|@(comment|string|preamble)\s*\{|@[a-z]+\s*\{\s*(?:([^\s,}]*)\s*(?=[,}])|)/gi;
+    // Any other type has the characters the engine's parser allows, such as the underscore of `@web_page`.
+    const opening = /%.*|@(comment|string|preamble)\s*\{|@[^\s\p{Cc}@{}"#'(),=%\\~]+\s*\{\s*(?:([^\s,}]*)\s*(?=[,}])|)/giu;
     for (let match = opening.exec(text); match !== null; match = opening.exec(text)) {
       const [all, directive, key] = match;
       if (all.startsWith("%")) continue;

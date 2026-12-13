@@ -430,6 +430,10 @@
   color: var(--hwped-muted);
 }
 
+.hwped-keys {
+  white-space: pre-wrap;
+}
+
 .hwped-empty {
   margin: auto;
   text-align: center;

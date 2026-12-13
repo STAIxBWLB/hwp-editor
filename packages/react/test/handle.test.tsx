@@ -20,7 +20,7 @@
 
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { createRef, Suspense } from "react";
+import { createRef, Suspense, useLayoutEffect, useState } from "react";
 import type { RefObject } from "react";
 import type { CatEnvelope, DocumentHandle } from "@hwp-editor/core";
 import { HwpEngineError } from "@hwp-editor/core";
@@ -183,6 +183,42 @@ describe("onReady", () => {
     rerender(<HwpEditor engine={engine} file={other} onReady={onReady} />);
     await waitFor(() => expect(onReady).toHaveBeenCalledTimes(2));
     expect(onReady).toHaveBeenLastCalledWith(other);
+  });
+
+  it("gives the callbacks of the next file nothing from the load it replaced", async () => {
+    const env = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+    for (const next of [other, null]) for (const fails of [false, true]) {
+      const engine = createMockEngine();
+      const pages = engine.render.bind(engine);
+      let settle!: () => void;
+      const started = vi.fn();
+      engine.render = (...args) => {
+        if (args[0] !== file) return pages(...args);
+        started();
+        return new Promise((resolve, reject) => { settle = () => { if (fails) reject(new Error("old load")); else void pages(...args).then(resolve, reject); }; });
+      };
+      const onReady = vi.fn(), onError = vi.fn(), settled = vi.fn();
+      let show!: (file: DocumentHandle | null) => void;
+      const Host = () => {
+        const [current, setCurrent] = useState<DocumentHandle | null>(file);
+        show = setCurrent;
+        // Ends the old load in the commit, before the passive effects that cancel it.
+        useLayoutEffect(() => { if (current !== file) { settle(); settled(); } }, [current]);
+        return <HwpEditor engine={engine} file={current} onReady={ready => onReady(current, ready)} onError={error => onError(current, error)} />;
+      };
+      render(<Host />);
+      await waitFor(() => expect(started).toHaveBeenCalled());
+      // act() would run the passive effects before the promise, which a browser does not.
+      env.IS_REACT_ACT_ENVIRONMENT = false;
+      try {
+        show(next);
+        await vi.waitFor(() => expect(settled).toHaveBeenCalled());
+        await new Promise(done => setTimeout(done, 100));
+      } finally { env.IS_REACT_ACT_ENVIRONMENT = true; }
+      for (const [current, ready] of onReady.mock.calls) expect(ready).toBe(current);
+      for (const [current] of onError.mock.calls) expect(current).toBe(file);
+      cleanup();
+    }
   });
 
   it("never fires for file={null}", async () => {

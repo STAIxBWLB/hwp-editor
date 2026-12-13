@@ -100,13 +100,19 @@ export function PaperBuildControls({
   }, [manuscript]);
   useEffect(() => () => { generation.current += 1; }, []);
   // A removed panel is told here, before the effect above. A panel that Suspense hides is told too, and shown again later.
+  // The render asked for here runs after the passive effects of the commit that shows the panel, so a waiting build
+  // reaches the callbacks and the load of that commit.
   const shown = useRef(true);
   const resume = useRef<() => void>(() => {});
+  const [reveals, setReveals] = useState(0);
   useLayoutEffect(() => {
-    shown.current = true;
-    resume.current();
+    if (!shown.current) setReveals(count => count + 1);
     return () => { shown.current = false; };
   }, []);
+  useEffect(() => {
+    shown.current = true;
+    resume.current();
+  }, [reveals]);
 
   const parsed = useMemo(() => {
     if (source === null) return { value: null, error: null };
@@ -139,7 +145,10 @@ export function PaperBuildControls({
   };
   // `busy` is read, not watched: a build that starts or ends changes no input.
   // `loadEpoch()`, not `loadInFlight`: a load that fails at once never renders as in flight.
-  useEffect(retireBuild, [template, map, source, images, bibliography, variant, mathOn, loadEpoch()]);
+  // The button can be pressed before this effect has run for the inputs it shows, so a build of those inputs stays.
+  const inputs = useMemo(() => ({}), [template, map, source, images, bibliography, variant, mathOn, loadEpoch()]);
+  const builtInputs = useRef<object | null>(null);
+  useEffect(() => { if (builtInputs.current !== inputs) retireBuild(); }, [inputs]);
 
   const commit = (nextSource: string): void => {
     synchronizedManuscript.current = nextSource;
@@ -222,6 +231,7 @@ export function PaperBuildControls({
       return;
     }
     const current = ++generation.current;
+    builtInputs.current = inputs;
     const epoch = loadEpoch();
     const hostText = committedHostManuscript.current;
     setBusy(true);

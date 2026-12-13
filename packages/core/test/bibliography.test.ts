@@ -60,6 +60,7 @@ text @Book { hong:2025 , title = {B} } @misc{같은키,
     expect(unsupportedCitationKeys(file("refs.bib", "@misc{a(b), title = {A}}\n@misc{ok, title = {B}}"))).toEqual(["a(b)"]);
     // A quotation mark in a comment opens no value, and a percent sign in a value opens no comment.
     expect(unsupportedCitationKeys(file("refs.bib", '@misc{a, % 12" display }\n title = {50% "x}, note = "5% {y}"}\n@misc{b., title = {B}}'))).toEqual(["b."]);
+    expect(unsupportedCitationKeys(file("refs.bib", "@web_page{bad., title={A}}\n@book_section{ok, title={B}}"))).toEqual(["bad."]);
     // The value of a directive is never read as a key.
     expect(unsupportedCitationKeys(file("refs.bib", '@string{pub="ACM(UK), Ltd."}\n@Preamble{"a(b), c"}\n@misc{real, title={T}}\n@misc{bad., title={T}}'))).toEqual(["bad."]);
     expect(unsupportedCitationKeys(file("refs.bib", "@misc{, title = {A}}\n@misc{ok, title = {B}}"))).toEqual([""]);
