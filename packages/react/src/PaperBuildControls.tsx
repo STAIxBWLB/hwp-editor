@@ -130,7 +130,8 @@ export function PaperBuildControls({
     if (busy) setOutdated(true);
   };
   // `busy` is read, not watched: a build that starts or ends changes no input.
-  useEffect(retireBuild, [template, map, source, images, bibliography, variant, mathOn, loadInFlight]);
+  // `loadEpoch()`, not `loadInFlight`: a load that fails at once never renders as in flight.
+  useEffect(retireBuild, [template, map, source, images, bibliography, variant, mathOn, loadEpoch()]);
 
   const commit = (nextSource: string): void => {
     synchronizedManuscript.current = nextSource;

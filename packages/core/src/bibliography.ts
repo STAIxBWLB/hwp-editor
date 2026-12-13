@@ -59,8 +59,11 @@ function bibtexEntryEnd(text: string, from: number, quotes: boolean): number {
   return text.length;
 }
 
-/** `unreadable` marks a numeric id that is a fraction or that `JSON.parse` rounded: the key is not the one in the file. */
+/** `unreadable` marks a numeric id that the engine cannot read as a whole number, or that `JSON.parse` may have rounded. */
 type FileEntry = BibliographyEntry & { unreadable?: true };
+
+/** A numeric id with its spelling in the file. A class, so no object in the file passes for one. */
+class NumericId { constructor(readonly value: number, readonly source: string) {} }
 
 /** Every entry of the file in order, those no picker offers included. A CSL-JSON item without an id has the key "". */
 function readEntries(file: DocumentHandle): FileEntry[] {
@@ -70,7 +73,8 @@ function readEntries(file: DocumentHandle): FileEntry[] {
   const entries: FileEntry[] = [];
   if (bibliographyExtension(file.name) === ".bib") {
     // ponytail: keys only; parse the fields if titles are needed.
-    const opening = /%.*|@([A-Za-z]+)\s*\{\s*(?:([^\s,}]+)\s*(?=[,}]))?/g;
+    // `|)`, not `)?`: an optional group never matches the empty key of `@misc{,`.
+    const opening = /%.*|@([A-Za-z]+)\s*\{\s*(?:([^\s,}]*)\s*(?=[,}])|)/g;
     for (let match = opening.exec(text); match !== null; match = opening.exec(text)) {
       const [, type, key] = match;
       if (type === undefined) continue;
@@ -80,13 +84,16 @@ function readEntries(file: DocumentHandle): FileEntry[] {
     return entries;
   }
   let raw: unknown;
-  try { raw = JSON.parse(text); } catch { invalid("the bibliography is not valid JSON"); }
+  // A number keeps its spelling: the engine reads only whole numbers, and `JSON.parse` turns 1.0 into 1 and rounds above 2^53.
+  const spelled = (name: string, value: unknown, context?: { source?: string }): unknown =>
+    name === "id" && typeof value === "number" ? new NumericId(value, context?.source ?? String(value)) : value;
+  try { raw = JSON.parse(text, spelled); } catch { invalid("the bibliography is not valid JSON"); }
   for (const item of Array.isArray(raw) ? raw : [raw]) {
     if (typeof item !== "object" || item === null) invalid("the bibliography is not CSL-JSON");
     const { id, title } = item as { id?: unknown; title?: unknown };
     entries.push({
-      key: typeof id === "string" || typeof id === "number" ? String(id) : "",
-      ...(typeof id === "number" && !Number.isSafeInteger(id) ? { unreadable: true } : {}),
+      key: id instanceof NumericId ? id.source : typeof id === "string" ? id : "",
+      ...(id instanceof NumericId && !(Number.isSafeInteger(id.value) && String(id.value) === id.source) ? { unreadable: true } : {}),
       ...(typeof title === "string" && title !== "" ? { title } : {}),
     });
   }

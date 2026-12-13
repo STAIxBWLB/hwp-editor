@@ -58,8 +58,9 @@ text @Book { hong:2025 , title = {B} } @misc{같은키,
 
   it("names BibTeX keys with parentheses and numeric ids that cannot be read as written", () => {
     expect(unsupportedCitationKeys(file("refs.bib", "@misc{a(b), title = {A}}\n@misc{ok, title = {B}}"))).toEqual(["a(b)"]);
-    const ids = file("refs.json", '[{"id":1.5},{"id":9007199254740993},{"id":7},{"id":"9007199254740993"}]');
-    expect(unsupportedCitationKeys(ids)).toEqual(["1.5", "9007199254740992"]);
+    expect(unsupportedCitationKeys(file("refs.bib", "@misc{, title = {A}}\n@misc{ok, title = {B}}"))).toEqual([""]);
+    const ids = file("refs.json", '[{"id":1.5},{"id":1.0},{"id":1e0},{"id":9007199254740993},{"id":7},{"id":{"value":8,"source":8}},{"id":"9007199254740993"}]');
+    expect(unsupportedCitationKeys(ids)).toEqual(["1.5", "1.0", "1e0", "9007199254740993", ""]);
     expect(bibliographyEntries(ids).map(entry => entry.key)).toEqual(["7", "9007199254740993"]);
   });
 

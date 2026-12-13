@@ -1004,13 +1004,26 @@ describe("paper manuscript body", () => {
       env.IS_REACT_ACT_ENVIRONMENT = false;
       try {
         host.update(next);
-        await new Promise(done => setTimeout(done, 50));
+        await vi.waitFor(() => expect(screen.getByText(en["paper.buildOutdated"])).toBeTruthy(), { timeout: 5000 });
       } finally { env.IS_REACT_ACT_ENVIRONMENT = true; }
       expect(committed).toHaveBeenCalledTimes(1);
       expect(onPaperBuild).not.toHaveBeenCalled();
-      expect(screen.getByText(en["paper.buildOutdated"])).toBeTruthy();
       cleanup();
     }
+  });
+
+  it("drops a running build when the next document fails to load at once", async () => {
+    const env = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+    const { engine, paperBuild, host } = await open(source);
+    paperBuild.mockImplementationOnce(() => new Promise(() => {}));
+    fireEvent.click(buildButton());
+    vi.spyOn(engine, "capabilities").mockRejectedValue(new Error("no engine"));
+    env.IS_REACT_ACT_ENVIRONMENT = false;
+    try {
+      host.update({ file: { ...document, name: "broken.hwpx" } });
+      await vi.waitFor(() => expect(screen.getByText(en["paper.buildOutdated"])).toBeTruthy(), { timeout: 5000 });
+    } finally { env.IS_REACT_ACT_ENVIRONMENT = true; }
+    expect(buildButton().disabled).toBe(false);
   });
 
   it("says a build was dropped when its manuscript is closed, and only for that build", async () => {

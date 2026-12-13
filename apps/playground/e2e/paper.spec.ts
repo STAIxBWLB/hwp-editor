@@ -314,35 +314,46 @@ test("lints the camera-ready paper and its blind-review copy clean against a ven
   await expect(lintPanel.getByText(en["lint.clean"], { exact: true })).toBeVisible();
 });
 
-test("drops a running build when another fixture is chosen, before that fixture arrives", async ({ page }) => {
+test("drops a build that ends while another file is being opened, and keeps the open document until then", async ({ page }) => {
+  // Routed from the start, so the browser cache never answers a later read.
+  await page.route("**/fixtures/**", route => route.continue());
   await page.goto("/editor");
-  await page.getByLabel("fixture", { exact: true }).selectOption("paper-template-demo.hwpx");
-  await expect(page.locator(".hwped-title")).toHaveText("paper-template-demo.hwpx");
+  const fixture = page.getByLabel("fixture", { exact: true });
+  const title = page.locator(".hwped-title");
+  await fixture.selectOption("paper-template-demo.hwpx");
+  await expect(title).toHaveText("paper-template-demo.hwpx");
   await page.getByRole("tab", { name: en["tabs.paper"], exact: true }).click();
   const panel = page.getByRole("region", { name: en["paper.panelAria"], exact: true });
   await panel.getByRole("button", { name: en["paper.inspect"], exact: true }).click();
-  await page.getByRole("button", { name: "Load seeded manuscript", exact: true }).click();
+  const seeded = page.getByRole("button", { name: "Load seeded manuscript", exact: true });
+  await seeded.click();
   const build = panel.getByRole("button", { name: en["paper.build"], exact: true });
-  await expect(build).toBeEnabled();
-
-  let releaseBuild!: () => void, releaseFixture!: () => void;
-  const buildHeld = new Promise<void>(done => { releaseBuild = done; });
-  const fixtureHeld = new Promise<void>(done => { releaseFixture = done; });
-  await page.route("**/paper-build", async route => { await buildHeld; await route.continue(); });
-  await page.route("**/fixtures/*.hwp*", async route => { await fixtureHeld; await route.continue(); });
   const built: string[] = [];
-  page.on("download", download => { built.push(download.suggestedFilename()); });
+  page.on("download", download => { if (/\.hwpx?$/.test(download.suggestedFilename())) built.push(download.suggestedFilename()); });
 
-  await build.click();
-  const fixture = page.getByLabel("fixture", { exact: true });
-  const other = await fixture.locator("option").evaluateAll(options => options.map(option => (option as HTMLOptionElement).value).find(value => value !== "" && value !== "paper-template-demo.hwpx"));
-  if (other === undefined) throw new Error("the test needs a second fixture; run pnpm seed");
-  await fixture.selectOption(other);
-  const response = page.waitForResponse(answer => answer.url().endsWith("/paper-build"));
-  releaseBuild();
-  expect((await response).ok()).toBe(true);
-  await expect(fixture).toHaveValue(other);
-  releaseFixture();
-  await expect(page.locator(".hwped-title")).toHaveText(other);
+  const choices: [string, () => Promise<unknown>][] = [
+    ["**/fixtures/paper-manuscript-demo.md", () => seeded.click()],
+    ["**/fixtures/template-demo.hwpx", () => fixture.selectOption("template-demo.hwpx")],
+  ];
+  for (const [url, choose] of choices) {
+    await expect(build).toBeEnabled();
+    let releaseBuild!: () => void, failRead!: () => void;
+    const buildHeld = new Promise<void>(done => { releaseBuild = done; });
+    const readHeld = new Promise<void>(done => { failRead = done; });
+    await page.route("**/paper-build", async route => { await buildHeld; await route.continue(); }, { times: 1 });
+    await page.route(url, async route => { await readHeld; await route.fulfill({ status: 404 }); }, { times: 1 });
+    await build.click();
+    await choose();
+    releaseBuild();
+    await expect(page.getByText(/its result was dropped/)).toBeVisible();
+    // The choice fails, so the template and the manuscript stay as they were.
+    failRead();
+    await expect(page.getByText(/fetch failed: 404/)).toBeVisible();
+    await expect(title).toHaveText("paper-template-demo.hwpx");
+    await expect(build).toBeEnabled();
+  }
   expect(built).toEqual([]);
+  await build.click();
+  await expect.poll(() => built.length).toBe(1);
+  await expect(page.getByText(/its result was dropped/)).toHaveCount(0);
 });
