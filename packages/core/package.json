@@ -27,7 +27,7 @@
   },
   "scripts": {
     "prepack": "pnpm run build",
-    "build": "pnpm gen:types && tsup",
+    "build": "pnpm gen:types && tsup --format esm && tsup --format cjs",
     "gen:types": "node scripts/gen-spec-types.mjs",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"

@@ -2,10 +2,10 @@
 
 The framework-free core of hwp-editor: the `HwpEngine` contract every document
 operation flows through, the typed `hwp edit` op grammar, segment coordinate
-math, generated spec types, and the editor state store. It has zero runtime
-dependencies and deliberately contains no React, no Node-only APIs, and no HWP
-parsing of its own: platform functions (`fetch`, `invoke`) are injected rather
-than imported, so the same build runs in a browser, in Node, and in a Tauri
+math, generated spec types, and the editor state store. It has two
+runtime dependencies, `marked` and `yaml`, for paper manuscripts, and
+deliberately contains no React, no Node-only APIs, and no HWP parsing of its
+own: platform functions (`fetch`, `invoke`) are injected rather than imported, so the same build runs in a browser, in Node, and in a Tauri
 webview. The UI lives in [`@hwp-editor/react`](https://www.npmjs.com/package/@hwp-editor/react) and the binary-spawning
 adapter in [`@hwp-editor/server`](https://www.npmjs.com/package/@hwp-editor/server).
 

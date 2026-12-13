@@ -339,7 +339,8 @@ console.log(`[install] installed the core tarball alone at ${coreOnlyDir}`);
 // Stage 4: runtime import
 // ===========================================================================
 run("node", ["probe.mjs"], appDir);
-run("node", ["probe.cjs"], appDir);
+// Node before 22.12 cannot `require` an ES module, so a CJS build must not need one.
+run("node", ["--no-experimental-require-module", "probe.cjs"], appDir);
 run("node", ["probe-core-only.mjs"], coreOnlyDir);
 console.log("[runtime] every documented subpath loaded under ESM import and CJS require");
 
