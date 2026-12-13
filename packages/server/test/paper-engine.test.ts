@@ -5,7 +5,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { normalizePaperNames, paperFigureMarkdown, paperTableMarkdown, parseAnonymizeReport, parsePaperFrontMatter, paperReviewVersionSupported, paperVersionSupported, paperBuildVersionSupported, type HwpEngine, type PaperMapV1, type PaperRole } from "@hwp-editor/core";
+import { normalizePaperNames, paperEquationMarkdown, paperFigureMarkdown, paperTableMarkdown, parseAnonymizeReport, parsePaperFrontMatter, paperReviewVersionSupported, paperVersionSupported, paperBuildVersionSupported, type HwpEngine, type PaperMapV1, type PaperRole } from "@hwp-editor/core";
 import { createCliEngine, readVersionToken } from "../src/cli-engine.js";
 import { createHwpEditorHandler } from "../src/routes.js";
 import { createFakeBin, disposeFakeBins } from "./fake-bin.js";
@@ -176,7 +176,7 @@ describe("paper build CLI and route", () => {
   it("stages the bibliography under its own name and passes it to the engine", async () => {
     const { bin, log } = createFakeBin({ version: "2.7.0", paperBuildReport: JSON.stringify(buildReport) });
     const handler = createHwpEditorHandler({ bin, sessions: false });
-    expect((await (await handler(new Request(`${base}/capabilities`))).json()).paperFeatures).toEqual(["bibliography"]);
+    expect((await (await handler(new Request(`${base}/capabilities`))).json()).paperFeatures).toEqual(["bibliography", "math"]);
     const fields = { template: document, map: JSON.stringify(map), manuscript, variant: "final" };
     expect((await handler(multipartRequest(`${base}/paper-build`, { ...fields, bibliography: bib }))).status).toBe(200);
     expect(log()).toMatch(/--variant final --root (\S+) --bib \1\/bibliography\.bib --report/);
@@ -208,6 +208,29 @@ describe("paper build CLI and route", () => {
     expect(paperBuild).toHaveBeenLastCalledWith(expect.objectContaining({ bibliography: bib }));
   });
 
+  it("passes math to the engine only when asked and only when it is advertised", async () => {
+    const { bin, log } = createFakeBin({ version: "2.7.0", paperBuildReport: JSON.stringify(buildReport) });
+    const fields = { template: document, map: JSON.stringify(map), manuscript, variant: "final" };
+    const handler = createHwpEditorHandler({ bin, sessions: false });
+    const run = (extra: object) => handler(multipartRequest(`${base}/paper-build`, { ...fields, ...extra }));
+    expect((await run({})).status).toBe(200);
+    expect(log()).not.toContain("--math");
+    expect((await run({ math: "latex" })).status).toBe(200);
+    expect(log()).toContain("--math latex --report");
+    expect((await run({ math: "hwp" })).status).toBe(400);
+
+    const paperBuild = vi.fn(async () => ({ document: document.data, report: buildReport }));
+    const custom = (paperFeatures?: string[]) => createHwpEditorHandler({
+      engine: { capabilities: async () => ({ version: "2.7.0", editable: true, formats: ["hwpx"], paperMethods: ["build"], ...(paperFeatures && { paperFeatures }) }), paperBuild } as unknown as HwpEngine, sessions: false,
+    })(multipartRequest(`${base}/paper-build`, { ...fields, math: "latex" }));
+    const refused = await custom(["bibliography"]);
+    expect(refused.status).toBe(400);
+    expect((await refused.json()).error.message).toContain("math in paperFeatures");
+    expect(paperBuild).not.toHaveBeenCalled();
+    expect((await custom(["math"])).status).toBe(200);
+    expect(paperBuild).toHaveBeenLastCalledWith(expect.objectContaining({ math: "latex" }));
+  });
+
   it("refuses below stable 2.7.0 before invoking paper build", async () => {
     const { bin, log } = createFakeBin({ version: "2.6.0", paperBuildReport: JSON.stringify(buildReport) });
     await expect(createCliEngine({ bin }).paperBuild({ template: document, map, manuscript, variant: "final" })).rejects.toMatchObject({ reason: "version" });
@@ -222,7 +245,7 @@ describe("paper build CLI and route", () => {
   });
 
   it("keeps safe non-Error engine refusals and redacts staged paths", async () => {
-    const { bin } = createFakeBin({ version: "2.7.0", paperBuildStderr: "ahwp: command failed: table_text role missing at /private/fake/paper-map.json" });
+    const { bin } = createFakeBin({ version: "2.7.0", paperBuildStderr: "ahwp: warning: Uncited entries were omitted\nahwp: command failed: table_text role missing at /private/fake/paper-map.json" });
     const error = await createCliEngine({ bin }).paperBuild({ template: document, map, manuscript, variant: "final" }).then(() => null, reason => reason as Error);
     expect(error?.message).toContain("table_text role missing");
     expect(error?.message).toContain("Correct the manuscript or refresh the map");
@@ -727,6 +750,22 @@ describeRealPaperBuild("paper build with real agent-hwp >= 2.7.0", () => {
     ]);
     expect(lines.join("\n")).not.toContain("Not cited");
     await expect(build("없는 [@nokey] 인용.")).rejects.toThrow(/nokey/);
+  });
+
+  it("builds a numbered equation object, resolves its reference and names LaTeX it cannot convert", async () => {
+    const template = { name: "paper-template-demo.hwpx", data: new Uint8Array(await readFile(join(process.cwd(), "../../apps/playground/fixtures/paper-template-demo.hwpx"))) };
+    const engine = createCliEngine({ bin: BIN });
+    const paperMap = await engine.paperInspect(template);
+    const build = (body: string, math?: "latex") => engine.paperBuild({
+      template, map: paperMap, manuscript: `---\ntitle: 수식 시험\n---\n# 1. 서론\n\n${body}\n`, variant: "final", ...(math && { math }),
+    });
+    const body = `값 $x^2$과 \\$5는 @eq:acc 참조.\n\n${paperEquationMarkdown("A = \\frac{c}{n}", "acc")}`;
+    const built = await build(body, "latex");
+    // An equation object reads as its HWP script, which only the conversion writes.
+    expect((await engine.read({ name: "built.hwp", data: built.document })).markdown).toMatch(/\$x\^\{2\}\$[^]*\$A = \{c\} over \{n\}\$ \(1\)/);
+    expect(await builtLines(built.document)).toContain("값 과 $5는 (1) 참조.");
+    expect((await builtLines((await build(body)).document)).join("\n")).toContain("$x^2$");
+    await expect(build("a $\\foo$ b", "latex")).rejects.toThrow(/foo/);
   });
 
   it("scans, copies and rescans the seeded final manuscript without changing its input bytes", async () => {

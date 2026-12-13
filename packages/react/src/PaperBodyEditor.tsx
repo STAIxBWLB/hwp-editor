@@ -4,10 +4,11 @@ import {
   imageAssetMediaType, isImageAssetName, MAX_IMAGE_ASSET_BYTES, MAX_IMAGE_ASSETS_TOTAL_BYTES, MAX_PAPER_IMAGES,
   paperFigureMarkdown, paperLabelIdValid, paperLabels, paperTableMarkdown,
 } from "@hwp-editor/core";
-import type { DocumentHandle, ImageAsset } from "@hwp-editor/core";
+import type { DocumentHandle, ImageAsset, PaperMapV1 } from "@hwp-editor/core";
 import { ErrorLine } from "./ErrorLine.js";
 import { toEditorError } from "./errors.js";
 import { useHwpEditorContext } from "./context.js";
+import { EquationInsert } from "./EquationInsert.js";
 import { ReferencesPanel } from "./ReferencesPanel.js";
 
 export interface PaperBodyEditorProps {
@@ -19,6 +20,10 @@ export interface PaperBodyEditorProps {
   referencedImages: string[];
   bibliography: DocumentHandle | null;
   bibliographySupported: boolean;
+  mathSupported: boolean;
+  /** The template and role map an equation preview is built with; null while a build is not possible. */
+  template: DocumentHandle | null;
+  map: PaperMapV1 | null;
   onBodyChange: (body: string) => void;
   onImagesChange: Dispatch<SetStateAction<ImageAsset[]>>;
   onBibliographyChange: (bibliography: DocumentHandle | null) => void;
@@ -104,6 +109,7 @@ function CaptionedInsert({ kind, images = [], labels, disabled = false, onInsert
 
 export function PaperBodyEditor({
   body: source, images, imagesSupported, referencedImages, bibliography, bibliographySupported,
+  mathSupported, template, map,
   onBodyChange, onImagesChange, onBibliographyChange, onReading,
 }: PaperBodyEditorProps): JSX.Element {
   const { onError, t } = useHwpEditorContext();
@@ -212,6 +218,7 @@ export function PaperBodyEditor({
 
       <CaptionedInsert kind="fig" images={images} labels={labels} disabled={!imagesSupported} onInsert={text => insert(text, true)} />
       <CaptionedInsert kind="tbl" labels={labels} onInsert={text => insert(text, true)} />
+      <EquationInsert labels={labels} supported={mathSupported} template={template} map={map} onInsert={text => insert(text, true)} />
 
       <div className="hwped-field">
         <label className="hwped-label" htmlFor={referenceId}>{t("paper.referenceLabel")}</label>

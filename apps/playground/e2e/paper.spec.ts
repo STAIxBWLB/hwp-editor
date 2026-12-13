@@ -245,3 +245,31 @@ test("loads a bibliography, cites an entry and lists it in the built document", 
   expect(text).toMatch(/^\[1\] Kim.*Template-Driven Formatting/m);
   expect(text).not.toContain("@kim2026");
 });
+
+test("inserts an equation, previews it and builds it with its number", async ({ page }) => {
+  const { buildSection, bodySection, body, placeCursor } = await openSeededManuscript(page);
+  const equation = bodySection.getByRole("group", { name: en["paper.insertEquation"], exact: true });
+  await equation.getByLabel(en["paper.equationLabel"], { exact: true }).fill("A = \\frac{c}{n}");
+  await equation.getByRole("button", { name: en["paper.equationPreview"], exact: true }).click();
+  const preview = equation.getByRole("img", { name: en["paper.equationPreviewAlt"], exact: true });
+  await expect(preview).toBeVisible();
+  await expect.poll(() => preview.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
+
+  await placeCursor("정확도는 다음과 같이");
+  await equation.getByLabel(en["paper.labelIdLabel"], { exact: true }).fill("accuracy");
+  await equation.getByRole("button", { name: en["paper.insertEquation"], exact: true }).click();
+  await expect(body).toHaveValue(/\$\$A = \\frac\{c\}\{n\}\$\$ \{#eq:accuracy\}/);
+  await placeCursor("정확도는 다음과 같이");
+  await bodySection.getByLabel(en["paper.referenceLabel"], { exact: true }).selectOption("eq:accuracy");
+  await bodySection.getByRole("button", { name: en["paper.insertReference"], exact: true }).click();
+  await expect(buildSection.getByText(en["paper.mathOn"], { exact: true })).toBeVisible();
+
+  const buildResponse = page.waitForResponse(response => response.url().endsWith("/paper-build"));
+  const readResponse = page.waitForResponse(response => response.url().endsWith("/read"));
+  const builtDownload = page.waitForEvent("download", download => download.suggestedFilename().endsWith(".hwp"));
+  await buildSection.getByRole("button", { name: en["paper.build"], exact: true }).click();
+  expect((await buildResponse).ok()).toBe(true);
+  // An equation object reads as its HWP script.
+  expect((await (await readResponse).json()).markdown).toContain("$A = {c} over {n}$ (1)");
+  expect(await downloadedText(await builtDownload)).not.toMatch(/@eq:|\$\$/);
+});

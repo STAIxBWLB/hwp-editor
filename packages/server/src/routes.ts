@@ -377,9 +377,9 @@ async function formPaperBuildRequest(req: Request): Promise<PaperBuildRequest> {
   try { form = await req.formData(); }
   catch { throw new HwpCliError("bad_request", "expected multipart/form-data with template, map, manuscript and variant fields, and one asset part per image"); }
 
-  const allowed = new Set(["template", "map", "manuscript", "variant", "asset", "bibliography"]);
+  const allowed = new Set(["template", "map", "manuscript", "variant", "asset", "bibliography", "math"]);
   form.forEach((_value, key) => {
-    if (!allowed.has(key)) throw new HwpCliError("bad_request", `Unexpected paper build field ${key}; send template, map, manuscript, variant, asset and bibliography only.`);
+    if (!allowed.has(key)) throw new HwpCliError("bad_request", `Unexpected paper build field ${key}; send template, map, manuscript, variant, asset, bibliography and math only.`);
   });
   const files = form.getAll("template");
   if (files.length !== 1 || typeof files[0] === "string") throw new HwpCliError("bad_request", 'multipart field "template" must contain exactly one HWPX document');
@@ -408,9 +408,12 @@ async function formPaperBuildRequest(req: Request): Promise<PaperBuildRequest> {
   catch { throw new HwpCliError("bad_request", 'multipart field "map" is invalid; inspect the template again and retry.'); }
   const assets = await formImageAssets(form, MAX_PAPER_IMAGES);
   const bibliography = await formBibliography(form);
+  const math = form.getAll("math");
+  if (math.length > 1 || (math.length === 1 && math[0] !== "latex")) throw new HwpCliError("bad_request", 'multipart field "math" must be latex; leave it out to keep dollar signs as text');
   return {
     template: { name: templateName, data: templateBytes }, map, manuscript, variant: variants[0] as "review" | "final",
     ...(assets.length === 0 ? {} : { assets }), ...(bibliography === undefined ? {} : { bibliography }),
+    ...(math.length === 0 ? {} : { math: "latex" as const }),
   };
 }
 
@@ -713,8 +716,12 @@ export function createHwpEditorHandler(opts: RoutesOptions = {}): HwpEditorHandl
     if (buildRequest.assets !== undefined && capabilities.paperImages !== "v1") {
       throw new HwpCliError("bad_request", "the configured engine does not support images in a paper build; remove the images, or configure a host that advertises paperImages v1, then retry");
     }
-    if (buildRequest.bibliography !== undefined && !supportedPaperFeatures(capabilities.paperFeatures, capabilities.version).includes("bibliography")) {
+    const features = supportedPaperFeatures(capabilities.paperFeatures, capabilities.version);
+    if (buildRequest.bibliography !== undefined && !features.includes("bibliography")) {
       throw new HwpCliError("bad_request", "the configured engine does not support a bibliography in a paper build; remove the file, or configure a host that advertises bibliography in paperFeatures, then retry");
+    }
+    if (buildRequest.math !== undefined && !features.includes("math")) {
+      throw new HwpCliError("bad_request", "the configured engine does not convert LaTeX math in a paper build; leave the math field out, or configure a host that advertises math in paperFeatures, then retry");
     }
     const result = cli !== null
       ? await cli.paperBuild(buildRequest, { signal: req.signal, scope })

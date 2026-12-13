@@ -713,7 +713,7 @@ describe("paper manuscript body", () => {
     fireEvent.click(await screen.findByRole("tab", { name: en["tabs.paper"] }));
     fireEvent.click(screen.getByRole("button", { name: en["paper.inspect"] }));
     await screen.findByText("title_en", { selector: "strong" });
-    return { paperBuild, onPaperManuscript, reload: (next: string) => view.rerender(<HwpEditor {...props} paperManuscript={next} />) };
+    return { engine, paperBuild, onPaperManuscript, reload: (next: string) => view.rerender(<HwpEditor {...props} paperManuscript={next} />) };
   }
   // jsdom's File has no arrayBuffer().
   const image = (name: string, data = png) => {
@@ -848,6 +848,66 @@ describe("paper manuscript body", () => {
       await act(async () => resolve(bytes));
       expect(buildButton().disabled).toBe(false);
     }
+  });
+
+  it("inserts a checked equation, previews it with the engine and builds with math on", async () => {
+    const { paperBuild, reload, engine } = await open(`${source}\n$$y$$ {#eq:used}\n`, { paperFeatures: ["math"] });
+    const group = within(screen.getByRole("group", { name: en["paper.insertEquation"] }));
+    const latex = group.getByLabelText(en["paper.equationLabel"]);
+    const insertEquation = group.getByRole("button", { name: en["paper.insertEquation"] });
+    const preview = () => group.getByRole("button", { name: en["paper.equationPreview"] });
+    expect(screen.getByText(en["paper.mathOn"])).toBeTruthy();
+    for (const [text, id, message] of [
+      ["$x$", "a", en["paper.equationInvalid"]],
+      ["x", "a b", en["paper.labelInvalid"]],
+      ["x", "used", en["paper.labelInUse"]({ label: "eq:used" })],
+    ] as const) {
+      fireEvent.change(latex, { target: { value: text } });
+      fireEvent.change(group.getByLabelText(en["paper.labelIdLabel"]), { target: { value: id } });
+      fireEvent.click(insertEquation);
+      expect(group.getByRole("alert").textContent).toBe(message);
+    }
+
+    const render = vi.spyOn(engine, "render").mockResolvedValue([{ page: 1, width: 1, height: 1, dpi: 96, format: "svg", data: new TextEncoder().encode("<svg/>") }]);
+    fireEvent.click(preview());
+    expect(await group.findByRole("img", { name: en["paper.equationPreviewAlt"] })).toBeTruthy();
+    expect(paperBuild.mock.calls[0]![0]).toMatchObject({ math: "latex", variant: "final", manuscript: expect.stringContaining("$$x$$ {#eq:preview}") });
+    expect(render.mock.calls[0]![1]).toEqual({ format: "svg", pages: "1" });
+
+    // A preview of text that has changed since is dropped.
+    let resolve!: (result: PaperBuildResult) => void;
+    paperBuild.mockImplementationOnce(() => new Promise(done => { resolve = done; }));
+    fireEvent.click(preview());
+    fireEvent.change(latex, { target: { value: "\\frac{a}{b}" } });
+    expect(group.queryByRole("img")).toBeNull();
+    await act(async () => resolve({ document: new Uint8Array([1]), report: {} as never }));
+    expect(group.queryByRole("img")).toBeNull();
+    paperBuild.mockRejectedValueOnce(new Error("unsupported command `\\foo`"));
+    fireEvent.click(preview());
+    expect(await group.findByText(/unsupported command/)).toBeTruthy();
+
+    fireEvent.change(group.getByLabelText(en["paper.labelIdLabel"]), { target: { value: "ratio" } });
+    fireEvent.click(insertEquation);
+    expect(body().value).toContain("$$\\frac{a}{b}$$ {#eq:ratio}");
+    paperBuild.mockClear();
+    fireEvent.click(buildButton());
+    await waitFor(() => expect(paperBuild).toHaveBeenCalledWith(expect.objectContaining({ math: "latex" })));
+
+    reload("---\ntitle: Another\n---\nPrice \\$5.\n");
+    await waitFor(() => expect(screen.queryByText(en["paper.mathOn"])).toBeNull());
+    paperBuild.mockClear();
+    fireEvent.click(buildButton());
+    await waitFor(() => expect(paperBuild).toHaveBeenCalled());
+    expect(paperBuild.mock.calls[0]![0]).not.toHaveProperty("math");
+  });
+
+  it("says that math is printed as typed when the host does not convert it", async () => {
+    const { paperBuild } = await open(`${source}\n$x$\n`);
+    expect(screen.getByRole<HTMLFieldSetElement>("group", { name: en["paper.insertEquation"] }).disabled).toBe(true);
+    expect(screen.getByText(en["paper.mathUnsupported"])).toBeTruthy();
+    fireEvent.click(buildButton());
+    await waitFor(() => expect(paperBuild).toHaveBeenCalled());
+    expect(paperBuild.mock.calls[0]![0]).not.toHaveProperty("math");
   });
 
   it("disables the bibliography field when the host does not offer it", async () => {

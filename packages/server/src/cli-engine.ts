@@ -1,6 +1,6 @@
 import { createFormCommands } from "./form-engine.js";
 import { formBindingSupported, type FormDiscovery, type FormBindingPlan, type FormApplyOptions, type FormApplyResult } from "@hwp-editor/core";
-import { createPaperCommands, createTemplateCommands } from "./template-engine.js";
+import { createPaperCommands, createTemplateCommands, engineCause } from "./template-engine.js";
 import { classifyEditRefusal, classifyInsertionRefusal, editRefusalMarker, engineErrorReason, withoutPaths, FILE_LINE_HEAD, insertionRefusalLine, STOPPED_WITHOUT_DIAGNOSTIC, unclassifiedEditLine, type EditRefusalKind, type InsertionRefusal, TEMPLATE_METHODS, templateVersionSupported, PAPER_METHODS, paperVersionSupported, PAPER_BUILD_MIN_VERSION, paperBuildVersionSupported, paperAnonymizeVersionSupported, parseEditReport, refusalCodesSupported, reportRefusalFields, sanitizeEditReport, presetBatchOptions, readPresetBatch, type EditReport, type TemplateInputs, type FillResult, type LintReport, type LintProfile, type EmbeddedTemplate, type TemplateSpecV1, type TemplateDataV1, type PaperMapV1, type PaperBuildRequest, type PaperBuildResult, type PaperAnonymizeRequest, type PaperAnonymizeResult, EXPORT_FORMATS, supportedExportFormats, PAPER_FEATURES, supportedPaperFeatures, type ExportFormat, type ExportResult } from "@hwp-editor/core";
 /**
  * CliEngine — HwpEngine implementation that shells out to the hwp-cli binary.
@@ -1586,10 +1586,7 @@ export function createCliEngine(opts: CliEngineOptions = {}): CliEngine {
         catch (failure) {
           if (failure instanceof HwpCliError && failure.reason === "failed") {
             if (args[1] === "build") {
-              const stderr = failure.stderr ?? "";
-              const firstLine = stderr.split(/\r?\n/u).find(line => line.trim() !== "") ?? "";
-              const cause = engineErrorReason(stderr)
-                ?? (firstLine === "" ? undefined : withoutPaths(firstLine).replace(/^ahwp: command failed:\s*/u, "").trim());
+              const cause = engineCause(failure.stderr ?? "");
               const message = cause === undefined
                 ? `ahwp paper build failed without an engine cause; correct the manuscript, template or map, then retry with agent-hwp ${PAPER_BUILD_MIN_VERSION}.`
                 : `ahwp paper build failed: ${cause}. Correct the manuscript or refresh the map from the current template, then retry with agent-hwp ${PAPER_BUILD_MIN_VERSION}.`;

@@ -176,7 +176,7 @@ command fails with an unsupported-host error naming the host upgrade needed.
 Advertise `build` in `paperMethods` only with a stable engine >= 2.7.0 and an
 implemented `hwped_paper_build`. The client ignores the claim below that version.
 
-- `hwped_paper_build({ template, map, manuscript, variant, assets?, bibliography?, workspaceRoot? })`
+- `hwped_paper_build({ template, map, manuscript, variant, assets?, bibliography?, math?, workspaceRoot? })`
   returns `{ name, dataBase64, report }`. `template`, each item of `assets` and
   `bibliography` are `{ name, dataBase64 }`; `map` is the inspected paper map.
 - Stage every input in one new private directory, with the images beside the
@@ -186,6 +186,8 @@ implemented `hwped_paper_build`. The client ignores the claim below that version
 - `bibliography` is sent only when `paperFeatures` contains `"bibliography"`.
   Accept one `.bib`, `.json` or `.csljson` file of at most 4 MiB, stage it under
   a host-chosen name with that extension, and pass it with `--bib`.
+- `math` is sent only when `paperFeatures` contains `"math"` and the body has
+  math. Its one value is `"latex"`; pass `--math latex`.
 
 ## Source-bound forms (agent-hwp 2.0.0)
 

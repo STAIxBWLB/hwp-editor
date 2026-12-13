@@ -468,6 +468,7 @@ export function createHttpEngine(
         validateBibliography(request.bibliography);
         form.append("bibliography", new Blob([request.bibliography.data as BlobPart]), request.bibliography.name);
       }
+      if (request.math !== undefined) form.append("math", request.math);
       return decodePaperBuildResponse(await paperBuildRequest<unknown>("/paper-build", { method: "POST", body: form }));
     },
 

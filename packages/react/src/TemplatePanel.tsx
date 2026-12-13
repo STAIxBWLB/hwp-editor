@@ -32,7 +32,7 @@ function initialListRow(fields: ListVariable["fields"], supplied: Record<string,
   return { ...defaults, ...supplied };
 }
 
-function pageData(page: PageImage): string {
+export function pageData(page: PageImage): string {
   const mime = page.format === "svg" ? "image/svg+xml" : `image/${page.format}`;
   return `data:${mime};base64,${base64.encode(page.data)}`;
 }

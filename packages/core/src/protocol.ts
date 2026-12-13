@@ -18,7 +18,9 @@
  *                            repeated asset=<image File filename=asset.name>, one per image the
  *                            manuscript names (`paperImages` hosts only),
  *                            bibliography?=<File .bib|.json|.csljson> (hosts with
- *                            `bibliography` in `paperFeatures` only) -> PaperBuildResponse
+ *                            `bibliography` in `paperFeatures` only),
+ *                            math?=latex (hosts with `math` in `paperFeatures` only)
+ *                                                                  -> PaperBuildResponse
  *   POST {base}/paper-anonymize multipart: file, map?, names, copy -> PaperAnonymizeResponse
  *     The input file name is not checked: the server stages it as `in.<ext>`.
  *     A returned copy uses the neutral name `blind-review.<ext>`.

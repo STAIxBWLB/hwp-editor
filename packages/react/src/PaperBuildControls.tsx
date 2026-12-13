@@ -9,7 +9,7 @@ import type {
   PaperHeader,
   PaperMapV1,
 } from "@hwp-editor/core";
-import { paperImageReferences, parsePaperFrontMatter, writePaperBody, writePaperFrontMatter } from "@hwp-editor/core";
+import { paperHasMath, paperImageReferences, parsePaperFrontMatter, writePaperBody, writePaperFrontMatter } from "@hwp-editor/core";
 import { ErrorLine } from "./ErrorLine.js";
 import { toEditorError } from "./errors.js";
 import { useHwpEditorContext } from "./context.js";
@@ -110,6 +110,11 @@ export function PaperBuildControls({
     : references.names.length > 0 && !imagesSupported ? t("paper.imagesUnsupported")
       : missingImages.length > 0 ? t("paper.imagesMissing", { names: missingImages.join(", ") }) : "";
 
+  const body = parsed.value?.body ?? "";
+  const hasMath = useMemo(() => paperHasMath(body), [body]);
+  const mathSupported = capabilities?.paperFeatures?.includes("math") ?? false;
+  const mathOn = hasMath && mathSupported;
+
   const commit = (nextSource: string): void => {
     synchronizedManuscript.current = nextSource;
     setSource(nextSource);
@@ -190,7 +195,7 @@ export function PaperBuildControls({
     let result: PaperBuildResult;
     try {
       const assets = images.filter(image => references.names.includes(image.name));
-      result = await engine.paperBuild({ template, map, manuscript: source, variant, ...(assets.length === 0 ? {} : { assets }), ...(bibliography === null ? {} : { bibliography }) });
+      result = await engine.paperBuild({ template, map, manuscript: source, variant, ...(assets.length === 0 ? {} : { assets }), ...(bibliography === null ? {} : { bibliography }), ...(mathOn ? { math: "latex" as const } : {}) });
     } catch (cause) {
       if (generation.current === current) {
         setError(toEditorError(cause));
@@ -377,12 +382,14 @@ export function PaperBuildControls({
             </section>
           </section>
 
-          <PaperBodyEditor key={session} body={parsed.value?.body ?? ""} images={images} imagesSupported={imagesSupported}
+          <PaperBodyEditor key={session} body={body} images={images} imagesSupported={imagesSupported}
             referencedImages={references.names} onImagesChange={setImages}
             bibliography={bibliography} bibliographySupported={capabilities?.paperFeatures?.includes("bibliography") ?? false}
             onReading={change => setReading(count => count + change)}
             onBibliographyChange={next => { setBibliography(next); setBuildResult(null); }}
-            onBodyChange={body => { if (source !== null) commit(writePaperBody(source, body)); }} />
+            mathSupported={mathSupported} template={template} map={mapBuildable && status.supported ? map : null}
+            onBodyChange={next => { if (source !== null) commit(writePaperBody(source, next)); }} />
+          {hasMath && <p className="hwped-hint">{t(mathOn ? "paper.mathOn" : "paper.mathUnsupported")}</p>}
           <p className="hwped-hint">{t("paper.sessionOnly")}</p>
           {onPaperManuscript !== undefined && source !== null && (
             <button type="button" className="hwped-btn" onClick={() => onPaperManuscript(source, images)}>
