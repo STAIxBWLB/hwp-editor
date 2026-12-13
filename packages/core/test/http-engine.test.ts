@@ -416,9 +416,9 @@ describe("paper build multipart contract", () => {
     await engine.paperBuild!({ ...request, math: "latex" });
     expect(bodies.map(body => body.get("math"))).toEqual([null, "latex"]);
     const read = (version: string) => createHttpEngine("/api", {
-      fetch: stubFetch(JSON.stringify({ version, editable: true, formats: ["hwpx"], paperFeatures: ["bibliography", "math", "other"] }), { status: 200 }),
+      fetch: stubFetch(JSON.stringify({ version, editable: true, formats: ["hwpx"], paperFeatures: ["bibliography", "math", "venue-lint", "other"] }), { status: 200 }),
     }).capabilities();
-    expect((await read("2.7.0")).paperFeatures).toEqual(["bibliography", "math"]);
+    expect((await read("2.7.0")).paperFeatures).toEqual(["bibliography", "math", "venue-lint"]);
     expect(await read("2.6.0")).not.toHaveProperty("paperFeatures");
   });
 

@@ -85,7 +85,7 @@ describe("Tauri paper build command", () => {
   it("sends the bibliography as base64 and narrows the advertised features", async () => {
     const { invoke, calls } = mockInvoke({
       hwped_paper_build: { name: "built.hwpx", dataBase64: base64.encode(new Uint8Array([1])), report },
-      hwped_capabilities: { version: "2.7.0", editable: true, formats: ["hwpx"], paperFeatures: ["bibliography", "math", "other"] },
+      hwped_capabilities: { version: "2.7.0", editable: true, formats: ["hwpx"], paperFeatures: ["bibliography", "math", "venue-lint", "other"] },
     });
     const engine = createTauriEngine(invoke);
     const request = { template: doc, map, manuscript: "---\ntitle: A\n---\nBody [@a].\n", variant: "final" as const };
@@ -97,7 +97,7 @@ describe("Tauri paper build command", () => {
     await engine.paperBuild!({ ...request, math: "latex" });
     expect(calls[0]?.args).not.toHaveProperty("math");
     expect(calls[1]?.args).toMatchObject({ math: "latex" });
-    expect((await engine.capabilities()).paperFeatures).toEqual(["bibliography", "math"]);
+    expect((await engine.capabilities()).paperFeatures).toEqual(["bibliography", "math", "venue-lint"]);
     const old = createTauriEngine(mockInvoke({ hwped_capabilities: { version: "2.6.0", editable: true, formats: ["hwpx"], paperFeatures: ["bibliography"] } }).invoke);
     expect(await old.capabilities()).not.toHaveProperty("paperFeatures");
   });

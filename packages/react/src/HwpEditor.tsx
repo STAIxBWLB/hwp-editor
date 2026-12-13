@@ -28,7 +28,7 @@ import type {
   StyleTable,
   ValidationReport,
 } from "@hwp-editor/core";
-import type { AddressedEditOp } from "@hwp-editor/core";
+import type { AddressedEditOp, VenueProfileV1 } from "@hwp-editor/core";
 import { compareSegments, componentListMap, componentStyleMap, createStore, insertedParagraphIds, isSectionDefinitionParagraph, resolveSelection, segmentAtRef, segmentRef, substituteParams, validateCatEnvelope, validateImageAssets, HwpEngineError, MAX_IMAGE_ASSETS, MAX_IMAGE_ASSETS_TOTAL_BYTES, STARTER_COMPONENTS } from "@hwp-editor/core";
 import type { EditorError, EditorState, EditorStore } from "@hwp-editor/core";
 import { HwpEditorContext } from "./context.js";
@@ -39,8 +39,8 @@ import { PRESET_LABEL, StylesPanel } from "./StylesPanel.js";
 import { TableGrid } from "./TableGrid.js";
 import { FieldsPanel } from "./FieldsPanel.js";
 import { TemplatePanel } from "./TemplatePanel.js";
-import { PaperPanel } from "./PaperPanel.js";
-import { LintPanel } from "./LintPanel.js";
+import { PaperPanel, type MappedPaper } from "./PaperPanel.js";
+import { LintPanel, NO_VENUE } from "./LintPanel.js";
 import { DocumentPanel } from "./DocumentPanel.js";
 import { ImagePanel } from "./ImagePanel.js";
 import { ComposePanel } from "./ComposePanel.js";
@@ -113,6 +113,11 @@ export interface HwpEditorProps {
   onPaperAnonymize?: (document: DocumentHandle, report: AnonymizeReportV1) => void;
   /** Receives each PDF or HWP exported from the paper panel; the open document is not replaced. */
   onPaperExport?: (document: DocumentHandle) => void;
+  /**
+   * Venue profiles offered in the lint panel, next to the file the user can open.
+   * Each is the host's own record of a venue's rules on its `source.read_date`.
+   */
+  venueProfiles?: readonly VenueProfileV1[];
   /** Called when the dirty flag (pending ops queued) changes. */
   onDirtyChange?: (dirty: boolean) => void;
   className?: string;
@@ -251,6 +256,7 @@ export const HwpEditor = forwardRef<HwpEditorHandle, HwpEditorProps>(
       onPaperManuscript,
       onPaperAnonymize,
       onPaperExport,
+      venueProfiles,
       onDirtyChange,
       className,
       style,
@@ -296,7 +302,8 @@ export const HwpEditor = forwardRef<HwpEditorHandle, HwpEditorProps>(
     const emitPaperMap = useCallback((map: PaperMapV1): void => {
       cbRef.current.onPaperMap?.(map);
     }, []);
-    const emitPaperBuild = useCallback((result: PaperBuildResult): void => {
+    const emitPaperBuild = useCallback((result: PaperBuildResult, map: PaperMapV1): void => {
+      setBuiltPaper({ data: result.document, map });
       cbRef.current.onPaperBuild?.(result);
     }, []);
     const emitPaperManuscript = useCallback((manuscript: string, images: ImageAsset[]): void => {
@@ -377,6 +384,16 @@ export const HwpEditor = forwardRef<HwpEditorHandle, HwpEditorProps>(
     const [tab, setTab] = useState<SideTab>("para");
   // The Paper panel holds unsaved front matter and inspection state, so it stays mounted (hidden) once opened.
   const [paperOpened, setPaperOpened] = useState(false);
+  const [venueChoice, setVenueChoice] = useState(NO_VENUE);
+  // A map is used only for the document it describes: the one inspected in the Paper panel, or the last build.
+  const [inspectedPaper, setInspectedPaper] = useState<MappedPaper | null>(null);
+  const [builtPaper, setBuiltPaper] = useState<MappedPaper | null>(null);
+  const openData = state.document?.data;
+  // By content, because a host can save the build and read the file again. The build's map comes
+  // first: inspecting the built copy finds only the roles that its style names show.
+  const lintMap = useMemo(() => [builtPaper, inspectedPaper].find(paper => paper !== null && openData !== undefined && (
+    paper.data === openData || (paper.data.length === openData.length && paper.data.every((byte, index) => byte === openData[index]))
+  ))?.map ?? null, [builtPaper, inspectedPaper, openData]);
   if (tab === "paper" && !paperOpened) setPaperOpened(true);
     const [composing, setComposing] = useState(false);
     /**
@@ -1702,6 +1719,7 @@ export const HwpEditor = forwardRef<HwpEditorHandle, HwpEditorProps>(
                 <div hidden={tab !== "paper"}>
                   <PaperPanel
                     onPaperMap={emitPaperMap}
+                    onMapChange={setInspectedPaper}
                     manuscript={paperManuscript ?? null}
                     {...(onPaperBuild === undefined ? {} : { onPaperBuild: emitPaperBuild })}
                     {...(onPaperManuscript === undefined ? {} : { onPaperManuscript: emitPaperManuscript })}
@@ -1721,7 +1739,7 @@ export const HwpEditor = forwardRef<HwpEditorHandle, HwpEditorProps>(
                   onInsert={insertComponent}
                 />
               )}
-              {tab === "lint" && <LintPanel />}
+              {tab === "lint" && <LintPanel map={lintMap} venueProfiles={venueProfiles ?? []} choice={venueChoice} onChoice={setVenueChoice} />}
               {tab === "document" && <DocumentPanel />}
               {tab === "images" && <ImagePanel />}
             </aside>

@@ -45,6 +45,7 @@ import { carriesPresetSwitch, presetBatchOptions, readPresetBatch } from "./styl
 import type { DocumentSpecV2 } from "./generated/document-spec-v2.js";
 import type { TemplateDataV1, TemplateSpecV1 } from "./spec.js";
 import type { LintProfile } from "./templates.js";
+import { lintOptions, type VenueLint } from "./venue.js";
 import { parseEmbeddedTemplates, parseFillReport, parseLintReport, parseTemplateInputs, parseTemplateMethods, parseTemplateReport, reportObject, reportString } from "./templates.js";
 import { MAX_PAPER_IMAGES, validateImageAssets } from "./assets.js";
 import { parsePaperMap, parsePaperMethods } from "./paper.js";
@@ -465,8 +466,8 @@ export function createTauriEngine(
       return { document, ...(raw.report !== undefined ? { report: parseTemplateReport(raw.report) } : {}) };
     },
 
-    async lint(document, profile?: LintProfile) {
-      return parseLintReport(await call<unknown>("hwped_lint", { document: ref(document), ...(profile !== undefined ? { profile } : {}), ...scope() }));
+    async lint(document, options?: LintProfile | VenueLint) {
+      return parseLintReport(await call<unknown>("hwped_lint", { document: ref(document), ...lintOptions(options), ...scope() }));
     },
 
     async listTemplates() {

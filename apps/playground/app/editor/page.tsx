@@ -9,12 +9,16 @@
 
 import { useCallback, useEffect, useState } from "react";
 import type { ChangeEvent } from "react";
-import { createHttpEngine, sniffDocumentFormat } from "@hwp-editor/core";
+import { createHttpEngine, parseVenueProfile, sniffDocumentFormat } from "@hwp-editor/core";
 import type { DocumentHandle, ImageAsset, PaperBuildResult, PaperMapV1 } from "@hwp-editor/core";
 import { HwpEditor } from "@hwp-editor/react";
 import "@hwp-editor/react/style.css";
+import venueProfile from "../../manuscripts/venue-profile-demo.json";
 
 const engine = createHttpEngine("/api/hwp-editor");
+/** The server's default request cap, checked before the file is read into memory. */
+const MAX_DOCUMENT_BYTES = 50 * 1024 * 1024;
+const venueProfiles = [parseVenueProfile(venueProfile)];
 
 function download(name: string, data: BlobPart, type = "application/octet-stream"): void {
   const url = URL.createObjectURL(new Blob([data], { type }));
@@ -56,6 +60,23 @@ export default function EditorPage() {
     if (selectedFile === undefined) return;
     try {
       setPaperManuscript(await selectedFile.text());
+      setFetchError(null);
+    } catch (error) {
+      setFetchError(error instanceof Error ? error.message : String(error));
+    } finally {
+      input.value = "";
+    }
+  }, []);
+
+  const openDocument = useCallback(async (event: ChangeEvent<HTMLInputElement>): Promise<void> => {
+    const input = event.currentTarget;
+    const selectedFile = input.files?.[0];
+    if (selectedFile === undefined) return;
+    try {
+      if (selectedFile.size > MAX_DOCUMENT_BYTES) throw new Error("This document is larger than 50 MiB, which the server refuses; choose a smaller one.");
+      const data = new Uint8Array(await selectedFile.arrayBuffer());
+      setFile({ name: selectedFile.name, data });
+      setSelected("");
       setFetchError(null);
     } catch (error) {
       setFetchError(error instanceof Error ? error.message : String(error));
@@ -143,6 +164,10 @@ export default function EditorPage() {
             ))}
           </select>
         </label>
+        <label>
+          Document (.hwp, .hwpx):{" "}
+          <input type="file" accept=".hwp,.hwpx" onChange={event => void openDocument(event)} />
+        </label>
         {fetchError !== null && <span role="alert">fixture 로드 실패: {fetchError}</span>}
         <button type="button" onClick={() => void loadSeededManuscript()}>Load seeded manuscript</button>
         <label>
@@ -155,6 +180,7 @@ export default function EditorPage() {
           engine={engine}
           file={file}
           paperManuscript={paperManuscript}
+          venueProfiles={venueProfiles}
           onPaperMap={downloadPaperMap}
           onPaperBuild={receivePaperBuild}
           onPaperAnonymize={downloadDocument}

@@ -22,7 +22,7 @@ export interface PaperBuildControlsProps {
   mapBuildable: boolean;
   manuscript: string | null;
   onManuscriptChange?: (manuscript: string | null) => void;
-  onPaperBuild?: (result: PaperBuildResult) => void;
+  onPaperBuild?: (result: PaperBuildResult, map: PaperMapV1) => void;
   onPaperManuscript?: (manuscript: string, images: ImageAsset[]) => void;
 }
 
@@ -210,7 +210,7 @@ export function PaperBuildControls({
     }
     if (generation.current === current && store.getState().document === template) {
       setBuildResult(result);
-      onPaperBuild(result);
+      onPaperBuild(result, map);
     }
   };
 

@@ -5,7 +5,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { normalizePaperNames, paperEquationMarkdown, paperFigureMarkdown, paperTableMarkdown, parseAnonymizeReport, parsePaperFrontMatter, paperReviewVersionSupported, paperVersionSupported, paperBuildVersionSupported, type HwpEngine, type PaperMapV1, type PaperRole } from "@hwp-editor/core";
+import { normalizePaperNames, paperEquationMarkdown, paperFigureMarkdown, paperTableMarkdown, parseAnonymizeReport, parsePaperFrontMatter, writePaperFrontMatter, paperReviewVersionSupported, paperVersionSupported, paperBuildVersionSupported, type HwpEngine, type PaperMapV1, type PaperRole, type VenueProfileV1 } from "@hwp-editor/core";
 import { createCliEngine, readVersionToken } from "../src/cli-engine.js";
 import { createHwpEditorHandler } from "../src/routes.js";
 import { createFakeBin, disposeFakeBins } from "./fake-bin.js";
@@ -176,7 +176,7 @@ describe("paper build CLI and route", () => {
   it("stages the bibliography under its own name and passes it to the engine", async () => {
     const { bin, log } = createFakeBin({ version: "2.7.0", paperBuildReport: JSON.stringify(buildReport) });
     const handler = createHwpEditorHandler({ bin, sessions: false });
-    expect((await (await handler(new Request(`${base}/capabilities`))).json()).paperFeatures).toEqual(["bibliography", "math"]);
+    expect((await (await handler(new Request(`${base}/capabilities`))).json()).paperFeatures).toEqual(["bibliography", "math", "venue-lint"]);
     const fields = { template: document, map: JSON.stringify(map), manuscript, variant: "final" };
     expect((await handler(multipartRequest(`${base}/paper-build`, { ...fields, bibliography: bib }))).status).toBe(200);
     expect(log()).toMatch(/--variant final --root (\S+) --bib \1\/bibliography\.bib --report/);
@@ -685,7 +685,92 @@ async function builtLines(data: Uint8Array): Promise<string[]> {
   }
 }
 
+const venue: VenueProfileV1 = {
+  contract: "venue-profile-v1", id: "demo", source: { url: "https://example.org/guide", read_date: "2026-12-13" },
+  keyword_count: { unit: "items", max: 2 },
+};
+
+describe("venue lint", () => {
+  const form = { file: document, venue: JSON.stringify(venue), variant: "review" };
+
+  it("lints against the venue with a map inspected from the document itself", async () => {
+    // Naming another command to fail is what makes the fake answer `lint` with a report.
+    const { bin, log } = createFakeBin({ version: "2.7.0", stdout: JSON.stringify(map), failTemplateCommand: "create" });
+    const handler = createHwpEditorHandler({ bin, sessions: false });
+    expect((await handler(multipartRequest(`${base}/lint`, form))).status).toBe(200);
+    expect(log()).toMatch(/^paper inspect (\S+)\/in\.hwpx --json\n(?:.*\n)*lint \1\/in\.hwpx --json --profile gongmun --venue \1\/venue-profile\.json --variant review --map \1\/paper-map\.json$/m);
+    let before = log();
+    // A map of the caller has the roles a person assigned, so nothing is inspected.
+    expect((await handler(multipartRequest(`${base}/lint`, { ...form, map: JSON.stringify(map) }))).status).toBe(200);
+    expect(log().slice(before.length)).toMatch(/^lint .* --map \S+\/paper-map\.json$/m);
+    expect(log().slice(before.length)).not.toMatch(/^paper /m);
+    before = log();
+    for (const [extra, message] of [
+      [{ variant: undefined }, /both fields/], [{ variant: "draft" }, /both fields/], [{ venue: undefined }, /both fields/],
+      [{ venue: "{" }, /valid JSON/], [{ venue: JSON.stringify({ ...venue, page_limt: 3 }) }, /profile\.page_limt/],
+      [{ map: "{}" }, /"map" is invalid/], [{ venue: undefined, variant: undefined, map: JSON.stringify(map) }, /both fields/],
+    ] as const) {
+      const response = await handler(multipartRequest(`${base}/lint`, { ...form, ...extra } as never));
+      expect(response.status).toBe(400);
+      expect((await response.json()).error.message).toMatch(message);
+    }
+    expect(log().slice(before.length)).not.toMatch(/^(?:paper|lint) /m);
+  });
+
+  it("gives the engine's cause when the venue lint fails", async () => {
+    const { bin } = createFakeBin({ version: "2.7.0", stdout: JSON.stringify(map), failTemplateCommand: "lint", templateFailureCode: 1, templateStderrLines: ["ahwp: command failed: --map 파일이 유효하지 않습니다"] });
+    await expect(createCliEngine({ bin }).lint(document, { venue, variant: "final" })).rejects.toThrow(/venue profile: --map 파일이 유효하지 않습니다/);
+  });
+
+  it("stops before the lint when the document gives no usable map", async () => {
+    for (const [fake, message] of [
+      [{ mode: "fail" }, /paper inspect could not read the roles of this document/],
+      [{ stdout: "{" }, /paper inspect returned invalid JSON/],
+      [{ stdout: JSON.stringify({ ...map, contract: "paper-map-v2" }) }, /Invalid paper map: contract/],
+    ] as const) {
+      const { bin, log } = createFakeBin({ version: "2.7.0", failTemplateCommand: "create", ...fake });
+      await expect(createCliEngine({ bin }).lint(document, { venue, variant: "final" })).rejects.toThrow(message);
+      expect(log()).not.toMatch(/^lint /m);
+    }
+  });
+
+  it("needs agent-hwp 2.7.0 and an engine that advertises it", async () => {
+    const { bin, log } = createFakeBin({ version: "2.6.0", stdout: JSON.stringify(map) });
+    await expect(createCliEngine({ bin }).lint(document, { venue, variant: "final" })).rejects.toThrow(/agent-hwp >= 2\.7\.0/);
+    expect(log()).not.toMatch(/^(?:paper|lint) /m);
+
+    const lint = vi.fn(async () => ({ findings: [] }));
+    const custom = (extra: object) => createHwpEditorHandler({
+      engine: { capabilities: async () => ({ version: "2.7.0", editable: true, formats: ["hwpx"], templateMethods: ["lint"], ...extra }), lint } as unknown as HwpEngine, sessions: false,
+    });
+    const refused = await custom({})(multipartRequest(`${base}/lint`, form));
+    expect(refused.status).toBe(400);
+    expect((await refused.json()).error.message).toContain("venue-lint in paperFeatures");
+    expect(lint).not.toHaveBeenCalled();
+    // Linting needs no paper build, so the feature is kept without it; math is not.
+    const ready = custom({ paperFeatures: ["math", "venue-lint"] });
+    expect((await (await ready(new Request(`${base}/capabilities`))).json()).paperFeatures).toEqual(["venue-lint"]);
+    expect((await ready(multipartRequest(`${base}/lint`, form))).status).toBe(200);
+    expect(lint).toHaveBeenLastCalledWith(expect.objectContaining({ name: "source.hwpx" }), { venue, variant: "review" });
+  });
+});
+
 describeRealPaperBuild("paper build with real agent-hwp >= 2.7.0", () => {
+  it("names the venue rule a built paper breaks and is clean once the limit fits", async () => {
+    const template = { name: "paper-template-demo.hwpx", data: new Uint8Array(await readFile(join(process.cwd(), "../../apps/playground/fixtures/paper-template-demo.hwpx"))) };
+    const engine = createCliEngine({ bin: BIN });
+    const paperMap = await engine.paperInspect(template);
+    const source = await readFile(join(process.cwd(), "../../apps/playground/manuscripts/paper-manuscript-demo.md"), "utf8");
+    const rules = async (manuscript: string) => {
+      const built = await engine.paperBuild({ template, map: paperMap, manuscript, variant: "final" });
+      return (await engine.lint({ name: "final.hwp", data: built.document }, { venue, variant: "final" })).findings.map(finding => finding.rule_id);
+    };
+    expect(await rules(source)).toEqual(["paper/keyword-count"]);
+    const { frontMatter } = parsePaperFrontMatter(source);
+    const fixed = writePaperFrontMatter(source, { ...frontMatter, keywords: frontMatter.keywords!.slice(0, 2), keywords_en: frontMatter.keywords_en!.slice(0, 2) });
+    expect(await rules(fixed)).toEqual([]);
+  });
+
   it("builds the seeded image-free manuscript and parses the engine report", async () => {
     const template = new Uint8Array(await readFile(join(process.cwd(), "../../apps/playground/fixtures/paper-template-demo.hwpx")));
     const handle = { name: "paper-template-demo.hwpx", data: template };

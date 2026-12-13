@@ -8,7 +8,7 @@ import {
   EXPORT_MIN_VERSION, exportBytesMatch, isExportFormat, supportedExportFormats,
   engineErrorReason, withoutPaths,
   MAX_PAPER_IMAGES, paperImageReferences, validateImageAssets,
-  bibliographyExtension, validateBibliography,
+  bibliographyExtension, validateBibliography, lintOptions,
   parseFillReport, parseLintReport, parseTemplateReport, parseTemplateInputs, reportSchemaVersion, reportArray, reportCount, reportObject, reportString,
   opsToJson,
   type ComposeResult, type DocumentHandle, type EmbeddedTemplate, type FillResult,
@@ -16,7 +16,7 @@ import {
   type PaperMapV1,
   type PaperBuildRequest, type PaperBuildResult,
   type PaperAnonymizeRequest, type PaperAnonymizeResult,
-  type LintProfile, type LintReport, type TemplateInputs, type TemplateSpecV1, type TemplateDataV1,
+  type LintProfile, type LintReport, type VenueLint, type TemplateInputs, type TemplateSpecV1, type TemplateDataV1,
 } from "@hwp-editor/core";
 import { HwpCliError, type CliCallOptions } from "./cli-engine.js";
 
@@ -29,6 +29,17 @@ interface Dependencies {
 
 interface PaperDependencies extends Dependencies {
   runDetailed(args: string[], call?: CliCallOptions): Promise<{ stdout: string; stderr: string; code: number }>;
+}
+
+async function inspectMap(deps: Dependencies, input: string, call?: CliCallOptions): Promise<PaperMapV1> {
+  const stdout = await deps.run(["paper", "inspect", input, "--json"], call);
+  try {
+    return parsePaperMap(JSON.parse(stdout));
+  } catch (error) {
+    throw new HwpCliError("failed", error instanceof SyntaxError
+      ? `ahwp paper inspect returned invalid JSON; check ahwp --version, use agent-hwp ${PAPER_MIN_VERSION} or newer, and retry.`
+      : error instanceof Error ? error.message : `Invalid paper map; upgrade to agent-hwp ${PAPER_MIN_VERSION} and retry.`);
+  }
 }
 
 function bad(message: string): never {
@@ -194,12 +205,26 @@ export function createTemplateCommands(deps: Dependencies) {
         return { document: { name: outputName(name), data: new Uint8Array(await readFile(output)) }, report };
       });
     },
-    async lint(document: DocumentHandle, profile: LintProfile = "gongmun", call?: CliCallOptions): Promise<LintReport> {
+    async lint(document: DocumentHandle, options?: LintProfile | VenueLint, call?: CliCallOptions): Promise<LintReport> {
       await requireVersion();
+      const { profile = "gongmun", venue, variant, map } = lintOptions(options);
       if (profile !== "gongmun" && profile !== "report") bad("Unknown lint profile; select gongmun or report and retry.");
+      if (venue !== undefined && !paperBuildVersionSupported(await deps.version())) {
+        throw new HwpCliError("version", `Venue lint requires agent-hwp >= ${PAPER_BUILD_MIN_VERSION}; upgrade HWP_EDITOR_BIN and retry.`);
+      }
       return deps.work(async dir => {
         const input = await deps.stage(dir, document);
-        return parse("lint", await deps.run(["lint", input, "--json", "--profile", profile], call), raw => {
+        const venueArgs: string[] = [];
+        if (venue !== undefined && variant !== undefined) {
+          const venueFile = path.join(dir, "venue-profile.json");
+          const mapFile = path.join(dir, "paper-map.json");
+          await writeFile(venueFile, JSON.stringify(venue), { mode: 0o600 });
+          // The engine needs the roles of a built document. Inspecting it finds only the roles
+          // that the style names show, so a map with the author's own assignments comes first.
+          await writeFile(mapFile, map !== undefined ? JSON.stringify(map) : JSON.stringify(await inspectMap(deps, input, call)), { mode: 0o600 });
+          venueArgs.push("--venue", venueFile, "--variant", variant, "--map", mapFile);
+        }
+        return parse("lint", await deps.run(["lint", input, "--json", "--profile", profile, ...venueArgs], call), raw => {
           const value = reportObject(raw, "lint");
           if (value.contract !== "hwp-lint-report-v1") throw new Error("Invalid lint contract; use agent-hwp 1.4.0 and retry.");
           reportSchemaVersion(value.schema_version, "lint.schema_version");
@@ -277,14 +302,7 @@ export function createPaperCommands(deps: PaperDependencies) {
       await requireVersion();
       return deps.work(async dir => {
         const input = await deps.stage(dir, document);
-        const stdout = await deps.run(["paper", "inspect", input, "--json"], call);
-        try {
-          return parsePaperMap(JSON.parse(stdout));
-        } catch (error) {
-          throw new HwpCliError("failed", error instanceof SyntaxError
-            ? `ahwp paper inspect returned invalid JSON; check ahwp --version, use agent-hwp ${PAPER_MIN_VERSION} or newer, and retry.`
-            : error instanceof Error ? error.message : `Invalid paper map; upgrade to agent-hwp ${PAPER_MIN_VERSION} and retry.`);
-        }
+        return inspectMap(deps, input, call);
       });
     },
     async paperBuild(request: PaperBuildRequest, call?: CliCallOptions): Promise<PaperBuildResult> {

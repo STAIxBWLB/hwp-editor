@@ -3,6 +3,8 @@ import { readFileSync } from "node:fs";
 import { createHttpEngine, base64 } from "../src/http-engine.js";
 import { createTauriEngine, type TauriInvoke } from "../src/tauri.js";
 import type { DocumentHandle } from "../src/engine.js";
+import type { PaperMapV1 } from "../src/paper.js";
+import type { VenueLint } from "../src/venue.js";
 
 const doc: DocumentHandle = { name: "서식.hwpx", data: new TextEncoder().encode("doc") };
 const bytes = new Uint8Array([1, 2, 3]);
@@ -10,6 +12,10 @@ const b64 = base64.encode(bytes);
 const fillReport = { replaced: 1, counts: { 이름: 1 } };
 const inputs = { items: [{ key: "이름", label: "이름", kind: "slot", required: true }] };
 const lint = { findings: [{ rule_id: "R1", severity: "warning", line: 1, col: 0, message: "확인" }] };
+const venueLint: VenueLint = {
+  profile: "report", variant: "final",
+  venue: { contract: "venue-profile-v1", id: "demo", source: { url: "https://example.org/guide", read_date: "2026-12-13" }, keyword_count: { unit: "items", max: 5 } },
+};
 const paperMap = JSON.parse(readFileSync(new URL("./fixtures/paper-map-v1.json", import.meta.url), "utf8")) as unknown;
 
 function httpEngine(responseFor: (url: string, init: RequestInit) => unknown) {
@@ -46,6 +52,20 @@ describe("HTTP template transport", () => {
     expect(fillForm.get("values")).toBe(JSON.stringify({ 이름: "영준" }));
     expect(calls.find((call) => call.url.endsWith("/lint"))?.init.body).toBeInstanceOf(FormData);
     expect(JSON.parse(String(calls.find((call) => call.url.endsWith("/template"))?.init.body))).toEqual({ spec, data, name: "made.hwpx" });
+  });
+
+  it("sends a venue profile as form fields and refuses an invalid one before the request", async () => {
+    const { engine, calls } = httpEngine(() => lint);
+    expect(await engine.lint?.(doc, venueLint)).toEqual(lint);
+    const form = calls[0]?.init.body as FormData;
+    expect([form.get("profile"), form.get("venue"), form.get("variant")]).toEqual(["report", JSON.stringify(venueLint.venue), "final"]);
+    await expect(engine.lint?.(doc, { ...venueLint, venue: { ...venueLint.venue, id: "" } })).rejects.toThrow("profile.id");
+    expect(calls).toHaveLength(1);
+    expect(form.get("map")).toBeNull();
+    await engine.lint?.(doc, { ...venueLint, map: paperMap as PaperMapV1 });
+    expect(JSON.parse(String((calls[1]?.init.body as FormData).get("map")))).toEqual(paperMap);
+    await expect(engine.lint?.(doc, { ...venueLint, map: {} as never })).rejects.toThrow();
+    expect(calls).toHaveLength(2);
   });
 
   it("refuses malformed fill and lint reports with field causes", async () => {
@@ -97,6 +117,9 @@ describe("Tauri template transport", () => {
     expect(await engine.slots?.(doc)).toEqual(inputs);
     expect(await engine.fill?.(doc, { 이름: "영준" })).toMatchObject({ document: { name: "filled.hwpx" }, report: fillReport });
     expect(await engine.lint?.(doc, "gongmun")).toEqual(lint);
+    expect(calls.at(-1)?.args).toEqual({ document: { name: "서식.hwpx", path: "docs/source.hwpx" }, profile: "gongmun", workspaceRoot: "/work" });
+    await engine.lint?.(doc, venueLint);
+    expect(calls.pop()?.args).toMatchObject({ profile: "report", venue: venueLint.venue, variant: "final", workspaceRoot: "/work" });
     expect(await engine.listTemplates?.()).toEqual([{ id: "gongmun-basic", label: "공문" }]);
     expect(await engine.create?.("gongmun-basic", "new.hwpx")).toMatchObject({ name: "new.hwpx" });
     await engine.template?.({} as never, {} as never, "made.hwpx");

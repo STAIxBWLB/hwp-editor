@@ -420,6 +420,63 @@ describe("paper setup panel", () => {
     expect(screen.getByText(en["paper.pageCount"]({ count: 3 }))).toBeTruthy();
   });
 
+  it("lints a built paper with the roles assigned by hand, and only that document", async () => {
+    const engine = paperEngine("2.7.0", ["inspect", "build"]);
+    vi.spyOn(engine, "capabilities").mockResolvedValue({ version: "2.7.0", editable: true, formats: ["hwpx"], paperMethods: ["inspect", "build"], templateMethods: ["lint"], paperFeatures: ["venue-lint"] });
+    const built = new Uint8Array([1, 2, 3]);
+    const paperBuild = vi.fn(async (_request: PaperBuildRequest): Promise<PaperBuildResult> => ({
+      document: built, report: { contract: "paper-build-report-v1", variant: "final", roles_used: {}, roles_missing: [], omitted_blocks: [], page_count: 1 },
+    }));
+    engine.paperBuild = paperBuild;
+    const lint = vi.fn(async (_document: DocumentHandle, _options?: unknown) => ({ findings: [] }));
+    engine.lint = lint;
+    const venue = { contract: "venue-profile-v1" as const, id: "society", source: { url: "https://example.org/guide", read_date: "2026-12-13" } };
+    const onPaperBuild = vi.fn();
+    const props = { engine, paperManuscript: "---\ntitle: Synthetic study\n---\nBody.\n", onPaperBuild, venueProfiles: [venue] };
+    const view = render(<HwpEditor {...props} file={document} />);
+    const tab = (name: "tabs.paper" | "tabs.lint") => fireEvent.click(screen.getByRole("tab", { name: en[name] }));
+    const sentMap = async (name: string) => {
+      fireEvent.click(screen.getByRole("button", { name: en["lint.run"] }));
+      await waitFor(() => expect(lint.mock.lastCall?.[0].name).toBe(name));
+      await screen.findByText(en["lint.clean"]);
+      return (lint.mock.lastCall?.[1] as { map?: PaperMapV1 }).map;
+    };
+
+    await screen.findByRole("tab", { name: en["tabs.paper"] });
+    tab("tabs.paper");
+    fireEvent.click(screen.getByRole("button", { name: en["paper.inspect"] }));
+    fireEvent.change(await screen.findByLabelText(en["paper.styleForRole"]({ role: "title" })), { target: { value: "8" } });
+    fireEvent.click(screen.getByRole("button", { name: `${en["paper.setRole"]} title` }));
+    fireEvent.click(screen.getByRole("button", { name: en["paper.build"] }));
+    await waitFor(() => expect(onPaperBuild).toHaveBeenCalledTimes(1));
+    const used = paperBuild.mock.calls[0]![0].map;
+    expect(used.roles.title?.evidence).toBe("reviewed");
+
+    tab("tabs.lint");
+    fireEvent.change(screen.getByLabelText(en["lint.venue"]), { target: { value: "host:society:0" } });
+    expect(await sentMap("paper.hwpx")).toBe(used);
+
+    // The host names the build, and can save it and read it again; its content says which document it is.
+    view.rerender(<HwpEditor {...props} file={{ name: "paper-final.hwpx", data: built.slice() }} />);
+    // A report leaves with the document it describes.
+    await waitFor(() => expect(screen.queryByText(en["lint.clean"])).toBeNull());
+    expect(screen.getByText(en["lint.rolesFromPaper"])).toBeTruthy();
+    expect(await sentMap("paper-final.hwpx")).toBe(used);
+
+    // Inspecting the built copy does not replace the map it was built with.
+    tab("tabs.paper");
+    fireEvent.click(screen.getByRole("button", { name: en["paper.inspect"] }));
+    await waitFor(() => expect(engine.paperInspect).toHaveBeenCalledTimes(2));
+    await screen.findByLabelText(en["paper.styleForRole"]({ role: "title" }));
+    tab("tabs.lint");
+    lint.mockClear();
+    expect(await sentMap("paper-final.hwpx")).toBe(used);
+
+    view.rerender(<HwpEditor {...props} file={{ name: "other.hwpx", data: new Uint8Array([4]) }} />);
+    await screen.findByText(en["lint.rolesInferred"]);
+    expect(await sentMap("other.hwpx")).toBeUndefined();
+  });
+
   it("keeps inspection disabled when the host omits the command or its advertisement", async () => {
     const missingCommand = paperEngine("2.5.0", ["inspect"], false);
     const missingAdvertisement = paperEngine("2.5.0", undefined);
