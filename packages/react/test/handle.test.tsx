@@ -20,7 +20,7 @@
 
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { createRef } from "react";
+import { createRef, Suspense } from "react";
 import type { RefObject } from "react";
 import type { CatEnvelope, DocumentHandle } from "@hwp-editor/core";
 import { HwpEngineError } from "@hwp-editor/core";
@@ -711,5 +711,44 @@ describe("ComposePanel localization", () => {
     expect(alert.getAttribute("data-error-kind")).toBe("protected");
     expect(onError).toHaveBeenCalledTimes(1);
     expect(onError.mock.calls[0]?.[0]).toBe(boom);
+  });
+});
+
+describe("loads and the host's commits", () => {
+  it("keeps the document and its pending edits when a Suspense boundary hides and shows the editor", async () => {
+    const engine = createMockEngine();
+    const onReady = vi.fn();
+    const Host = ({ wait }: { wait: Promise<void> | null }) => (
+      <Suspense fallback={<p>hidden</p>}>
+        <HwpEditor engine={engine} file={file} onReady={onReady} />
+        <Waiting on={wait} />
+      </Suspense>
+    );
+    let settled = false, settle!: () => void;
+    const promise = new Promise<void>(done => { settle = () => { settled = true; done(); }; });
+    const Waiting = ({ on }: { on: Promise<void> | null }) => { if (on !== null && !settled) throw on; return null; };
+    const view = render(<Host wait={null} />);
+    await queueReplace();
+    view.rerender(<Host wait={promise} />);
+    expect(await screen.findByText("hidden")).toBeTruthy();
+    await act(async () => settle());
+    await waitFor(() => expect(screen.queryByText("hidden")).toBeNull());
+    expect(screen.getByText(pending(1))).toBeTruthy();
+    expect(engine.calls.read).toHaveLength(1);
+    expect(onReady).toHaveBeenCalledTimes(1);
+  });
+
+  it("reports a replacement to the callbacks that came with it", async () => {
+    const engine = createMockEngine();
+    const first = vi.fn(), second = vi.fn(), failed = vi.fn(), refused = vi.fn();
+    const view = render(<HwpEditor engine={engine} file={file} onReady={first} onError={refused} />);
+    await waitFor(() => expect(first).toHaveBeenCalledTimes(1));
+    view.rerender(<HwpEditor engine={engine} file={other} onReady={second} onError={refused} />);
+    await waitFor(() => expect(second).toHaveBeenCalledTimes(1));
+    expect(first).toHaveBeenCalledTimes(1);
+    vi.spyOn(engine, "read").mockRejectedValueOnce(new Error("broken"));
+    view.rerender(<HwpEditor engine={engine} file={{ ...file }} onReady={second} onError={failed} />);
+    await waitFor(() => expect(failed).toHaveBeenCalledTimes(1));
+    expect(refused).not.toHaveBeenCalled();
   });
 });

@@ -541,6 +541,12 @@ describe("HTTP present layout validation", () => {
 
 
 describe("combined HTTP capabilities", () => {
+  it("names the capabilities call, not a template contract, when the host answers with no object", async () => {
+    const error = await createHttpEngine("/api", { fetch: stubFetch("null", { status: 200 }) }).capabilities().then(() => null, reason => reason as Error);
+    expect(error?.message).toMatch(/capabilities response is not an object; check that the host implements/);
+    expect(error?.message).not.toMatch(/template/);
+  });
+
   it.each(["v1", "v2", undefined])("normalizes template methods and image assets %s together", async imageAssets => {
     const engine = createHttpEngine("/api", { fetch: stubFetch(JSON.stringify({
       version: "1.4.0", editable: true, editOps: "v1", formats: ["hwpx"],

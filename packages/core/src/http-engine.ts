@@ -33,7 +33,7 @@ import type { DocumentSpecV2 } from "./generated/document-spec-v2.js";
 import type { TemplateDataV1, TemplateSpecV1 } from "./spec.js";
 import type { LintProfile } from "./templates.js";
 import { lintOptions, type VenueLint } from "./venue.js";
-import { parseEmbeddedTemplates, parseFillReport, parseLintReport, parseTemplateInputs, parseTemplateMethods, parseTemplateReport, reportObject, reportString } from "./templates.js";
+import { parseEmbeddedTemplates, parseFillReport, parseLintReport, parseTemplateInputs, parseTemplateMethods, parseTemplateReport, capabilitiesObject, reportObject, reportString } from "./templates.js";
 import { parsePaperMap, parsePaperMethods } from "./paper.js";
 import { PAPER_BUILD_MIN_VERSION, parsePaperBuildReport, paperBuildVersionSupported } from "./paper-build.js";
 import { normalizePaperNames, parseAnonymizeReport, paperAnonymizeVersionSupported, PAPER_ANONYMIZE_MIN_VERSION } from "./paper-anonymize.js";
@@ -389,7 +389,7 @@ export function createHttpEngine(
 
   async function capabilities(): Promise<Capabilities> {
     // Never from the HTTP cache: the answer decides what is refused, and the host can be rolled back.
-    const raw = reportObject(await request<unknown>("/capabilities", { method: "GET", cache: "no-store" }), "capabilities");
+    const raw = capabilitiesObject(await request<unknown>("/capabilities", { method: "GET", cache: "no-store" }));
     // Any other type is no version, so it passes no floor.
     const version = typeof raw.version === "string" ? raw.version : "";
     const methods = raw.templateMethods === undefined ? [] : parseTemplateMethods(raw.templateMethods);

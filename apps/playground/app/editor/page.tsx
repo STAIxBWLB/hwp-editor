@@ -7,7 +7,7 @@
  * editor immediately.
  */
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { ChangeEvent } from "react";
 import { createHttpEngine, parseVenueProfile, sniffDocumentFormat } from "@hwp-editor/core";
 import type { DocumentHandle, ImageAsset, PaperBuildResult, PaperMapV1 } from "@hwp-editor/core";
@@ -37,6 +37,8 @@ export default function EditorPage() {
   const [file, setFile] = useState<DocumentHandle | null>(null);
   const [paperManuscript, setPaperManuscript] = useState<string | null>(null);
   const [fetchError, setFetchError] = useState<string | null>(null);
+  /** Moves with each document choice, so a slow read of an earlier local file is dropped. */
+  const choice = useRef(0);
 
   const downloadPaperMap = useCallback((map: PaperMapV1): void => {
     const name = (file?.name ?? "document").split(/[\\/]/).at(-1)?.replace(/\.(?:hwp|hwpx)$/i, "") || "document";
@@ -72,14 +74,19 @@ export default function EditorPage() {
     const input = event.currentTarget;
     const selectedFile = input.files?.[0];
     if (selectedFile === undefined) return;
+    let current = choice.current;
     try {
       if (selectedFile.size > MAX_DOCUMENT_BYTES) throw new Error("This document is larger than 49 MiB, which leaves no room in the server's 50 MiB request limit; choose a smaller one.");
-      const data = new Uint8Array(await selectedFile.arrayBuffer());
-      setFile({ name: selectedFile.name, data });
+      // Close the open document now, so the editor drops a running build instead of delivering it over this choice.
+      current = ++choice.current;
+      setFile(null);
       setSelected("");
+      const data = new Uint8Array(await selectedFile.arrayBuffer());
+      if (current !== choice.current) return;
+      setFile({ name: selectedFile.name, data });
       setFetchError(null);
     } catch (error) {
-      setFetchError(error instanceof Error ? error.message : String(error));
+      if (current === choice.current) setFetchError(error instanceof Error ? error.message : String(error));
     } finally {
       input.value = "";
     }
@@ -152,7 +159,12 @@ export default function EditorPage() {
           <select
             aria-label="fixture"
             value={selected}
-            onChange={(e) => setSelected(e.target.value)}
+            onChange={(e) => {
+              // As in openDocument: a running build must not be delivered while the fixture is fetched.
+              choice.current += 1;
+              if (e.target.value !== "") setFile(null);
+              setSelected(e.target.value);
+            }}
           >
             {fixtures.length === 0
               ? <option value="">(none — run pnpm seed)</option>

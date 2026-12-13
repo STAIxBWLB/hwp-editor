@@ -1,4 +1,4 @@
-import { useLayoutEffect, useState } from "react";
+import { Suspense, useLayoutEffect, useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { parsePaperFrontMatter } from "@hwp-editor/core";
@@ -767,9 +767,9 @@ describe("paper manuscript body", () => {
     engine.paperBuild = paperBuild;
     const onPaperManuscript = vi.fn();
     const props = { engine, file: document, onPaperBuild: vi.fn(), onPaperManuscript };
-    const host = { committed: () => {}, update: (_next: { file?: DocumentHandle; paperManuscript?: string }): void => {} };
+    const host = { committed: () => {}, update: (_next: { file?: DocumentHandle; paperManuscript?: string | null }): void => {} };
     const Host = () => {
-      const [inputs, setInputs] = useState<{ file?: DocumentHandle; paperManuscript?: string }>({ paperManuscript: manuscript });
+      const [inputs, setInputs] = useState<{ file?: DocumentHandle; paperManuscript?: string | null }>({ paperManuscript: manuscript });
       host.update = next => setInputs(current => ({ ...current, ...next }));
       useLayoutEffect(() => host.committed(), [inputs]);
       return <HwpEditor {...props} {...inputs} />;
@@ -885,6 +885,11 @@ describe("paper manuscript body", () => {
     expect(screen.queryByText(/The engine may refuse this file/)).toBeNull();
     pick("ids.json", JSON.stringify([{ id: "a b" }, { id: "hong2025" }, { id: "a." }]));
     expect(await screen.findByText(en["paper.citationKeysRefused"]({ count: 2, keys: '"a b", "a."' }))).toBeTruthy();
+    // Every id can be read, however many there are.
+    pick("many.json", JSON.stringify(Array.from({ length: 11 }, (_, at) => ({ id: `x ${at}` }))));
+    const all = await screen.findByText(en["paper.citationKeysRefusedAll"]({ count: 11 }));
+    expect(all.parentElement!.textContent).toContain('"x 10"');
+    expect(screen.getByText(/The engine may refuse this file/).textContent).not.toContain('"x 10"');
     // Also when the picker has nothing to offer from it.
     pick("label.json", JSON.stringify({ id: "fig:a b", title: "T" }));
     expect(await screen.findByText(en["paper.citationKeysRefused"]({ count: 1, keys: '"fig:a b"' }))).toBeTruthy();
@@ -1006,6 +1011,41 @@ describe("paper manuscript body", () => {
       expect(screen.getByText(en["paper.buildOutdated"])).toBeTruthy();
       cleanup();
     }
+  });
+
+  it("says a build was dropped when its manuscript is closed, and only for that build", async () => {
+    const { paperBuild, host } = await open(source);
+    let resolve!: (result: PaperBuildResult) => void;
+    paperBuild.mockImplementationOnce(() => new Promise(done => { resolve = done; }));
+    fireEvent.click(buildButton());
+    act(() => host.update({ paperManuscript: null }));
+    expect(screen.getByText(en["paper.buildOutdated"])).toBeTruthy();
+    await act(async () => resolve({ document: new Uint8Array([1]), report: {} as never }));
+    act(() => host.update({ paperManuscript: "---\ntitle: Another\n---\nOther.\n" }));
+    expect(buildButton().disabled).toBe(false);
+    expect(screen.queryByText(en["paper.buildOutdated"])).toBeNull();
+  });
+
+  it("keeps the draft and its files when a Suspense boundary hides and shows the editor", async () => {
+    const engine = paperEngine("2.7.0", ["inspect", "build"]);
+    vi.spyOn(engine, "capabilities").mockResolvedValue({ version: "2.7.0", editable: true, formats: ["hwpx"], paperMethods: ["inspect", "build"], paperImages: "v1" });
+    let settled = false, settle!: () => void;
+    const promise = new Promise<void>(done => { settle = () => { settled = true; done(); }; });
+    const Waiting = ({ on }: { on: Promise<void> | null }) => { if (on !== null && !settled) throw on; return null; };
+    const host = (wait: Promise<void> | null) => (
+      <Suspense fallback={<p>hidden</p>}><HwpEditor engine={engine} file={document} paperManuscript={source} onPaperBuild={vi.fn()} /><Waiting on={wait} /></Suspense>
+    );
+    const view = render(host(null));
+    fireEvent.click(await screen.findByRole("tab", { name: en["tabs.paper"] }));
+    fireEvent.change(body(), { target: { value: "My draft.\n" } });
+    attach(image("flow.png"));
+    expect(await screen.findByRole("button", { name: en["paper.removeImage"]({ name: "flow.png" }) })).toBeTruthy();
+    view.rerender(host(promise));
+    expect(await screen.findByText("hidden")).toBeTruthy();
+    await act(async () => settle());
+    await waitFor(() => expect(screen.queryByText("hidden")).toBeNull());
+    expect(body().value).toBe("My draft.\n");
+    expect(screen.getByRole("button", { name: en["paper.removeImage"]({ name: "flow.png" }) })).toBeTruthy();
   });
 
   it("holds the build while a picked file is being read", async () => {

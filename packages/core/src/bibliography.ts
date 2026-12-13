@@ -59,15 +59,18 @@ function bibtexEntryEnd(text: string, from: number, quotes: boolean): number {
   return text.length;
 }
 
+/** `unreadable` marks a numeric id that is a fraction or that `JSON.parse` rounded: the key is not the one in the file. */
+type FileEntry = BibliographyEntry & { unreadable?: true };
+
 /** Every entry of the file in order, those no picker offers included. A CSL-JSON item without an id has the key "". */
-function readEntries(file: DocumentHandle): BibliographyEntry[] {
+function readEntries(file: DocumentHandle): FileEntry[] {
   validateBibliography(file);
   let text: string;
   try { text = new TextDecoder("utf-8", { fatal: true }).decode(file.data); } catch { invalid("the bibliography is not UTF-8 text"); }
-  const entries: BibliographyEntry[] = [];
+  const entries: FileEntry[] = [];
   if (bibliographyExtension(file.name) === ".bib") {
     // ponytail: keys only; parse the fields if titles are needed.
-    const opening = /%.*|@([A-Za-z]+)\s*\{\s*(?:([^\s,{}()]+)\s*(?=[,}]))?/g;
+    const opening = /%.*|@([A-Za-z]+)\s*\{\s*(?:([^\s,}]+)\s*(?=[,}]))?/g;
     for (let match = opening.exec(text); match !== null; match = opening.exec(text)) {
       const [, type, key] = match;
       if (type === undefined) continue;
@@ -83,6 +86,7 @@ function readEntries(file: DocumentHandle): BibliographyEntry[] {
     const { id, title } = item as { id?: unknown; title?: unknown };
     entries.push({
       key: typeof id === "string" || typeof id === "number" ? String(id) : "",
+      ...(typeof id === "number" && !Number.isSafeInteger(id) ? { unreadable: true } : {}),
       ...(typeof title === "string" && title !== "" ? { title } : {}),
     });
   }
@@ -97,13 +101,13 @@ export function bibliographyEntries(file: DocumentHandle): BibliographyEntry[] {
   const entries = new Map<string, BibliographyEntry>();
   for (const entry of readEntries(file)) {
     // The engine reads these prefixes as labels of the paper, never as citations.
-    if (entry.key === "" || /^(?:fig|tbl|eq|sec):/.test(entry.key) || entries.has(entry.key)) continue;
+    if (entry.unreadable || entry.key === "" || /^(?:fig|tbl|eq|sec):/.test(entry.key) || entries.has(entry.key)) continue;
     entries.set(entry.key, entry);
   }
   return [...entries.values()];
 }
 
-/** The keys of the file that `citationKeySupported` refuses, those the picker leaves out included. */
+/** The keys of the file that `citationKeySupported` refuses and the numbers the engine cannot read as ids, those the picker leaves out included. */
 export function unsupportedCitationKeys(file: DocumentHandle): string[] {
-  return [...new Set(readEntries(file).map(entry => entry.key).filter(key => !citationKeySupported(key)))];
+  return [...new Set(readEntries(file).filter(entry => entry.unreadable || !citationKeySupported(entry.key)).map(entry => entry.key))];
 }

@@ -21,6 +21,8 @@ export interface PaperBuildControlsProps {
   map: PaperMapV1 | null;
   mapBuildable: boolean;
   manuscript: string | null;
+  /** What the host passes now; `manuscript` is the panel's copy of it and follows in a later render. */
+  hostManuscript: string | null;
   onManuscriptChange?: (manuscript: string | null) => void;
   onPaperBuild?: (result: PaperBuildResult, map: PaperMapV1) => void;
   onPaperManuscript?: (manuscript: string, images: ImageAsset[]) => void;
@@ -56,6 +58,7 @@ export function PaperBuildControls({
   map,
   mapBuildable,
   manuscript,
+  hostManuscript,
   onManuscriptChange,
   onPaperBuild,
   onPaperManuscript,
@@ -78,7 +81,11 @@ export function PaperBuildControls({
   const synchronizedManuscript = useRef(manuscript);
   const generation = useRef(0);
 
-  useLayoutEffect(() => {
+  // Only a record, so a replay of the effect changes nothing. A build can end before `manuscript` follows.
+  const committedHostManuscript = useRef(hostManuscript);
+  useLayoutEffect(() => { committedHostManuscript.current = hostManuscript; }, [hostManuscript]);
+
+  useEffect(() => {
     if (manuscript === synchronizedManuscript.current) return;
     synchronizedManuscript.current = manuscript;
     setSource(manuscript);
@@ -88,6 +95,7 @@ export function PaperBuildControls({
     setMath(false);
     setSession(current => current + 1);
     setBuildResult(null);
+    setOutdated(false);
     setError(null);
   }, [manuscript]);
   useEffect(() => () => { generation.current += 1; }, []);
@@ -122,8 +130,7 @@ export function PaperBuildControls({
     if (busy) setOutdated(true);
   };
   // `busy` is read, not watched: a build that starts or ends changes no input.
-  // A layout effect, so no result can arrive between the commit of a new input and this.
-  useLayoutEffect(retireBuild, [template, map, source, images, bibliography, variant, mathOn, loadInFlight]);
+  useEffect(retireBuild, [template, map, source, images, bibliography, variant, mathOn, loadInFlight]);
 
   const commit = (nextSource: string): void => {
     synchronizedManuscript.current = nextSource;
@@ -207,6 +214,7 @@ export function PaperBuildControls({
     }
     const current = ++generation.current;
     const epoch = loadEpoch();
+    const hostText = committedHostManuscript.current;
     setBusy(true);
     let deliver: () => void;
     try {
@@ -217,6 +225,8 @@ export function PaperBuildControls({
       deliver = () => { setError(toEditorError(cause)); onError?.(cause); };
     }
     if (generation.current !== current) return;
+    // The host has committed another manuscript: the render that copies it retires this build.
+    if (committedHostManuscript.current !== hostText && committedHostManuscript.current !== source) return;
     setBusy(false);
     // The host can choose another file before this component renders again.
     if (loadEpoch() !== epoch || store.getState().document !== template) setOutdated(true);
@@ -246,7 +256,7 @@ export function PaperBuildControls({
   const disabled = busy || reading > 0 || loadInFlight || !status.supported || callbackMissing || template === null || map === null ||
     !mapBuildable || source === null || parsed.value === null || imageProblem !== "";
 
-  if (map === null && source === null && buildResult === null) return null;
+  if (map === null && source === null && buildResult === null && !outdated) return null;
 
   return (
     <section className="hwped-paper-build" aria-label={t("paper.buildSection")}>
@@ -433,12 +443,12 @@ export function PaperBuildControls({
           </div>
           {imageProblem !== "" && <p className="hwped-hint" role="status">{imageProblem}</p>}
           {loadInFlight && <p className="hwped-hint" role="status">{t("error.loadingReplacement")}</p>}
-          {outdated && <p className="hwped-hint" role="status">{t("paper.buildOutdated")}</p>}
           <button type="button" className="hwped-btn hwped-btn-primary" disabled={disabled} onClick={() => void build()}>
             {busy ? t("paper.building") : t("paper.build")}
           </button>
         </>
       )}
+      {outdated && <p className="hwped-hint" role="status">{t("paper.buildOutdated")}</p>}
       {report !== undefined && (
         <section aria-label={t("paper.buildReport")}>
           <h4>{t("paper.buildReport")}</h4>

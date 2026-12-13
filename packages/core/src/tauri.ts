@@ -46,7 +46,7 @@ import type { DocumentSpecV2 } from "./generated/document-spec-v2.js";
 import type { TemplateDataV1, TemplateSpecV1 } from "./spec.js";
 import type { LintProfile } from "./templates.js";
 import { lintOptions, type VenueLint } from "./venue.js";
-import { parseEmbeddedTemplates, parseFillReport, parseLintReport, parseTemplateInputs, parseTemplateMethods, parseTemplateReport, reportObject, reportString } from "./templates.js";
+import { parseEmbeddedTemplates, parseFillReport, parseLintReport, parseTemplateInputs, parseTemplateMethods, parseTemplateReport, capabilitiesObject, reportObject, reportString } from "./templates.js";
 import { MAX_PAPER_IMAGES, validateImageAssets } from "./assets.js";
 import { parsePaperMap, parsePaperMethods } from "./paper.js";
 import { PAPER_BUILD_MIN_VERSION, paperBuildVersionSupported } from "./paper-build.js";
@@ -411,7 +411,7 @@ export function createTauriEngine(
   }
 
   async function capabilities(): Promise<Capabilities> {
-    const raw = reportObject(await call<unknown>("hwped_capabilities", {}), "capabilities");
+    const raw = capabilitiesObject(await call<unknown>("hwped_capabilities", {}));
     // Any other type is no version, so it passes no floor.
     const version = typeof raw.version === "string" ? raw.version : "";
     const methods = raw.templateMethods === undefined ? [] : parseTemplateMethods(raw.templateMethods);

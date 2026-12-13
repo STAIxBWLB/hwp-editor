@@ -29,6 +29,7 @@ export function ReferencesPanel({ body, bibliography, supported, onChange, onIns
   // Read once in `attach`, so a file that reaches this line parses.
   const entries = useMemo(() => bibliography === null ? [] : bibliographyEntries(bibliography), [bibliography]);
   const refused = useMemo(() => bibliography === null ? [] : unsupportedCitationKeys(bibliography), [bibliography]);
+  const quoted = refused.map(id => `"${id}"`);
   const needle = query.trim().toLowerCase();
   const matches = entries.filter(({ key, title = "" }) => `${key} ${title}`.toLowerCase().includes(needle));
   const key = matches.some(entry => entry.key === selected) ? selected : matches[0]?.key ?? "";
@@ -85,8 +86,14 @@ export function ReferencesPanel({ body, bibliography, supported, onChange, onIns
           </p>
           {refused.length > 0 && (
             <p className="hwped-hint" role="status">
-              {t("paper.citationKeysRefused", { count: refused.length, keys: refused.slice(0, 10).map(id => `"${id}"`).join(", ") + (refused.length > 10 ? ", ..." : "") })}
+              {t("paper.citationKeysRefused", { count: refused.length, keys: quoted.slice(0, 10).join(", ") + (refused.length > 10 ? ", ..." : "") })}
             </p>
+          )}
+          {refused.length > 10 && (
+            <details className="hwped-hint">
+              <summary>{t("paper.citationKeysRefusedAll", { count: refused.length })}</summary>
+              {quoted.join(", ")}
+            </details>
           )}
           <div className="hwped-field">
             <label className="hwped-label" htmlFor={searchId}>{t("paper.citationSearch")}</label>

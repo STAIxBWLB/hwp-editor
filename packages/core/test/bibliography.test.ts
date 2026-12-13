@@ -56,6 +56,13 @@ text @Book { hong:2025 , title = {B} } @misc{같은키,
     expect(unsupportedCitationKeys(mixed)).toEqual(["fig:a b", "", "a."]);
   });
 
+  it("names BibTeX keys with parentheses and numeric ids that cannot be read as written", () => {
+    expect(unsupportedCitationKeys(file("refs.bib", "@misc{a(b), title = {A}}\n@misc{ok, title = {B}}"))).toEqual(["a(b)"]);
+    const ids = file("refs.json", '[{"id":1.5},{"id":9007199254740993},{"id":7},{"id":"9007199254740993"}]');
+    expect(unsupportedCitationKeys(ids)).toEqual(["1.5", "9007199254740992"]);
+    expect(bibliographyEntries(ids).map(entry => entry.key)).toEqual(["7", "9007199254740993"]);
+  });
+
   it("offers only known, advertised features on a stable 2.7.0 engine", () => {
     expect(supportedPaperFeatures(["bibliography", "other"], "2.7.0")).toEqual(["bibliography"]);
     expect(supportedPaperFeatures(["bibliography"], "2.6.0")).toEqual([]);

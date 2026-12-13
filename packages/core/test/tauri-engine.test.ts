@@ -114,6 +114,12 @@ describe("Tauri paper build command", () => {
     expect(error?.message).toMatch(/agent-hwp 2\.7\.0 paper-build-report-v1 support/);
   });
 
+  it("names the capabilities call, not a template contract, when the host answers with no object", async () => {
+    const error = await createTauriEngine(mockInvoke({ hwped_capabilities: null }).invoke).capabilities().then(() => null, reason => reason as Error);
+    expect(error?.message).toMatch(/capabilities response is not an object; check that the host implements/);
+    expect(error?.message).not.toMatch(/template/);
+  });
+
   it("filters an untrusted build capability below stable 2.7.0", async () => {
     const old = createTauriEngine(mockInvoke({ hwped_capabilities: {
       version: "2.5.0", editable: true, formats: ["hwpx"], paperMethods: ["inspect", "build", "anonymize"],

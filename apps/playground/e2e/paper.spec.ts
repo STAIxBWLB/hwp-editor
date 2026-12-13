@@ -313,3 +313,36 @@ test("lints the camera-ready paper and its blind-review copy clean against a ven
   await lint("review");
   await expect(lintPanel.getByText(en["lint.clean"], { exact: true })).toBeVisible();
 });
+
+test("drops a running build when another fixture is chosen, before that fixture arrives", async ({ page }) => {
+  await page.goto("/editor");
+  await page.getByLabel("fixture", { exact: true }).selectOption("paper-template-demo.hwpx");
+  await expect(page.locator(".hwped-title")).toHaveText("paper-template-demo.hwpx");
+  await page.getByRole("tab", { name: en["tabs.paper"], exact: true }).click();
+  const panel = page.getByRole("region", { name: en["paper.panelAria"], exact: true });
+  await panel.getByRole("button", { name: en["paper.inspect"], exact: true }).click();
+  await page.getByRole("button", { name: "Load seeded manuscript", exact: true }).click();
+  const build = panel.getByRole("button", { name: en["paper.build"], exact: true });
+  await expect(build).toBeEnabled();
+
+  let releaseBuild!: () => void, releaseFixture!: () => void;
+  const buildHeld = new Promise<void>(done => { releaseBuild = done; });
+  const fixtureHeld = new Promise<void>(done => { releaseFixture = done; });
+  await page.route("**/paper-build", async route => { await buildHeld; await route.continue(); });
+  await page.route("**/fixtures/*.hwp*", async route => { await fixtureHeld; await route.continue(); });
+  const built: string[] = [];
+  page.on("download", download => { built.push(download.suggestedFilename()); });
+
+  await build.click();
+  const fixture = page.getByLabel("fixture", { exact: true });
+  const other = await fixture.locator("option").evaluateAll(options => options.map(option => (option as HTMLOptionElement).value).find(value => value !== "" && value !== "paper-template-demo.hwpx"));
+  if (other === undefined) throw new Error("the test needs a second fixture; run pnpm seed");
+  await fixture.selectOption(other);
+  const response = page.waitForResponse(answer => answer.url().endsWith("/paper-build"));
+  releaseBuild();
+  expect((await response).ok()).toBe(true);
+  await expect(fixture).toHaveValue(other);
+  releaseFixture();
+  await expect(page.locator(".hwped-title")).toHaveText(other);
+  expect(built).toEqual([]);
+});
