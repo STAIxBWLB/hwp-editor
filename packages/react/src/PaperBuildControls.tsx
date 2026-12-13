@@ -94,6 +94,9 @@ export function PaperBuildControls({
       setError(null);
     }
   }
+  // A file picked for a replaced manuscript can be read right after the commit, before its form is cleaned up.
+  const committedSession = useRef(session);
+  useLayoutEffect(() => { committedSession.current = session; }, [session]);
   useEffect(() => () => { generation.current += 1; }, []);
   // A removed panel is told here, before the effect above. A panel that Suspense hides is told too, and shown again later.
   // The render asked for here runs after the passive effects of the commit that shows the panel, so a waiting build
@@ -420,14 +423,14 @@ export function PaperBuildControls({
           </section>
 
           <PaperBodyEditor key={session} body={body} images={images} imagesSupported={imagesSupported}
-            referencedImages={references.names} onImagesChange={setImages}
+            referencedImages={references.names} onImagesChange={next => { if (committedSession.current === session) setImages(next); }}
             bibliography={bibliography} bibliographySupported={capabilities?.paperFeatures?.includes("bibliography") ?? false}
             onReading={change => {
               // The picked file replaces an input once it is read; a build that ends first must not be delivered.
               if (change > 0) retireBuild();
               setReading(count => count + change);
             }}
-            onBibliographyChange={next => { setBibliography(next); setBuildResult(null); }}
+            onBibliographyChange={next => { if (committedSession.current === session) { setBibliography(next); setBuildResult(null); } }}
             mathSupported={mathSupported} template={template} map={mapBuildable && status.supported ? map : null}
             onEquation={() => setMath(true)}
             onBodyChange={next => { if (source !== null) commit(writePaperBody(source, next)); }} />

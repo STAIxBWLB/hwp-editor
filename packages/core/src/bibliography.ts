@@ -47,14 +47,14 @@ export function citationKeySupported(key: string): boolean {
 }
 
 /** Index after the brace that closes the entry, so that text inside a field is never read as an entry. */
-function bibtexEntryEnd(text: string, from: number, quotes: boolean): number {
+function bibtexEntryEnd(text: string, from: number): number {
   const token = /\\[^]|[{}"%]/g;
   token.lastIndex = from;
   let depth = 1, quoted = false;
   for (let match = token.exec(text); match !== null; match = token.exec(text)) {
     // Between fields a percent sign starts a comment; inside a value it is text.
-    if (match[0] === "%") { if (quotes && depth === 1 && !quoted) token.lastIndex = text.indexOf("\n", match.index) + 1 || text.length; }
-    else if (match[0] === '"') quoted = quotes && depth === 1 && !quoted;
+    if (match[0] === "%") { if (depth === 1 && !quoted) token.lastIndex = text.indexOf("\n", match.index) + 1 || text.length; }
+    else if (match[0] === '"') quoted = depth === 1 && !quoted;
     else if (!quoted && match[0] === "{") depth += 1;
     else if (!quoted && match[0] === "}" && --depth === 0) return token.lastIndex;
   }
@@ -84,7 +84,10 @@ function readEntries(file: DocumentHandle): FileEntry[] {
       const [all, directive, key] = match;
       if (all.startsWith("%")) continue;
       if (key !== undefined) entries.push({ key });
-      opening.lastIndex = bibtexEntryEnd(text, opening.lastIndex, directive?.toLowerCase() !== "comment");
+      // The engine's parser ends a comment at its first closing brace, whatever was opened in it.
+      opening.lastIndex = directive?.toLowerCase() === "comment"
+        ? text.indexOf("}", opening.lastIndex) + 1 || text.length
+        : bibtexEntryEnd(text, opening.lastIndex);
     }
     return entries;
   }

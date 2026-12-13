@@ -1016,6 +1016,39 @@ describe("paper manuscript body", () => {
     }
   });
 
+  it("attaches nothing to the next manuscript from a file read that ends right after its commit", async () => {
+    const env = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+    for (const label of ["paper.imagesLabel", "paper.bibliographyLabel"] as const) {
+      const { paperBuild, host } = await open(source, { paperImages: "v1", paperFeatures: ["bibliography"] });
+      const bibliography = label === "paper.bibliographyLabel";
+      const next = `---\ntitle: Another\n---\n${bibliography ? "Other." : "![A](flow.png)"}\n`;
+      const file = bibliography ? new File(["x"], "refs.bib") : new File([png], "flow.png");
+      const data = bibliography ? new TextEncoder().encode("@misc{kim2026, title = {T}}") : png;
+      let settle!: () => void;
+      Object.defineProperty(file, "arrayBuffer", { value: () => new Promise(resolve => { settle = () => resolve(data.buffer); }) });
+      fireEvent.change(screen.getByLabelText(en[label]), { target: { files: [file] } });
+      const committed = vi.fn(() => settle());
+      host.committed = committed;
+      env.IS_REACT_ACT_ENVIRONMENT = false;
+      try {
+        // The next manuscript uses the same image name.
+        host.update({ paperManuscript: next });
+        await vi.waitFor(() => expect(committed).toHaveBeenCalledTimes(1), { timeout: 5000 });
+        await new Promise(done => setTimeout(done, 50));
+      } finally { env.IS_REACT_ACT_ENVIRONMENT = true; }
+      if (bibliography) {
+        fireEvent.click(buildButton());
+        await waitFor(() => expect(paperBuild).toHaveBeenCalledTimes(1));
+        expect(paperBuild.mock.calls[0]![0]).toMatchObject({ manuscript: next });
+        expect(paperBuild.mock.calls[0]![0].bibliography).toBeUndefined();
+      } else {
+        expect(screen.getByText(en["paper.imagesMissing"]({ names: "flow.png" }))).toBeTruthy();
+        expect(buildButton().disabled).toBe(true);
+      }
+      cleanup();
+    }
+  });
+
   it("delivers nothing from a build whose editor the host has replaced by key", async () => {
     const env = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
     for (const fails of [false, true]) {
