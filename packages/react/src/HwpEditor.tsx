@@ -389,10 +389,11 @@ export const HwpEditor = forwardRef<HwpEditorHandle, HwpEditorProps>(
   const [inspectedPaper, setInspectedPaper] = useState<MappedPaper | null>(null);
   const [builtPaper, setBuiltPaper] = useState<MappedPaper | null>(null);
   const openData = state.document?.data;
-  // By content, because a host can save the build and read the file again.
-  const lintMap = useMemo(() => [inspectedPaper, builtPaper].find(paper => paper !== null && openData !== undefined && (
+  // By content, because a host can save the build and read the file again. The build's map comes
+  // first: inspecting the built copy finds only the roles that its style names show.
+  const lintMap = useMemo(() => [builtPaper, inspectedPaper].find(paper => paper !== null && openData !== undefined && (
     paper.data === openData || (paper.data.length === openData.length && paper.data.every((byte, index) => byte === openData[index]))
-  ))?.map ?? null, [inspectedPaper, builtPaper, openData]);
+  ))?.map ?? null, [builtPaper, inspectedPaper, openData]);
   if (tab === "paper" && !paperOpened) setPaperOpened(true);
     const [composing, setComposing] = useState(false);
     /**

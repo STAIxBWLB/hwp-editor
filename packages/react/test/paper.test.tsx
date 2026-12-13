@@ -463,6 +463,15 @@ describe("paper setup panel", () => {
     expect(screen.getByText(en["lint.rolesFromPaper"])).toBeTruthy();
     expect(await sentMap("paper-final.hwpx")).toBe(used);
 
+    // Inspecting the built copy does not replace the map it was built with.
+    tab("tabs.paper");
+    fireEvent.click(screen.getByRole("button", { name: en["paper.inspect"] }));
+    await waitFor(() => expect(engine.paperInspect).toHaveBeenCalledTimes(2));
+    await screen.findByLabelText(en["paper.styleForRole"]({ role: "title" }));
+    tab("tabs.lint");
+    lint.mockClear();
+    expect(await sentMap("paper-final.hwpx")).toBe(used);
+
     view.rerender(<HwpEditor {...props} file={{ name: "other.hwpx", data: new Uint8Array([4]) }} />);
     await screen.findByText(en["lint.rolesInferred"]);
     expect(await sentMap("other.hwpx")).toBeUndefined();

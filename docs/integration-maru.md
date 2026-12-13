@@ -195,7 +195,8 @@ implemented `hwped_paper_build`. The client ignores the claim below that version
 (`"review"` or `"final"`) together, and only when `paperFeatures` contains
 `"venue-lint"`. An optional `map` (a `paper-map-v1` object) carries the roles
 the user assigned to this document; the editor sends it for the document
-inspected in the Paper panel and for the last build. Write the profile and the map to the
+inspected in the Paper panel and for the last build, where the map of the build
+comes first. Write the profile and the map to the
 private directory; without a map, write the output of
 `ahwp paper inspect <document> --json` instead. Then run
 `ahwp lint <document> --json --profile <profile> --venue <file> --variant <variant> --map <map>`. The HTTP
