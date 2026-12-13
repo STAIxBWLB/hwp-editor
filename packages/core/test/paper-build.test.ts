@@ -200,10 +200,10 @@ describe("paper captions and labels", () => {
   });
 
   it("finds math outside code and leaves literal dollars alone", () => {
-    for (const body of ["식 $x$ 본문", "a$x$b", "$x\ny$", "$$\nx\n$$", "| $a$ |\n| --- |\n", "# $H$", "`$a` $b$", "> ".repeat(50_000) + "$a$"]) {
+    for (const body of ["식 $x$ 본문", "a$x$b", "$x\ny$", "$$\nx\n$$", "| $a$ |\n| --- |\n", "# $H$", "![$x$](a.png) 뒤 $y$", "\\![$x$](a.png)", "`$a` $b$", "> ".repeat(50_000) + "$a$"]) {
       expect(paperHasMath(body), body.slice(0, 20)).toBe(true);
     }
-    for (const body of ["", "비용은 $5이다.", "\\$5 and 6\\$", "$ x$", "$x $", "$x\\$", "`$x$`", "```\n$$x$$\n```", "$a\n\nb$"]) {
+    for (const body of ["", "비용은 $5이다.", "\\$5 and 6\\$", "$ x$", "$x $", "$x\\$", "`$x$`", "```\n$$x$$\n```", "$a\n\nb$", "![그림 $x$](a.png){#fig:a}", "앞 ![$x$](a.png) 뒤", "- ![$x$](a.png)", '![그림](a.png){#fig:a caption_en="Fig $x$"}']) {
       expect(paperHasMath(body), body).toBe(false);
     }
   });

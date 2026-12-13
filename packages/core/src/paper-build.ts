@@ -319,12 +319,12 @@ export function paperImageReferences(manuscript: string): PaperImageReferences {
 }
 
 /**
- * Whether a build should convert math: the body has `$...$` or `$$...$$` outside code.
+ * Whether a build should convert math: the body has `$...$` or `$$...$$` outside code and figure captions.
  * The engine decides what is math. A wrong yes changes nothing there, a wrong no leaves
  * an equation as text, so an unclear body counts as yes.
  */
 export function paperHasMath(body: string): boolean {
-  const text = readableText(body) ?? body;
+  const text = (readableText(body) ?? body).replace(/(\{#fig:[A-Za-z0-9_.:-]+ caption_en=)"[^"\r\n]*"/g, "$1");
   return text.split(/\n[ \t]*\n/).some(paragraph =>
     /\$\$[^]+\$\$|\$(?![\s$])[^$]*(?<![\s$])\$/.test(paragraph.replace(/\\[^]/g, "\0")));
 }
@@ -332,9 +332,9 @@ export function paperHasMath(body: string): boolean {
 const LABEL_ID = /^[A-Za-z0-9_.:-]*[A-Za-z0-9]$/;
 export type PaperLabelKind = "fig" | "tbl" | "eq" | "sec";
 
-/** The token's Markdown, with code and raw HTML replaced by NUL: the engine reads no label there. */
+/** The token's Markdown, with code, raw HTML and images replaced by NUL: the engine reads no label or math there. */
 function withoutCode(token: Token): string {
-  if (token.type === "code" || token.type === "codespan" || token.type === "html") return "\0";
+  if (token.type === "code" || token.type === "codespan" || token.type === "html" || token.type === "image") return "\0";
   const children: Token[] = token.type === "list" ? token.items
     : token.type === "table" ? [...token.header, ...token.rows.flat()].flatMap(cell => cell.tokens)
     : "tokens" in token ? token.tokens ?? [] : [];
@@ -342,7 +342,7 @@ function withoutCode(token: Token): string {
   return text.includes("\0") ? text : token.raw;
 }
 
-/** The manuscript without code and raw HTML, or null when it is nested too deep to read. */
+/** The manuscript without code, raw HTML and images, or null when it is nested too deep to read. */
 function readableText(manuscript: string): string | null {
   try {
     // A private instance, so options that a host sets on the shared `marked` do not apply.
