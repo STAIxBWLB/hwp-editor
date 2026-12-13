@@ -322,6 +322,15 @@ test("keeps the open document, its edits and the paper options until the next fi
   const title = page.locator(".hwped-title");
   await fixture.selectOption("paper-template-demo.hwpx");
   await expect(title).toHaveText("paper-template-demo.hwpx");
+  const pageView = page.getByRole("button", { name: en["page.label"]({ page: 1 }), exact: true });
+  await expect(pageView).toBeVisible({ timeout: 30_000 });
+  const box = await pageView.boundingBox();
+  if (box === null) throw new Error("page has no box");
+  await pageView.click({ position: { x: box.width / 2, y: 20 } });
+  await page.getByLabel(en["segment.replaceLabel"], { exact: true }).fill("Edited");
+  await page.getByRole("button", { name: en["segment.replaceSubmit"], exact: true }).click();
+  const pending = page.getByLabel(en["toolbar.pendingEdits"]({ count: 1 }), { exact: true });
+  await expect(pending).toBeVisible();
   await page.getByRole("tab", { name: en["tabs.paper"], exact: true }).click();
   const panel = page.getByRole("region", { name: en["paper.panelAria"], exact: true });
   await panel.getByRole("button", { name: en["paper.inspect"], exact: true }).click();
@@ -342,8 +351,10 @@ test("keeps the open document, its edits and the paper options until the next fi
   };
   const fail = await hold(404);
   await fixture.selectOption("template-demo.hwpx");
+  await expect(pending).toBeVisible();
   fail();
   await expect(page.getByText(/fixture fetch failed: 404/)).toBeVisible();
+  await expect(pending).toBeVisible();
   await expect(title).toHaveText("paper-template-demo.hwpx");
   await expect(variant).toHaveValue("review");
   await expect(build).toBeEnabled();

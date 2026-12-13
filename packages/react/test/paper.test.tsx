@@ -1064,17 +1064,19 @@ describe("paper manuscript body", () => {
 
   it("keeps the draft, its files and a build that ends meanwhile when a Suspense boundary hides and shows the editor", async () => {
     const engine = paperEngine("2.7.0", ["inspect", "build"]);
-    const onPaperBuild = vi.fn();
+    const onPaperBuild = vi.fn(), replaced = vi.fn();
     let build!: (result: PaperBuildResult) => void;
     engine.paperBuild = () => new Promise(done => { build = done; });
     vi.spyOn(engine, "capabilities").mockResolvedValue({ version: "2.7.0", editable: true, formats: ["hwpx"], paperMethods: ["inspect", "build"], paperImages: "v1" });
-    let settled = false, settle!: () => void;
-    const promise = new Promise<void>(done => { settle = () => { settled = true; done(); }; });
-    const Waiting = ({ on }: { on: Promise<void> | null }) => { if (on !== null && !settled) throw on; return null; };
-    const host = (wait: Promise<void> | null) => (
-      <Suspense fallback={<p>hidden</p>}><HwpEditor engine={engine} file={document} paperManuscript={source} onPaperBuild={onPaperBuild} /><Waiting on={wait} /></Suspense>
-    );
-    const view = render(host(null));
+    const never = new Promise<void>(() => {});
+    const Waiting = ({ on }: { on: boolean }) => { if (on) throw never; return null; };
+    let update!: (next: { hidden: boolean; handler: typeof replaced }) => void;
+    const Host = () => {
+      const [{ hidden, handler }, setState] = useState({ hidden: false, handler: replaced });
+      update = setState;
+      return <Suspense fallback={<p>hidden</p>}><HwpEditor engine={engine} file={document} paperManuscript={source} onPaperBuild={handler} /><Waiting on={hidden} /></Suspense>;
+    };
+    render(<Host />);
     fireEvent.click(await screen.findByRole("tab", { name: en["tabs.paper"] }));
     fireEvent.change(body(), { target: { value: "My draft.\n" } });
     attach(image("flow.png"));
@@ -1082,20 +1084,25 @@ describe("paper manuscript body", () => {
     fireEvent.click(await screen.findByRole("button", { name: en["paper.inspect"] }));
     await waitFor(() => expect(buildButton().disabled).toBe(false));
     fireEvent.click(buildButton());
-    view.rerender(host(promise));
+    act(() => update({ hidden: true, handler: replaced }));
     expect(await screen.findByText("hidden")).toBeTruthy();
     await act(async () => build({ document: new Uint8Array([1]), report: { contract: "paper-build-report-v1", variant: "final", roles_used: {}, roles_missing: [], omitted_blocks: [], page_count: 1 } }));
-    expect(onPaperBuild).not.toHaveBeenCalled();
-    await act(async () => settle());
+    const env = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+    env.IS_REACT_ACT_ENVIRONMENT = false;
+    try {
+      // Outside act, so that the passive effects of the commit that shows the editor do not run at once.
+      update({ hidden: false, handler: onPaperBuild });
+      await vi.waitFor(() => expect(onPaperBuild.mock.calls.length + replaced.mock.calls.length).toBe(1));
+    } finally { env.IS_REACT_ACT_ENVIRONMENT = true; }
+    expect(replaced).not.toHaveBeenCalled();
     await waitFor(() => expect(screen.queryByText("hidden")).toBeNull());
     expect(body().value).toBe("My draft.\n");
     expect(screen.getByRole("button", { name: en["paper.removeImage"]({ name: "flow.png" }) })).toBeTruthy();
-    await waitFor(() => expect(onPaperBuild).toHaveBeenCalledTimes(1));
-    expect(buildButton().disabled).toBe(false);
+    await waitFor(() => expect(buildButton().disabled).toBe(false));
   });
 
-  it("stops waiting for a bibliography that another pick or manuscript replaced", async () => {
-    const { reload } = await open(source, { paperFeatures: ["bibliography"] });
+  it("stops waiting for a file that another pick or manuscript replaced", async () => {
+    const { reload } = await open(source, { paperFeatures: ["bibliography"], paperImages: "v1" });
     const pick = (file: File) => fireEvent.change(screen.getByLabelText(en["paper.bibliographyLabel"]), { target: { files: [file] } });
     const slow = () => {
       const file = image("slow.bib");
@@ -1114,6 +1121,17 @@ describe("paper manuscript body", () => {
     pick(slow());
     reload("---\ntitle: Another\n---\nOther.\n");
     await waitFor(() => expect(buildButton().disabled).toBe(false));
+    const flow = image("flow.png"), bytes = await flow.arrayBuffer();
+    let read!: (data: ArrayBuffer) => void;
+    Object.defineProperty(flow, "arrayBuffer", { value: () => new Promise(done => { read = done; }) });
+    attach(flow);
+    expect(buildButton().disabled).toBe(true);
+    reload("---\ntitle: Third\n---\nThird.\n");
+    await waitFor(() => expect(buildButton().disabled).toBe(false));
+    // The old read ends without taking the count of a new one.
+    pick(slow());
+    await act(async () => read(bytes));
+    expect(buildButton().disabled).toBe(true);
   });
 
   it("holds the build while a picked file is being read", async () => {

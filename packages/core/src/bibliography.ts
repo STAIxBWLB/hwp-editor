@@ -77,12 +77,13 @@ function readEntries(file: DocumentHandle): FileEntry[] {
   if (bibliographyExtension(file.name) === ".bib") {
     // ponytail: keys only; parse the fields if titles are needed.
     // `|)`, not `)?`: an optional group never matches the empty key of `@misc{,`.
-    const opening = /%.*|@([A-Za-z]+)\s*\{\s*(?:([^\s,}]*)\s*(?=[,}])|)/g;
+    // A directive has no key, so its body is skipped from its opening brace.
+    const opening = /%.*|@(comment|string|preamble)\s*\{|@[a-z]+\s*\{\s*(?:([^\s,}]*)\s*(?=[,}])|)/gi;
     for (let match = opening.exec(text); match !== null; match = opening.exec(text)) {
-      const [, type, key] = match;
-      if (type === undefined) continue;
-      if (key !== undefined && !/^(?:comment|string|preamble)$/i.test(type)) entries.push({ key });
-      opening.lastIndex = bibtexEntryEnd(text, opening.lastIndex, !/^comment$/i.test(type));
+      const [all, directive, key] = match;
+      if (all.startsWith("%")) continue;
+      if (key !== undefined) entries.push({ key });
+      opening.lastIndex = bibtexEntryEnd(text, opening.lastIndex, directive?.toLowerCase() !== "comment");
     }
     return entries;
   }
