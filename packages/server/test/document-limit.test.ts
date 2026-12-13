@@ -1,12 +1,17 @@
-import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createHttpEngine, type FormBindingPlan, type HwpEngine, type PaperMapV1 } from "@hwp-editor/core";
 import { createHwpEditorHandler } from "../src/routes.js";
 import { hwpxBytes } from "./helpers.js";
+
+vi.mock("node:fs/promises", async original => {
+  const real = await original<typeof import("node:fs/promises")>();
+  return { ...real, readFile: vi.fn(real.readFile) };
+});
 
 const map = JSON.parse(readFileSync(new URL("../../core/test/fixtures/paper-map-v1.json", import.meta.url), "utf8")) as PaperMapV1;
 const document = { name: "서식 문서.hwpx", data: hwpxBytes() };
@@ -24,6 +29,7 @@ if (args[0] === "--version") print("ahwp 2.7.0\\n");
 else if (args[0] === "edit" && args[1] === "--help") print(fs.readFileSync(${JSON.stringify(fileURLToPath(new URL("./fixtures/edit-help.txt", import.meta.url)))}, "utf8"));
 else {
   if (has("-o")) fs.writeFileSync(out, args[0] === "convert" ? "%PDF-1.4\\n".padEnd(${SIZE}) : Buffer.from(${JSON.stringify(Buffer.from(document.data).toString("base64"))}, "base64"));
+  if (args.includes("huge")) fs.truncateSync(out, 104857601);
   if (args[0] === "edit") {
     const op = JSON.parse(fs.readFileSync(args[args.indexOf("--ops") + 1], "utf8"))[0];
     if (op.op === "apply_form_bindings") {
@@ -35,7 +41,7 @@ else {
   else if (args[0] === "fields") print([]);
   else if (args[0] === "fill") print({ replaced: 1, counts: { title: 1 } });
   else if (args[0] === "template") print({ schema_version: "1.0", mode: "compose", deterministic: true });
-  else if (args[0] === "new" && has("--list-templates")) print("gongmun-basic\\t공문\\n");
+  else if (args[0] === "new" && has("--list-templates")) print("gongmun-basic\\t공문\\nhuge\\t큰 문서\\n");
   else if (args[0] === "paper" && args[1] === "build") print({ contract: "paper-build-report-v1", variant: "final", roles_used: {}, roles_missing: [], omitted_blocks: [], page_count: 1 });
   else if (args[0] === "paper") print({ contract: "anonymize-report-v1", input: "in", output: "out", needles: 1, unresolved_roles: [], scrubbed: { deleted_paragraphs: 0, removed_strings: 0, metadata: {} }, findings: [], clean: true });
 }
@@ -84,5 +90,18 @@ describe("returned document size (#225)", () => {
     await expect(call(client())).resolves.toBeDefined();
     await expect(call(client(SIZE))).resolves.toBeDefined();
     await expect(call(client(SIZE - 1))).rejects.toThrow(new RegExp(`${SIZE} bytes, over the ${SIZE - 1} byte limit.*maxDocumentBytes`));
+  });
+
+  it("refuses a document over the default limit without reading it", async () => {
+    const read = () => vi.mocked(readFile).mock.calls.filter(([file]) => String(file).endsWith("new.hwpx")).length;
+    vi.mocked(readFile).mockClear();
+    await expect(client().create!("huge", "new.hwpx")).rejects.toThrow(/104857601 bytes, over the 104857600 byte limit/);
+    expect(read()).toBe(0);
+    await client(SIZE).create!("gongmun-basic", "new.hwpx");
+    expect(read()).toBe(1);
+  });
+
+  it("refuses a limit that would switch the check off", () => {
+    for (const limit of [Number.NaN, Infinity, -1, 1.5]) expect(() => client(limit), String(limit)).toThrow(/maxDocumentBytes is .*pass a non-negative integer/);
   });
 });

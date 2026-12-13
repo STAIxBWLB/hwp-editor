@@ -62,8 +62,19 @@ describe("the name of a returned document (#225)", () => {
     for (const name of ["서식 문서.hwpx", "a..b.hwpx", "my report.hwpx"]) {
       await expect(calls[method]!(engine(name)), name).resolves.toBeDefined();
     }
-    for (const name of ["../out.hwpx", "/etc/passwd", "a\\b.hwpx", "a\u0000.hwpx", ".", ".."]) {
-      await expect(calls[method]!(engine(name)), JSON.stringify(name)).rejects.toThrow(/is a path and not a file name.*plain file name/);
+    for (const name of ["../out.hwpx", "/etc/passwd", "a\\b.hwpx", "a\u0000.hwpx", ".", "..", "D:report.hwpx", "/private/hong/out.hwpx"]) {
+      const error = await calls[method]!(engine(name)).then(() => undefined, (cause: Error) => cause);
+      expect(error?.message, JSON.stringify(name)).toMatch(/is a path and not a file name.*plain file name/);
+      expect(error?.message).not.toMatch(/hong|report\.hwpx|passwd/);
     }
+  });
+
+  it.each(transports)("%s decodes an export larger than a regex group can repeat over", async transport => {
+    const dataBase64 = Buffer.from("%PDF-1.4\n".padEnd(8 * 1024 * 1024)).toString("base64");
+    const reply = (command: string) => command === "capabilities" ? capabilities : { name: "big.pdf", dataBase64, warnings: [] };
+    const engine = transport === "HTTP"
+      ? createHttpEngine("/api", { fetch: async input => Response.json(reply(String(input).replace("/api/", ""))) })
+      : createTauriEngine((async (command: string) => reply(command.replace("hwped_", ""))) as TauriInvoke);
+    expect((await engine.exportDocument!(doc, "pdf")).document.data.length).toBe(8 * 1024 * 1024);
   });
 });

@@ -1249,6 +1249,11 @@ function parseSinglePage(pages: string | undefined): number | null {
 
 export function createCliEngine(opts: CliEngineOptions = {}): CliEngine {
   const timeoutMs = opts.timeoutMs ?? HWP_TIMEOUT_MS;
+  const maxDocumentBytes = opts.maxDocumentBytes ?? DEFAULT_MAX_DOCUMENT_BYTES;
+  // NaN, as Number(undefined) gives, would make every size comparison false.
+  if (!Number.isSafeInteger(maxDocumentBytes) || maxDocumentBytes < 0) {
+    throw new TypeError(`maxDocumentBytes is ${String(maxDocumentBytes)}, not a whole number of bytes; pass a non-negative integer, or omit the option for the ${DEFAULT_MAX_DOCUMENT_BYTES} byte default`);
+  }
 
   /** What the caller configured: used as given, never second-guessed. */
   function explicitBin(): string | undefined {
@@ -1538,10 +1543,9 @@ export function createCliEngine(opts: CliEngineOptions = {}): CliEngine {
 
   /** The only place a document the engine wrote is read back, so one limit covers every method (#225). */
   async function readOutput(file: string): Promise<Uint8Array> {
-    const limit = opts.maxDocumentBytes ?? DEFAULT_MAX_DOCUMENT_BYTES;
     const { size } = await stat(file);
-    if (size > limit) {
-      throw new HwpCliError("failed", `the engine wrote a document of ${size} bytes, over the ${limit} byte limit; use a smaller document, or raise maxDocumentBytes on the host, and retry`);
+    if (size > maxDocumentBytes) {
+      throw new HwpCliError("failed", `the engine wrote a document of ${size} bytes, over the ${maxDocumentBytes} byte limit; use a smaller document, or raise maxDocumentBytes on the host, and retry`);
     }
     return new Uint8Array(await readFile(file));
   }

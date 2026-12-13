@@ -99,6 +99,11 @@ function toBase64(data: Uint8Array): string {
 }
 
 /** Decode base64 to bytes. The fallback is already linear: `atob` is native. */
+/** One character class, no repeated group: a group recurses per repeat and overflows the stack at a few MiB. */
+function isBase64(text: string): boolean {
+  return text.length % 4 === 0 && /^[A-Za-z0-9+/]*={0,2}$/.test(text);
+}
+
 function fromBase64(base64: string): Uint8Array {
   if (nativeDecode !== undefined) return nativeDecode(base64);
   const binary = atob(base64);
@@ -215,12 +220,14 @@ async function parseError(res: Response, callerName?: string): Promise<HwpEngine
 /**
  * The name of a document a host returned. A host callback may join it to a
  * folder, so a name that could leave that folder is refused here, in the one
- * check both transports share (#225).
+ * check both transports share (#225). `D:report.hwpx` has no slash and still
+ * names another drive on Windows. The message does not repeat the name: it can
+ * hold a host folder or an author.
  */
 export function decodeDocumentName(name: unknown): string {
   if (typeof name !== "string" || name === "") throw new HwpEngineError("failed", "The host returned a document without a name; upgrade the host adapter and retry.");
-  if (name === "." || name === ".." || /[/\\\u0000]/.test(name)) {
-    throw new HwpEngineError("failed", `The host returned the document name ${JSON.stringify(name)}, which is a path and not a file name; open the document under a plain file name, or make the host adapter return one, and retry.`);
+  if (name === "." || name === ".." || /^[A-Za-z]:|[/\\\u0000]/.test(name)) {
+    throw new HwpEngineError("failed", "The host returned a document name that is a path and not a file name; open the document under a plain file name, without a folder or a drive letter, or make the host adapter return one, and retry.");
   }
   return name;
 }
@@ -230,7 +237,7 @@ export function decodeTemplateDocument(raw: unknown, field: string): DocumentHan
   const name = reportString(value.name, `${field}.name`);
   if (name === "") throw new Error(`Invalid template report: ${field}.name; upgrade the host/client to the agent-hwp 1.4.0 template contract and retry.`);
   const encoded = reportString(value.dataBase64, `${field}.dataBase64`);
-  if (encoded === "" || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(encoded)) {
+  if (encoded === "" || !isBase64(encoded)) {
     throw new Error(`Invalid template report: ${field}.dataBase64; upgrade the host/client to the agent-hwp 1.4.0 template contract and retry.`);
   }
   return {
@@ -246,7 +253,7 @@ export function decodePaperBuildResponse(raw: unknown): { document: Uint8Array; 
   }
   decodeDocumentName(value.name);
   const encoded = reportString(value.dataBase64, "paperBuild.response.dataBase64");
-  if (encoded === "" || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(encoded)) {
+  if (encoded === "" || !isBase64(encoded)) {
     throw new Error(`Invalid paper build response: dataBase64; upgrade the host adapter to agent-hwp ${PAPER_BUILD_MIN_VERSION} paper-build-report-v1 and retry.`);
   }
   return { document: fromBase64(encoded), report: parsePaperBuildReport(value.report) };
@@ -278,7 +285,7 @@ export function decodePaperAnonymizeResponse(
   if (typeof value.name !== "string" || value.name === "") {
     throw new Error("Invalid paper anonymize response: name; upgrade the host adapter to the agent-hwp 2.6.0 anonymize-report-v1 API and retry.");
   }
-  if (typeof value.dataBase64 !== "string" || value.dataBase64 === "" || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/u.test(value.dataBase64)) {
+  if (typeof value.dataBase64 !== "string" || value.dataBase64 === "" || !isBase64(value.dataBase64)) {
     throw new Error("Invalid paper anonymize response: dataBase64; upgrade the host adapter to the agent-hwp 2.6.0 anonymize-report-v1 API and retry.");
   }
   return { report, document: { name: decodeDocumentName(value.name), data: fromBase64(value.dataBase64) } };
@@ -295,7 +302,7 @@ export function decodeExportResponse(raw: unknown, format: ExportFormat): Export
   };
   const value = reportObject(raw, "export.response");
   if (typeof value.name !== "string" || value.name === "") return invalid("name");
-  if (typeof value.dataBase64 !== "string" || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/u.test(value.dataBase64)) return invalid("dataBase64");
+  if (typeof value.dataBase64 !== "string" || !isBase64(value.dataBase64)) return invalid("dataBase64");
   const data = fromBase64(value.dataBase64);
   if (!exportBytesMatch(data, format)) return invalid(`the returned file is not ${format.toUpperCase()}`);
   if (!Array.isArray(value.warnings) || !value.warnings.every(warning => typeof warning === "string")) return invalid("warnings");
