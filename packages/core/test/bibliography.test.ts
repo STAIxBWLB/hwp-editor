@@ -63,6 +63,8 @@ text @Book { hong:2025 , title = {B} } @misc{같은키,
     expect(unsupportedCitationKeys(file("refs.bib", "@web_page{bad., title={A}}\n@book_section{ok, title={B}}"))).toEqual(["bad."]);
     // A comment ends at its first closing brace.
     expect(unsupportedCitationKeys(file("refs.bib", "@comment{an opening brace: { }\n@misc{real, title={T}}\n@misc{bad., title={B}}"))).toEqual(["bad."]);
+    // A percent comment ends at a line feed only, as in the engine's parser.
+    expect(bibliographyEntries(file("refs.bib", "% a\r@misc{b, title={B}}\u2028@misc{c, title={C}}\n@misc{real, title={T}}"))).toEqual([{ key: "real" }]);
     // The value of a directive is never read as a key.
     expect(unsupportedCitationKeys(file("refs.bib", '@string{pub="ACM(UK), Ltd."}\n@Preamble{"a(b), c"}\n@misc{real, title={T}}\n@misc{bad., title={T}}'))).toEqual(["bad."]);
     expect(unsupportedCitationKeys(file("refs.bib", "@misc{, title = {A}}\n@misc{ok, title = {B}}"))).toEqual([""]);

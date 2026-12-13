@@ -54,10 +54,10 @@ const calls: Record<string, (engine: HwpEngine) => Promise<unknown>> = {
 };
 const paths: Record<string, string> = { "form-bindings": "form", "paper-build": "build", "paper-anonymize": "anonymize", apply_form_bindings: "form", paper_build: "build", paper_anonymize: "anonymize" };
 
-function answer(command: string, name: unknown, anonymized: Uint8Array = hwpx): unknown {
+function answer(command: string, name: unknown, anonymized: Uint8Array = hwpx, reply = replies[paths[command] ?? command]): unknown {
   if (command === "capabilities") return capabilities;
   const data = command.endsWith("anonymize") ? anonymized : new TextEncoder().encode("%PDF-1.4");
-  return { name, dataBase64: base64.encode(data), ...replies[paths[command] ?? command] };
+  return { name, dataBase64: base64.encode(data), ...reply };
 }
 const transports: [string, (name: unknown, anonymized?: Uint8Array) => HwpEngine][] = [
   ["HTTP", (name, anonymized) => createHttpEngine("/api", { fetch: async input => Response.json(answer(String(input).replace("/api/", ""), name, anonymized)) })],
@@ -84,6 +84,14 @@ describe("the name of a returned document (#225)", () => {
       expect(error, String(name)).toBeInstanceOf(HwpEngineError);
       expect(error).toMatchObject({ code: "failed", message: expect.stringMatching(/without a name; upgrade the host adapter/) });
     }
+  });
+
+  it("names the same fault on both transports when the report of a fill is wrong too", async () => {
+    const broken = (command: string) => answer(command, "", undefined, { report: {} });
+    for (const engine of [
+      createHttpEngine("/api", { fetch: async input => Response.json(broken(String(input).replace("/api/", ""))) }),
+      createTauriEngine((async (command: string) => broken(command.replace("hwped_", ""))) as TauriInvoke),
+    ]) await expect(calls.fill!(engine)).rejects.toMatchObject({ code: "failed", message: expect.stringMatching(/without a name/) });
   });
 
   it.each(transports)("%s names an anonymized copy by its format and never as the host did", async (_transport, engine) => {

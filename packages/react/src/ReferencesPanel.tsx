@@ -30,6 +30,7 @@ export function ReferencesPanel({ body, bibliography, supported, onChange, onIns
   // Read once in `attach`, so a file that reaches this line parses.
   const entries = useMemo(() => bibliography === null ? [] : bibliographyEntries(bibliography), [bibliography]);
   const refused = useMemo(() => bibliography === null ? [] : unsupportedCitationKeys(bibliography), [bibliography]);
+  const reserved = useMemo(() => bibliography === null ? [] : reservedCitationKeys(bibliography), [bibliography]);
   // As a JSON string with its white space spelled out, so no two keys read the same.
   const quoted = refused.map(id => JSON.stringify(id).replace(/(?! )[\p{White_Space}\p{Cc}]/gu, space => `\\u${space.charCodeAt(0).toString(16).padStart(4, "0")}`));
   const needle = query.trim().toLowerCase();
@@ -102,6 +103,10 @@ export function ReferencesPanel({ body, bibliography, supported, onChange, onIns
             <p className="hwped-hint hwped-keys" role="status">
               {t("paper.citationKeysRefused", { count: refused.length, keys: quoted.slice(0, 10).join(", ") + (refused.length > 10 ? ", ..." : "") })}
             </p>
+          )}
+          {/* Valid characters alone would not make these entries citable. */}
+          {entries.length === 0 && refused.every(id => reserved.includes(id)) && (
+            <p className="hwped-hint" role="status">{t("paper.bibliographyReserved")}</p>
           )}
           {refused.length > 10 && (
             <details className="hwped-hint hwped-keys">

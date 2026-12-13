@@ -26,7 +26,7 @@ import { isInsertionRefusal, type InsertionRefusal } from "./insertion-refusals.
 import type { HwpErrorCode } from "./errors.js";
 import type { EditOp } from "./ops.js";
 import type { CatEnvelope } from "./segments.js";
-import { sniffDocumentFormat, validateProjectedMetadata } from "./segments.js";
+import { validateProjectedMetadata } from "./segments.js";
 import { parseStyleTableResponse } from "./styles.js";
 import { carriesPresetSwitch, presetBatchOptions, readPresetBatch } from "./style-batch.js";
 import type { DocumentSpecV2 } from "./generated/document-spec-v2.js";
@@ -36,7 +36,7 @@ import { lintOptions, type VenueLint } from "./venue.js";
 import { parseEmbeddedTemplates, parseFillReport, parseLintReport, parseTemplateInputs, parseTemplateMethods, parseTemplateReport, capabilitiesObject, reportObject, reportString } from "./templates.js";
 import { parsePaperMap, parsePaperMethods } from "./paper.js";
 import { PAPER_BUILD_MIN_VERSION, parsePaperBuildReport, paperBuildVersionSupported } from "./paper-build.js";
-import { normalizePaperNames, parseAnonymizeReport, paperAnonymizeVersionSupported, PAPER_ANONYMIZE_MIN_VERSION } from "./paper-anonymize.js";
+import { blindReviewCopy, normalizePaperNames, parseAnonymizeReport, paperAnonymizeVersionSupported, PAPER_ANONYMIZE_MIN_VERSION } from "./paper-anonymize.js";
 import { EXPORT_MIN_VERSION, exportBytesMatch, isExportFormat, requireExportFormat, supportedExportFormats } from "./export.js";
 import { supportedPaperFeatures, validateBibliography } from "./bibliography.js";
 import type { ExportFormat, ExportResult } from "./export.js";
@@ -283,13 +283,7 @@ export function decodePaperAnonymizeResponse(
   if (typeof value.dataBase64 !== "string" || value.dataBase64 === "" || !isBase64(value.dataBase64)) {
     throw new Error("Invalid paper anonymize response: dataBase64; upgrade the host adapter to the agent-hwp 2.6.0 anonymize-report-v1 API and retry.");
   }
-  const data = fromBase64(value.dataBase64);
-  const format = sniffDocumentFormat(data);
-  if (format === null) {
-    throw new Error("Invalid paper anonymize response: the returned file is not HWP or HWPX; upgrade the host adapter to the agent-hwp 2.6.0 anonymize-report-v1 API and retry.");
-  }
-  // Never the host's name: it can be the source's, with an author in it.
-  return { report, document: { name: `blind-review.${format}`, data } };
+  return { report, document: blindReviewCopy(fromBase64(value.dataBase64)) };
 }
 
 /** Both transports refuse an unknown format before anything is sent. */
@@ -450,8 +444,7 @@ export function createHttpEngine(
       form.append("values", JSON.stringify(values));
       const raw = await templateRequest<unknown>("/fill", { method: "POST", body: form });
       const response = reportObject(raw, "fill.response");
-      const report = parseFillReport(response.report);
-      return { document: decodeTemplateDocument(response, "fill.document"), report };
+      return { document: decodeTemplateDocument(response, "fill.document"), report: parseFillReport(response.report) };
     },
 
     async template(spec: TemplateSpecV1, data: TemplateDataV1, name: string) {

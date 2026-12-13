@@ -17,6 +17,7 @@ export type {
 export {
   PAPER_ANONYMIZE_MIN_VERSION,
   PAPER_ANONYMIZE_ROLES,
+  blindReviewCopy,
   normalizePaperNames,
   paperAnonymizeVersionSupported,
   parseAnonymizeReport,

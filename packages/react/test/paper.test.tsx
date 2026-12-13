@@ -561,10 +561,10 @@ describe("paper setup panel", () => {
   });
 
   it("saves a clean copy through the callback and gives manual steps for refused copies", async () => {
-    const copy = { name: "blind-review.hwp", data: new Uint8Array([9, 8, 7]) };
+    const copy = { name: "blind-review.hwp", data: new Uint8Array([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]) };
     const engine = paperEngine("2.6.0", ["inspect", "anonymize"]);
     const cleanForTwoNames = { ...anonymizeClean, needles: 2 };
-    const paperAnonymize = vi.fn(async (_request: PaperAnonymizeRequest): Promise<PaperAnonymizeResult> => ({ report: cleanForTwoNames, document: copy }));
+    const paperAnonymize = vi.fn(async (_request: PaperAnonymizeRequest): Promise<PaperAnonymizeResult> => ({ report: cleanForTwoNames, document: { ...copy, name: "Synthetic Author.hwp" } }));
     engine.paperAnonymize = paperAnonymize;
     const onPaperAnonymize = vi.fn();
     const copyView = render(<HwpEditor engine={engine} file={document} paperManuscript={syntheticManuscript} onPaperAnonymize={onPaperAnonymize} />);
@@ -897,6 +897,11 @@ describe("paper manuscript body", () => {
     // Also when the picker has nothing to offer from it.
     pick("label.json", JSON.stringify({ id: "fig:a b", title: "T" }));
     expect(await screen.findByText(en["paper.citationKeysRefused"]({ count: 1, keys: '"fig:a b"' }))).toBeTruthy();
+    // Such an id stays a label of the paper once its characters are right.
+    expect(screen.getByText(en["paper.bibliographyReserved"])).toBeTruthy();
+    pick("mixed.json", JSON.stringify([{ id: "fig:a" }, { id: "b." }]));
+    expect(await screen.findByText(en["paper.citationKeysRefused"]({ count: 1, keys: '"b."' }))).toBeTruthy();
+    expect(screen.queryByText(en["paper.bibliographyReserved"])).toBeNull();
     pick("refs.json", JSON.stringify([{ id: "kim2026" }, { id: "hong2025", title: "서식 자동화" }]));
     await waitFor(() => expect(screen.queryByText(/The engine may refuse this file/)).toBeNull());
     fireEvent.change(screen.getByLabelText(en["paper.citationSearch"]), { target: { value: "자동화" } });

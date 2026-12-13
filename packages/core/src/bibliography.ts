@@ -83,7 +83,7 @@ function readEntries(file: DocumentHandle): FileEntry[] {
     // A directive has no key, so its body is skipped from its opening brace.
     // Any other type has the characters the engine's parser allows, such as the underscore of `@web_page`.
     // `\p{White_Space}`, not `\s`: the engine's parser ends a key at U+0085 and keeps U+FEFF in it.
-    const opening = /%.*|@(comment|string|preamble)\p{White_Space}*\{|@[^\p{White_Space}\p{Cc}@{}"#'(),=%\\~]+\p{White_Space}*\{\p{White_Space}*(?:([^\p{White_Space},}]*)\p{White_Space}*(?=[,}])|)/giu;
+    const opening = /%[^\n]*|@(comment|string|preamble)\p{White_Space}*\{|@[^\p{White_Space}\p{Cc}@{}"#'(),=%\\~]+\p{White_Space}*\{\p{White_Space}*(?:([^\p{White_Space},}]*)\p{White_Space}*(?=[,}])|)/giu;
     for (let match = opening.exec(text); match !== null; match = opening.exec(text)) {
       const [all, directive, key] = match;
       if (all.startsWith("%")) continue;
