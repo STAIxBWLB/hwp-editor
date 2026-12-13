@@ -453,7 +453,7 @@ describe("paper setup panel", () => {
     expect(used.roles.title?.evidence).toBe("reviewed");
 
     tab("tabs.lint");
-    fireEvent.change(screen.getByLabelText(en["lint.venue"]), { target: { value: "host:society" } });
+    fireEvent.change(screen.getByLabelText(en["lint.venue"]), { target: { value: "host:society:0" } });
     expect(await sentMap("paper.hwpx")).toBe(used);
 
     // The host names the build, and can save it and read it again; its content says which document it is.

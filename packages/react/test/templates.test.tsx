@@ -348,7 +348,7 @@ describe("venue lint", () => {
     const view = render(<HwpEditor engine={engine} file={original} venueProfiles={[venue("society")]} />);
     fireEvent.click(await screen.findByRole("tab", { name: en["tabs.lint"] }));
     expect(screen.queryByLabelText(en["lint.variant"])).toBeNull();
-    fireEvent.change(pick(), { target: { value: "host:society" } });
+    fireEvent.change(pick(), { target: { value: "host:society:0" } });
     expect(screen.getByText(text => text.includes("https://example.org/society") && text.includes("2026-12-13") && text.includes(en["lint.venueNote"]))).toBeTruthy();
     run();
     const pageLimit = (await screen.findByText("12 pages of 10")).closest("li")!;
@@ -364,12 +364,23 @@ describe("venue lint", () => {
 
     fireEvent.click(screen.getByRole("tab", { name: en["tabs.templates"] }));
     fireEvent.click(screen.getByRole("tab", { name: en["tabs.lint"] }));
-    expect(pick().value).toBe("host:society");
+    expect(pick().value).toBe("host:society:0");
     run();
     await waitFor(() => expect(engine.lint).toHaveBeenLastCalledWith(original, expect.objectContaining({ variant: "final" })));
     fireEvent.change(pick(), { target: { value: "" } });
     run();
     await waitFor(() => expect(engine.lint).toHaveBeenLastCalledWith(original, "gongmun"));
+  });
+
+  it("offers two profiles of one id as two choices", async () => {
+    const engine = venueEngine();
+    const older = venue("society"), newer = { ...venue("society"), source: { ...older.source, read_date: "2027-01-02" } };
+    render(<HwpEditor engine={engine} file={original} venueProfiles={[older, newer]} />);
+    fireEvent.click(await screen.findByRole("tab", { name: en["tabs.lint"] }));
+    const second = screen.getByRole("option", { name: "society (2027-01-02)" }) as HTMLOptionElement;
+    fireEvent.change(pick(), { target: { value: second.value } });
+    run();
+    await waitFor(() => expect(engine.lint).toHaveBeenLastCalledWith(original, { profile: "gongmun", venue: newer, variant: "review" }));
   });
 
   it("opens a profile file and names why another file is not one", async () => {

@@ -13,7 +13,7 @@ const MAX_VENUE_PROFILE_BYTES = 64 * 1024;
 export interface VenueChoice {
   /** The profile the user opened from a file. */
   opened: VenueProfileV1 | null;
-  /** `""` for none, `"file"` for the opened profile, or `host:<id>`. */
+  /** `""` for none, `"file"` for the opened profile, or `host:<id>:<position>`. */
   key: string;
   variant: PaperBuildVariant;
 }
@@ -40,7 +40,7 @@ export function LintPanel({ map, venueProfiles, choice, onChoice }: LintPanelPro
   const pick = useRef(0);
   const venueSupported = capabilities?.paperFeatures?.includes("venue-lint") === true;
   const venues = [
-    ...venueProfiles.map(item => ({ key: `host:${item.id}`, profile: item })),
+    ...venueProfiles.map((item, index) => ({ key: `host:${item.id}:${index}`, profile: item })),
     ...(choice.opened === null ? [] : [{ key: "file", profile: choice.opened }]),
   ];
   const venue = venueSupported ? venues.find(item => item.key === choice.key)?.profile : undefined;
@@ -127,7 +127,7 @@ export function LintPanel({ map, venueProfiles, choice, onChoice }: LintPanelPro
             <select id="hwped-lint-venue" className="hwped-input" disabled={!venueSupported} value={venue === undefined ? "" : choice.key}
               onChange={(e) => choose({ key: e.target.value })}>
               <option value="">{t("lint.venueNone")}</option>
-              {venues.map(item => <option key={item.key} value={item.key}>{item.profile.id}</option>)}
+              {venues.map(item => <option key={item.key} value={item.key}>{venues.some(other => other !== item && other.profile.id === item.profile.id) ? `${item.profile.id} (${item.profile.source.read_date})` : item.profile.id}</option>)}
             </select>
             <label className="hwped-label" htmlFor="hwped-lint-venue-file">{t("lint.venueFile")}</label>
             <input id="hwped-lint-venue-file" type="file" accept=".json" disabled={!venueSupported} onChange={(e) => void openVenue(e)} />
