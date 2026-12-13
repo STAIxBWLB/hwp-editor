@@ -680,7 +680,7 @@ describe("paper setup panel", () => {
 describe("paper export", () => {
   const pdf = { name: "paper.pdf", data: new TextEncoder().encode("%PDF-1.4") };
   const button = (key: "paper.exportPdf" | "paper.exportHwp" | "paper.exportDocx") => screen.getByRole<HTMLButtonElement>("button", { name: en[key] });
-  function exportEngine(formats: Capabilities["exportFormats"], version = "2.6.0"): HwpEngine {
+  function exportEngine(formats: Capabilities["exportFormats"], version = "2.7.0"): HwpEngine {
     const engine = createMockEngine();
     vi.spyOn(engine, "capabilities").mockResolvedValue({ version, editable: true, formats: ["hwpx"], ...(formats === undefined ? {} : { exportFormats: formats }) });
     engine.exportDocument = vi.fn(async (): Promise<ExportResult> => ({ document: pdf, warnings: [] }));
@@ -698,7 +698,7 @@ describe("paper export", () => {
     delete missing.exportDocument;
     const hwp = { name: "paper.hwp", data: new Uint8Array([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]) };
     for (const [engine, file, reason, pdfEnabled] of [
-      [exportEngine(["pdf", "hwp"], "2.5.0"), document, en["paper.exportVersionRequired"]({ version: "2.6.0" }), false],
+      [exportEngine(["pdf", "hwp"], "2.6.0"), document, en["paper.exportVersionRequired"]({ version: "2.7.0" }), false],
       [missing, document, en["paper.exportCommandMissing"], false],
       [exportEngine(undefined), document, en["paper.exportFormatUnadvertised"]({ format: "PDF" }), false],
       [exportEngine(["pdf"]), document, en["paper.exportFormatUnadvertised"]({ format: "HWP" }), true],

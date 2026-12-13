@@ -1,6 +1,6 @@
 {
   "name": "@hwp-editor/core",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "description": "Framework-free core for hwp-editor: engine interface, typed hwp edit ops, segments, spec types, editor state.",
   "type": "module",
   "license": "MIT",
@@ -27,7 +27,7 @@
   },
   "scripts": {
     "prepack": "pnpm run build",
-    "build": "pnpm gen:types && tsup",
+    "build": "pnpm gen:types && tsup --format esm && tsup --format cjs",
     "gen:types": "node scripts/gen-spec-types.mjs",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"

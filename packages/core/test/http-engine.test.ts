@@ -815,8 +815,8 @@ describe("document export contract", () => {
     const capabilities = (version: string) => createHttpEngine("/api", {
       fetch: stubFetch(JSON.stringify({ version, editable: true, formats: ["hwpx"], exportFormats: ["hwp", "docx", "pdf"] }), { status: 200 }),
     }).capabilities();
-    expect((await capabilities("2.6.0")).exportFormats).toEqual(["pdf", "hwp"]);
-    expect(await capabilities("2.5.0")).not.toHaveProperty("exportFormats");
+    expect((await capabilities("2.7.0")).exportFormats).toEqual(["pdf", "hwp"]);
+    expect(await capabilities("2.6.0")).not.toHaveProperty("exportFormats");
     const missing = createHttpEngine("/api", { fetch: stubFetch(JSON.stringify({ error: { message: "not found" } }), { status: 404 }) });
     await expect(missing.exportDocument!(doc, "pdf")).rejects.toMatchObject({ code: "unavailable", message: expect.stringMatching(/Export is unsupported/) });
   });

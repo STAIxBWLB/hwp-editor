@@ -363,7 +363,7 @@ export interface CliEngine extends HwpEngine {
   paperBuild(request: PaperBuildRequest, call?: CliCallOptions): Promise<PaperBuildResult>;
   /** Blind-review scanning and copy generation require stable agent-hwp >= 2.6.0. */
   paperAnonymize(request: PaperAnonymizeRequest, call?: CliCallOptions): Promise<PaperAnonymizeResult>;
-  /** PDF and HWP export (`ahwp convert`) requires stable agent-hwp >= 2.6.0. */
+  /** PDF and HWP export (`ahwp convert`) requires stable agent-hwp >= 2.7.0. */
   exportDocument(document: DocumentHandle, format: ExportFormat, call?: CliCallOptions): Promise<ExportResult>;
 
   /**
