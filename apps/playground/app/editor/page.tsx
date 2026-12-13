@@ -39,6 +39,8 @@ export default function EditorPage() {
   const [fetchError, setFetchError] = useState<string | null>(null);
   /** Moves with each choice, so a slow read of an earlier one is dropped. */
   const choice = useRef({ document: 0, manuscript: 0 });
+  /** Reads that are running. A paper that arrives meanwhile was built from the earlier input. */
+  const reading = useRef(0);
 
   const downloadPaperMap = useCallback((map: PaperMapV1): void => {
     const name = (file?.name ?? "document").split(/[\\/]/).at(-1)?.replace(/\.(?:hwp|hwpx)$/i, "") || "document";
@@ -49,11 +51,14 @@ export default function EditorPage() {
   const open = useCallback(async <T,>(kind: "document" | "manuscript", read: () => Promise<T>, show: (value: T) => void): Promise<void> => {
     const turn = ++choice.current[kind];
     setFetchError(null);
+    reading.current += 1;
     try {
       const value = await read();
       if (turn === choice.current[kind]) show(value);
     } catch (error) {
       if (turn === choice.current[kind]) setFetchError(error instanceof Error ? error.message : String(error));
+    } finally {
+      reading.current -= 1;
     }
   }, []);
 
@@ -63,11 +68,7 @@ export default function EditorPage() {
       const res = await fetch(`/fixtures/${name}`);
       if (!res.ok) throw new Error(`fixture fetch failed: ${res.status}`);
       return new Uint8Array(await res.arrayBuffer());
-    }, data => {
-      // Again: a paper build that ended during the fetch cleared it.
-      setSelected(name);
-      setFile({ name, data });
-    });
+    }, data => setFile({ name, data }));
   }, [open]);
 
   const loadSeededManuscript = useCallback((): Promise<void> => open("manuscript", async () => {
@@ -99,6 +100,7 @@ export default function EditorPage() {
   }, [open]);
 
   const receivePaperBuild = useCallback((result: PaperBuildResult): void => {
+    if (reading.current > 0) return;
     const format = sniffDocumentFormat(result.document);
     if (format === null) {
       setFetchError("Paper build returned an unsupported document format.");

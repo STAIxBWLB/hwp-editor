@@ -117,8 +117,9 @@ describe.each([["en",en],["ko",ko]] as const)("image controls (%s)",(locale,mess
     // seed the selected-path state that a real file input holds after upload.
     Object.defineProperty(input,"value",{configurable:true,writable:true,value:"C:\\fakepath\\"+file.name});
     view.rerender(<HwpEditor engine={engine} file={{name:"replacement.hwpx",data:new Uint8Array([2])}} locale={locale} />);
-    await waitFor(()=>expect(input.value).toBe(""));
-    expect(screen.queryByText(file.name)).toBeNull();
+    // The effect clears the input at once and the name one render later.
+    await waitFor(()=>expect(screen.queryByText(file.name)).toBeNull());
+    expect(input.value).toBe("");
 
     fireEvent.change(input,{target:{files:[file]}});
     await screen.findByText(file.name);
