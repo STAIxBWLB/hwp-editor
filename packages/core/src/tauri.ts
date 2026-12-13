@@ -504,7 +504,8 @@ export function createTauriEngine(
       return decodePaperBuildResponse(await call<unknown>("hwped_paper_build", {
         template: ref(request.template), map, manuscript: request.manuscript, variant: request.variant,
         ...(assets.length === 0 ? {} : { assets: assets.map(({ name, data }) => ({ name, dataBase64: base64.encode(data) })) }),
-        ...(bibliography === undefined ? {} : { bibliography: { name: bibliography.name, dataBase64: base64.encode(bibliography.data) } }), ...scope(),
+        ...(bibliography === undefined ? {} : { bibliography: { name: bibliography.name, dataBase64: base64.encode(bibliography.data) } }),
+        ...(request.math === undefined ? {} : { math: request.math }), ...scope(),
       }));
     },
 

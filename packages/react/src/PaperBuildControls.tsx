@@ -9,7 +9,7 @@ import type {
   PaperHeader,
   PaperMapV1,
 } from "@hwp-editor/core";
-import { paperImageReferences, parsePaperFrontMatter, writePaperBody, writePaperFrontMatter } from "@hwp-editor/core";
+import { paperHasMath, paperImageReferences, parsePaperFrontMatter, writePaperBody, writePaperFrontMatter } from "@hwp-editor/core";
 import { ErrorLine } from "./ErrorLine.js";
 import { toEditorError } from "./errors.js";
 import { useHwpEditorContext } from "./context.js";
@@ -69,6 +69,7 @@ export function PaperBuildControls({
   const [bibliography, setBibliography] = useState<DocumentHandle | null>(null);
   const [session, setSession] = useState(0);
   const [variant, setVariant] = useState<"review" | "final">("final");
+  const [math, setMath] = useState(false);
   const [busy, setBusy] = useState(false);
   const [reading, setReading] = useState(0);
   const [buildResult, setBuildResult] = useState<PaperBuildResult | null>(null);
@@ -83,6 +84,7 @@ export function PaperBuildControls({
     setKeywordDrafts(keywordDraftsFrom(manuscript));
     setImages([]);
     setBibliography(null);
+    setMath(false);
     setSession(current => current + 1);
     setBuildResult(null);
     setError(null);
@@ -109,6 +111,12 @@ export function PaperBuildControls({
     ? t("paper.imageReferenceUnsupported")
     : references.names.length > 0 && !imagesSupported ? t("paper.imagesUnsupported")
       : missingImages.length > 0 ? t("paper.imagesMissing", { names: missingImages.join(", ") }) : "";
+
+  const body = parsed.value?.body ?? "";
+  const hasMath = useMemo(() => paperHasMath(body), [body]);
+  const mathSupported = capabilities?.paperFeatures?.includes("math") ?? false;
+  // The author turns this on. The engine pairs any two dollar signs, so a guess from the text could eat a price.
+  const mathOn = math && mathSupported;
 
   const commit = (nextSource: string): void => {
     synchronizedManuscript.current = nextSource;
@@ -190,7 +198,7 @@ export function PaperBuildControls({
     let result: PaperBuildResult;
     try {
       const assets = images.filter(image => references.names.includes(image.name));
-      result = await engine.paperBuild({ template, map, manuscript: source, variant, ...(assets.length === 0 ? {} : { assets }), ...(bibliography === null ? {} : { bibliography }) });
+      result = await engine.paperBuild({ template, map, manuscript: source, variant, ...(assets.length === 0 ? {} : { assets }), ...(bibliography === null ? {} : { bibliography }), ...(mathOn ? { math: "latex" as const } : {}) });
     } catch (cause) {
       if (generation.current === current) {
         setError(toEditorError(cause));
@@ -377,12 +385,21 @@ export function PaperBuildControls({
             </section>
           </section>
 
-          <PaperBodyEditor key={session} body={parsed.value?.body ?? ""} images={images} imagesSupported={imagesSupported}
+          <PaperBodyEditor key={session} body={body} images={images} imagesSupported={imagesSupported}
             referencedImages={references.names} onImagesChange={setImages}
             bibliography={bibliography} bibliographySupported={capabilities?.paperFeatures?.includes("bibliography") ?? false}
             onReading={change => setReading(count => count + change)}
             onBibliographyChange={next => { setBibliography(next); setBuildResult(null); }}
-            onBodyChange={body => { if (source !== null) commit(writePaperBody(source, body)); }} />
+            mathSupported={mathSupported} template={template} map={mapBuildable && status.supported ? map : null}
+            onEquation={() => setMath(true)}
+            onBodyChange={next => { if (source !== null) commit(writePaperBody(source, next)); }} />
+          {mathSupported && (
+            <label className="hwped-label">
+              <input type="checkbox" checked={math} onChange={event => { setMath(event.currentTarget.checked); setBuildResult(null); }} />
+              {" "}{t("paper.mathLabel")}
+            </label>
+          )}
+          {(mathOn || hasMath) && <p className="hwped-hint">{t(mathOn ? "paper.mathOn" : mathSupported ? "paper.mathOff" : "paper.mathUnsupported")}</p>}
           <p className="hwped-hint">{t("paper.sessionOnly")}</p>
           {onPaperManuscript !== undefined && source !== null && (
             <button type="button" className="hwped-btn" onClick={() => onPaperManuscript(source, images)}>

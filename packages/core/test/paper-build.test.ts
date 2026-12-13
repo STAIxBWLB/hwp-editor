@@ -5,6 +5,8 @@ import {
   paperFigureMarkdown,
   paperImageReferences,
   paperLabelIdValid,
+  paperEquationMarkdown,
+  paperHasMath,
   paperLabels,
   paperTableMarkdown,
   parsePaperBuildReport,
@@ -195,6 +197,24 @@ describe("paper captions and labels", () => {
     ]) expect(labels(text), text).toEqual([]);
     expect(paperLabels("![a](a.png){#fig:_a_.b} `x`")).toEqual(["fig:_a_.b"]);
     expect(paperLabels("> ".repeat(50_000) + "a")).toEqual([]);
+  });
+
+  it("finds math outside code and leaves literal dollars alone", () => {
+    for (const body of ["식 $x$ 본문", "값$x$은", "US$5-$10, $x$", "$x\ny$", "$$\nx\n$$", "| $a$ |\n| --- |\n", "# $H$", "![$x$](a.png) 뒤 $y$", "\\![$x$](a.png)", "`$a` $b$", "> ".repeat(50_000) + "$a$"]) {
+      expect(paperHasMath(body), body.slice(0, 20)).toBe(true);
+    }
+    for (const body of ["", "비용은 $5이다.", "US$5-$10", "$5-$10", "US$5, CA$10", "통화(US$, CA$)", "\\$5 and 6\\$", "$ x$", "$x $", "$x\\$", "`$x$`", "```\n$$x$$\n```", "$a\n\nb$", "![그림 $x$](a.png){#fig:a}", "앞 ![$x$](a.png) 뒤", "- ![$x$](a.png)", '![그림](a.png){#fig:a caption_en="Fig $x$"}']) {
+      expect(paperHasMath(body), body).toBe(false);
+    }
+  });
+
+  it("writes a labelled equation on one line and refuses LaTeX that would end it early", () => {
+    const line = paperEquationMarkdown(" a\n- b \\$ ", "e.1");
+    expect(line).toBe("$$a - b \\$$$ {#eq:e.1}");
+    expect(paperHasMath(line)).toBe(true);
+    expect(paperLabels(line)).toEqual(["eq:e.1"]);
+    for (const latex of ["", " \n", "a$b", "$$x$$", "x\\"]) expect(() => paperEquationMarkdown(latex, "a"), latex).toThrow(/Invalid equation/);
+    expect(() => paperEquationMarkdown("x", "한글")).toThrow(/label id/);
   });
 
   it("refuses input the engine would drop or read differently", () => {

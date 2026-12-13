@@ -237,7 +237,7 @@ function redactNames(text: string, names: readonly string[]): string {
 const WARNING_HEAD = /^ahwp: (?:warning|경고):\s*/u;
 
 /** The engine's own cause with host paths removed: its error line, or else its first line that is not a warning. */
-function engineCause(stderr: string, dir: string): string | undefined {
+export function engineCause(stderr: string, dir?: string): string | undefined {
   const firstLine = stderr.split(/\r?\n/u).find(line => line.trim() !== "" && !WARNING_HEAD.test(line)) ?? "";
   return engineErrorReason(stderr, dir)
     ?? (firstLine === "" ? undefined : withoutPaths(firstLine, dir).replace(/^ahwp: command failed:\s*/u, "").trim());
@@ -296,6 +296,7 @@ export function createPaperCommands(deps: PaperDependencies) {
         throw new HwpCliError("version", `Paper build requires agent-hwp >= ${PAPER_BUILD_MIN_VERSION}; upgrade HWP_EDITOR_BIN and retry.`);
       }
       if (request.variant !== "review" && request.variant !== "final") bad("Unknown paper build variant; select review or final and retry.");
+      if (request.math !== undefined && request.math !== "latex") bad("Unknown paper build math mode; use latex or leave it out, and retry.");
       const map = parsePaperMap(request.map);
       return deps.work(async dir => {
         const template = await deps.stage(dir, request.template);
@@ -315,7 +316,7 @@ export function createPaperCommands(deps: PaperDependencies) {
         const stdout = await deps.run([
           "paper", "build", "--template", template, "--map", mapFile,
           "--from", manuscriptFile, "-o", output, "--variant", request.variant,
-          "--root", dir, ...bibliographyArgs, "--report",
+          "--root", dir, ...bibliographyArgs, ...(request.math === undefined ? [] : ["--math", request.math]), "--report",
         ], call);
         const report = (() => {
           try { return parsePaperBuildReport(JSON.parse(stdout)); }

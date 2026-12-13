@@ -47,7 +47,7 @@ header:
 
 정확도는 다음과 같이 정의한다.
 
-$$A = \\frac{N_{correct}}{N_{total}}$$
+$$A = \frac{N_{correct}}{N_{total}}$$
 
 @tbl:result은 두 방법의 정확도를 비교한 결과이다.
 

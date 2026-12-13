@@ -78,6 +78,11 @@ export interface PaperBuildRequest {
   assets?: ImageAsset[];
   /** BibTeX or CSL-JSON file for `[@key]` citations. Needs `bibliography` in `Capabilities.paperFeatures`. */
   bibliography?: DocumentHandle;
+  /**
+   * Convert `$...$` and `$$...$$` in the body from LaTeX. Without it they stay literal text.
+   * Needs `math` in `Capabilities.paperFeatures`.
+   */
+  math?: "latex";
 }
 
 export interface PaperBuildResult {
@@ -313,12 +318,24 @@ export function paperImageReferences(manuscript: string): PaperImageReferences {
   return { names: [...names], unsupported: IMAGE_SYNTAX.test(rest) };
 }
 
+/**
+ * Whether the body seems to have math: `$...$` or `$$...$$` outside code and figure captions.
+ * For a hint only. The engine pairs dollar signs more loosely and turns a price range such as
+ * `US$5-$10` into an equation, so the author turns math on. As in Pandoc, no digit follows a
+ * closing dollar sign; a dollar sign right after a Latin letter is a currency.
+ */
+export function paperHasMath(body: string): boolean {
+  const text = (readableText(body) ?? body).replace(/(\{#fig:[A-Za-z0-9_.:-]+ caption_en=)"[^"\r\n]*"/g, "$1");
+  return text.split(/\n[ \t]*\n/).some(paragraph =>
+    /\$\$[^]+\$\$|(?<![A-Za-z$])\$(?![\s$])[^$]*(?<![\s$])\$(?!\d)/.test(paragraph.replace(/\\[^]/g, "\0")));
+}
+
 const LABEL_ID = /^[A-Za-z0-9_.:-]*[A-Za-z0-9]$/;
 export type PaperLabelKind = "fig" | "tbl" | "eq" | "sec";
 
-/** The token's Markdown, with code and raw HTML replaced by NUL: the engine reads no label there. */
+/** The token's Markdown, with code, raw HTML and images replaced by NUL: the engine reads no label or math there. */
 function withoutCode(token: Token): string {
-  if (token.type === "code" || token.type === "codespan" || token.type === "html") return "\0";
+  if (token.type === "code" || token.type === "codespan" || token.type === "html" || token.type === "image") return "\0";
   const children: Token[] = token.type === "list" ? token.items
     : token.type === "table" ? [...token.header, ...token.rows.flat()].flatMap(cell => cell.tokens)
     : "tokens" in token ? token.tokens ?? [] : [];
@@ -326,17 +343,22 @@ function withoutCode(token: Token): string {
   return text.includes("\0") ? text : token.raw;
 }
 
-/** Labels defined in the manuscript outside code, as `kind:id`, in document order without repeats. */
-export function paperLabels(manuscript: string): string[] {
-  let text: string;
+/** The manuscript without code, raw HTML and images, or null when it is nested too deep to read. */
+function readableText(manuscript: string): string | null {
   try {
     // A private instance, so options that a host sets on the shared `marked` do not apply.
-    text = new Marked().lexer(manuscript).map(withoutCode).join("");
+    return new Marked().lexer(manuscript).map(withoutCode).join("");
   } catch (error) {
     // marked recurses per quote or list level, and this runs while the author types.
-    if (error instanceof RangeError) return [];
+    if (error instanceof RangeError) return null;
     throw error;
   }
+}
+
+/** Labels defined in the manuscript outside code, as `kind:id`, in document order without repeats. */
+export function paperLabels(manuscript: string): string[] {
+  const text = readableText(manuscript);
+  if (text === null) return [];
   return [...new Set([...text.matchAll(/\{#((?:fig|tbl|eq|sec):[A-Za-z0-9_.:-]+)(?=[\s}])/g)].map(match => match[1]!))];
 }
 
@@ -366,6 +388,17 @@ export function paperFigureMarkdown(name: string, caption: PaperCaption): string
   if (!isImageAssetName(name)) throw new Error("Invalid paper image name; attach a PNG or JPEG image and select it.");
   if (/[`\r\n]/.test(caption.caption)) throw new Error("Invalid figure caption; remove backticks and line breaks.");
   return `![${caption.caption.replace(/[!-/:-@[-_{-~]/g, "\\$&")}](${name})${labelAttribute("fig", caption)}`;
+}
+
+/** Whether the LaTeX can stand between `$$` marks: not empty, no bare `$`, no trailing backslash. */
+export function paperEquationLatexValid(latex: string): boolean {
+  return latex.trim() !== "" && !/[$\\]/.test(latex.trim().replace(/\\[^]/g, ""));
+}
+
+/** A numbered display equation on one line: a line break could start a list or end the paragraph. */
+export function paperEquationMarkdown(latex: string, id: string): string {
+  if (!paperEquationLatexValid(latex)) throw new Error("Invalid equation; write LaTeX without dollar signs and without a trailing backslash.");
+  return `$$${latex.trim().replace(/\s*[\r\n]+\s*/g, " ")}$$ ${labelAttribute("eq", { caption: "", id })}`;
 }
 
 /** An empty 2 x 2 table with its caption line. The engine takes a table caption as literal text. */
