@@ -320,13 +320,14 @@ export function paperImageReferences(manuscript: string): PaperImageReferences {
 
 /**
  * Whether a build should convert math: the body has `$...$` or `$$...$$` outside code and figure captions.
- * The engine decides what is math. A wrong yes changes nothing there, a wrong no leaves
- * an equation as text, so an unclear body counts as yes.
+ * The engine pairs dollar signs more loosely, so a wrong yes turns a price range such as
+ * `US$5-$10` into an equation and loses the amount. As in Pandoc, no digit follows a closing
+ * dollar sign; a dollar sign right after a Latin letter is a currency.
  */
 export function paperHasMath(body: string): boolean {
   const text = (readableText(body) ?? body).replace(/(\{#fig:[A-Za-z0-9_.:-]+ caption_en=)"[^"\r\n]*"/g, "$1");
   return text.split(/\n[ \t]*\n/).some(paragraph =>
-    /\$\$[^]+\$\$|\$(?![\s$])[^$]*(?<![\s$])\$/.test(paragraph.replace(/\\[^]/g, "\0")));
+    /\$\$[^]+\$\$|(?<![A-Za-z$])\$(?![\s$])[^$]*(?<![\s$])\$(?!\d)/.test(paragraph.replace(/\\[^]/g, "\0")));
 }
 
 const LABEL_ID = /^[A-Za-z0-9_.:-]*[A-Za-z0-9]$/;
