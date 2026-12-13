@@ -52,11 +52,13 @@ async function toHandle(file: File) {
 <HwpEditor engine={engine} file={doc} />;
 ```
 
-The editor learns of another document only when its `file` changes. While the
-host still reads the picked file, a paper build of the open document can end and
-call `onPaperBuild`. A host that opens the built paper there (`setDoc`) must keep
-the order itself: give each pick a number and ignore the older result, or the
-later of the two replaces the other.
+The editor learns of another document or manuscript only when `file` or
+`paperManuscript` changes. While the host still reads a picked file, a paper build
+of the earlier input can end: the editor shows its report and calls `onPaperBuild`.
+A host that opens or downloads the built paper there must guard it itself. Count
+the reads that are running, for documents and manuscripts alike, and neither open
+nor download a paper that arrives while one is. The report stays on screen until
+the new input arrives.
 
 Notes:
 

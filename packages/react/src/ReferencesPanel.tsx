@@ -32,7 +32,7 @@ export function ReferencesPanel({ body, bibliography, supported, onChange, onIns
   // Read once in `attach`, so a file that reaches this line parses.
   const entries = useMemo(() => bibliography === null ? [] : bibliographyEntries(bibliography), [bibliography]);
   const refused = useMemo(() => bibliography === null ? [] : unsupportedCitationKeys(bibliography), [bibliography]);
-  const reserved = useMemo(() => bibliography === null ? [] : reservedCitationKeys(bibliography), [bibliography]);
+  const reserved = useMemo(() => new Set(bibliography === null ? [] : reservedCitationKeys(bibliography)), [bibliography]);
   // As a JSON string with its white space spelled out, so no two keys read the same.
   const quoted = refused.map(id => JSON.stringify(id).replace(/(?! )[\p{White_Space}\p{Cc}]/gu, space => `\\u${space.charCodeAt(0).toString(16).padStart(4, "0")}`));
   const needle = query.trim().toLowerCase();
@@ -88,7 +88,7 @@ export function ReferencesPanel({ body, bibliography, supported, onChange, onIns
         <input id={fileId} type="file" accept={BIBLIOGRAPHY_EXTENSIONS.join(",")} disabled={!supported}
           onChange={event => void attach(event)} />
         {!supported && <p className="hwped-hint">{t("paper.bibliographyUnsupported")}</p>}
-        {supported && bibliography === null && /\[@(?!(?:fig|tbl|eq|sec):)[^\s\]]/.test(body) && (
+        {supported && bibliography === null && /\[@(?!(?:fig|tbl|eq|sec):)[^\p{White_Space}\]]/u.test(body) && (
           <p className="hwped-hint" role="status">{t("paper.bibliographyMissing")}</p>
         )}
         {error !== null && <ErrorLine prefix={t("error.prefix.bibliography")} {...error} />}
@@ -107,7 +107,7 @@ export function ReferencesPanel({ body, bibliography, supported, onChange, onIns
             </p>
           )}
           {/* Valid characters alone would not make these entries citable. */}
-          {entries.length === 0 && refused.every(id => reserved.includes(id)) && (
+          {entries.length === 0 && refused.every(id => reserved.has(id)) && (
             <p className="hwped-hint" role="status">{t("paper.bibliographyReserved")}</p>
           )}
           {refused.length > 10 && (

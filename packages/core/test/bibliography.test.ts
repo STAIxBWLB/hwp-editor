@@ -75,6 +75,9 @@ text @Book { hong:2025 , title = {B} } @misc{같은키,
     const spaced = file("refs.bib", "@misc\u0085{a\u0085, title={A}}\n@misc{\u0085b\u00a0, title={B}}\n@misc{c\ufeff, title={C}}\n@misc{d\u0080, title={D}}");
     expect(bibliographyEntries(spaced)).toEqual([{ key: "a" }, { key: "b" }, { key: "c\ufeff" }]);
     expect(unsupportedCitationKeys(spaced)).toEqual(["d\u0080"]);
+    const inside = file("refs.bib", "@misc{fig:a, title={A}}\n@misc{a\u0085bc, title={B}}\n@misc{ d  e , title={C}}\n@misc{f\n, title={D}}");
+    expect(unsupportedCitationKeys(inside)).toEqual(["a\u0085bc", "d  e"]);
+    expect(bibliographyEntries(inside)).toEqual([{ key: "f" }]);
     const labels = file("refs.bib", "@misc{fig:a, title={A}}\n@misc{sec:b, title={B}}\n@misc{figure, title={C}}");
     expect(reservedCitationKeys(labels)).toEqual(["fig:a", "sec:b"]);
     expect(bibliographyEntries(labels)).toEqual([{ key: "figure" }]);

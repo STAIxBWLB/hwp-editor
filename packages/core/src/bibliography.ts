@@ -64,7 +64,7 @@ function bibtexEntryEnd(text: string, from: number): number {
   return text.length;
 }
 
-/** `unreadable` marks an id that the engine cannot read: a number that is not whole or over 64 bits, or a BibTeX key with a control character. */
+/** `unreadable` marks an id that the engine cannot read: a number that is not whole or over 64 bits, or a BibTeX key with white space or a control character in it. */
 type FileEntry = BibliographyEntry & { unreadable?: true };
 
 /** Whether a JSON number is spelled as an integer that fits an i64. */
@@ -83,11 +83,12 @@ function readEntries(file: DocumentHandle): FileEntry[] {
     // A directive has no key, so its body is skipped from its opening brace.
     // Any other type has the characters the engine's parser allows, such as the underscore of `@web_page`.
     // `\p{White_Space}`, not `\s`: the engine's parser ends a key at U+0085 and keeps U+FEFF in it.
-    const opening = /%[^\n]*|@(comment|string|preamble)\p{White_Space}*\{|@[^\p{White_Space}\p{Cc}@{}"#'(),=%\\~]+\p{White_Space}*\{\p{White_Space}*(?:([^\p{White_Space},}]*)\p{White_Space}*(?=[,}])|)/giu;
+    // The engine refuses white space inside a key, so such a key is read whole and named.
+    const opening = /%[^\n]*|@(comment|string|preamble)\p{White_Space}*\{|@[^\p{White_Space}\p{Cc}@{}"#'(),=%\\~]+\p{White_Space}*\{\p{White_Space}*(?:([^\p{White_Space},}]*(?:\p{White_Space}+[^\p{White_Space},}]+)*)\p{White_Space}*(?=[,}])|)/giu;
     for (let match = opening.exec(text); match !== null; match = opening.exec(text)) {
       const [all, directive, key] = match;
       if (all.startsWith("%")) continue;
-      if (key !== undefined) entries.push({ key, ...(/\p{Cc}/u.test(key) ? { unreadable: true } : {}) });
+      if (key !== undefined) entries.push({ key, ...(/[\p{Cc}\p{White_Space}]/u.test(key) ? { unreadable: true } : {}) });
       // The engine's parser ends a comment at its first closing brace, whatever was opened in it.
       opening.lastIndex = directive?.toLowerCase() === "comment"
         ? text.indexOf("}", opening.lastIndex) + 1 || text.length

@@ -870,6 +870,13 @@ describe("paper manuscript body", () => {
       target: { files: [image(name, new TextEncoder().encode(text))] },
     });
     expect(screen.getByText(en["paper.bibliographyMissing"])).toBeTruthy();
+    // U+FEFF is part of a key for the engine, and U+0085 is white space.
+    const typed = body().value;
+    fireEvent.change(body(), { target: { value: "See [@\u0085a].\n" } });
+    expect(screen.queryByText(en["paper.bibliographyMissing"])).toBeNull();
+    fireEvent.change(body(), { target: { value: "See [@\ufeffa].\n" } });
+    expect(screen.getByText(en["paper.bibliographyMissing"])).toBeTruthy();
+    fireEvent.change(body(), { target: { value: typed } });
     pick("refs.json", JSON.stringify([{ id: "kim2026", title: "Formatting" }, { id: "hong2025", title: "서식 자동화" }]));
     await waitFor(() => expect(picker().value).toBe("kim2026"));
     expect(screen.queryByText(en["paper.bibliographyMissing"])).toBeNull();
