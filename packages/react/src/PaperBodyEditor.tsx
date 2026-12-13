@@ -128,9 +128,15 @@ export function PaperBodyEditor({
   const [error, setError] = useState<ReturnType<typeof toEditorError> | null>(null);
   const selectedReference = labels.includes(reference) ? reference : labels[0] ?? "";
 
+  /** Ends the count of the running read once, whichever comes first: its end or the removal of this editor. */
+  const pending = useRef(false);
+  const endReading = (): void => {
+    if (pending.current) onReading(-1);
+    pending.current = false;
+  };
   useEffect(() => {
     mounted.current = true;
-    return () => { mounted.current = false; };
+    return () => { mounted.current = false; endReading(); };
   }, []);
   useLayoutEffect(() => {
     const cursor = nextCursor.current;
@@ -162,6 +168,7 @@ export function PaperBodyEditor({
     if (files.length === 0) return;
     setError(null);
     setReading(true);
+    pending.current = true;
     onReading(1);
     try {
       const next = [...images];
@@ -181,7 +188,7 @@ export function PaperBodyEditor({
       if (mounted.current) { setError(toEditorError(failure)); onError?.(failure); }
     } finally {
       input.value = "";
-      onReading(-1);
+      endReading();
       if (mounted.current) setReading(false);
     }
   };

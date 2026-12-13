@@ -7,7 +7,7 @@
  * editor immediately.
  */
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { ChangeEvent } from "react";
 import { createHttpEngine, parseVenueProfile, sniffDocumentFormat } from "@hwp-editor/core";
 import type { DocumentHandle, ImageAsset, PaperBuildResult, PaperMapV1 } from "@hwp-editor/core";
@@ -16,8 +16,8 @@ import "@hwp-editor/react/style.css";
 import venueProfile from "../../manuscripts/venue-profile-demo.json";
 
 const engine = createHttpEngine("/api/hwp-editor");
-/** The server's default request cap, checked before the file is read into memory. */
-const MAX_DOCUMENT_BYTES = 50 * 1024 * 1024;
+/** Under the server's default 50 MiB request cap, which also counts the multipart framing. Checked before the file is read into memory. */
+const MAX_DOCUMENT_BYTES = 49 * 1024 * 1024;
 const venueProfiles = [parseVenueProfile(venueProfile)];
 
 function download(name: string, data: BlobPart, type = "application/octet-stream"): void {
@@ -37,53 +37,66 @@ export default function EditorPage() {
   const [file, setFile] = useState<DocumentHandle | null>(null);
   const [paperManuscript, setPaperManuscript] = useState<string | null>(null);
   const [fetchError, setFetchError] = useState<string | null>(null);
+  /** Moves with each choice, so a slow read of an earlier one is dropped. */
+  const choice = useRef({ document: 0, manuscript: 0 });
 
   const downloadPaperMap = useCallback((map: PaperMapV1): void => {
     const name = (file?.name ?? "document").split(/[\\/]/).at(-1)?.replace(/\.(?:hwp|hwpx)$/i, "") || "document";
     download(`${name}.paper-map.json`, `${JSON.stringify(map, null, 2)}\n`, "application/json");
   }, [file]);
 
-  const loadSeededManuscript = useCallback(async (): Promise<void> => {
+  /** Show what `read` brings, unless a later choice of the same kind replaced it. What is open stays open until then. */
+  const open = useCallback(async <T,>(kind: "document" | "manuscript", read: () => Promise<T>, show: (value: T) => void): Promise<void> => {
+    const turn = ++choice.current[kind];
+    setFetchError(null);
     try {
-      const res = await fetch("/fixtures/paper-manuscript-demo.md");
-      if (!res.ok) throw new Error(`manuscript fetch failed: ${res.status}`);
-      setPaperManuscript(await res.text());
-      setFetchError(null);
+      const value = await read();
+      if (turn === choice.current[kind]) show(value);
     } catch (error) {
-      setFetchError(error instanceof Error ? error.message : String(error));
+      if (turn === choice.current[kind]) setFetchError(error instanceof Error ? error.message : String(error));
     }
   }, []);
+
+  const loadFixture = useCallback((name: string): Promise<void> => {
+    setSelected(name);
+    return open("document", async () => {
+      const res = await fetch(`/fixtures/${name}`);
+      if (!res.ok) throw new Error(`fixture fetch failed: ${res.status}`);
+      return new Uint8Array(await res.arrayBuffer());
+    }, data => {
+      // Again: a paper build that ended during the fetch cleared it.
+      setSelected(name);
+      setFile({ name, data });
+    });
+  }, [open]);
+
+  const loadSeededManuscript = useCallback((): Promise<void> => open("manuscript", async () => {
+    const res = await fetch("/fixtures/paper-manuscript-demo.md");
+    if (!res.ok) throw new Error(`manuscript fetch failed: ${res.status}`);
+    return res.text();
+  }, setPaperManuscript), [open]);
 
   const loadManuscriptFile = useCallback(async (event: ChangeEvent<HTMLInputElement>): Promise<void> => {
     const input = event.currentTarget;
     const selectedFile = input.files?.[0];
     if (selectedFile === undefined) return;
-    try {
-      setPaperManuscript(await selectedFile.text());
-      setFetchError(null);
-    } catch (error) {
-      setFetchError(error instanceof Error ? error.message : String(error));
-    } finally {
-      input.value = "";
-    }
-  }, []);
+    await open("manuscript", () => selectedFile.text(), setPaperManuscript);
+    input.value = "";
+  }, [open]);
 
   const openDocument = useCallback(async (event: ChangeEvent<HTMLInputElement>): Promise<void> => {
     const input = event.currentTarget;
     const selectedFile = input.files?.[0];
     if (selectedFile === undefined) return;
-    try {
-      if (selectedFile.size > MAX_DOCUMENT_BYTES) throw new Error("This document is larger than 50 MiB, which the server refuses; choose a smaller one.");
-      const data = new Uint8Array(await selectedFile.arrayBuffer());
-      setFile({ name: selectedFile.name, data });
-      setSelected("");
-      setFetchError(null);
-    } catch (error) {
-      setFetchError(error instanceof Error ? error.message : String(error));
-    } finally {
-      input.value = "";
+    setSelected("");
+    if (selectedFile.size > MAX_DOCUMENT_BYTES) {
+      choice.current.document += 1;
+      setFetchError("This document is larger than 49 MiB, which leaves no room in the server's 50 MiB request limit; choose a smaller one.");
+    } else {
+      await open("document", () => selectedFile.arrayBuffer(), data => setFile({ name: selectedFile.name, data: new Uint8Array(data) }));
     }
-  }, []);
+    input.value = "";
+  }, [open]);
 
   const receivePaperBuild = useCallback((result: PaperBuildResult): void => {
     const format = sniffDocumentFormat(result.document);
@@ -115,33 +128,11 @@ export default function EditorPage() {
       .then((body: { fixtures?: string[] }) => {
         const list = body.fixtures ?? [];
         setFixtures(list);
-        setSelected((current) => (current === "" ? (list[0] ?? "") : current));
+        // Only until a document is chosen, or the default would replace a local file that is still being read.
+        if (choice.current.document === 0 && list[0] !== undefined) void loadFixture(list[0]);
       })
       .catch(() => setFixtures([]));
-  }, []);
-
-  useEffect(() => {
-    if (selected === "") return;
-    let cancelled = false;
-    void (async () => {
-      try {
-        const res = await fetch(`/fixtures/${selected}`);
-        if (!res.ok) throw new Error(`fixture fetch failed: ${res.status}`);
-        const data = new Uint8Array(await res.arrayBuffer());
-        if (!cancelled) {
-          setFile({ name: selected, data });
-          setFetchError(null);
-        }
-      } catch (error) {
-        if (!cancelled) {
-          setFetchError(error instanceof Error ? error.message : String(error));
-        }
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [selected]);
+  }, [loadFixture]);
 
   return (
     <main style={{ display: "flex", flexDirection: "column", height: "100vh" }}>
@@ -152,7 +143,11 @@ export default function EditorPage() {
           <select
             aria-label="fixture"
             value={selected}
-            onChange={(e) => setSelected(e.target.value)}
+            onChange={(e) => {
+              if (e.target.value !== "") { void loadFixture(e.target.value); return; }
+              choice.current.document += 1;
+              setSelected("");
+            }}
           >
             {fixtures.length === 0
               ? <option value="">(none — run pnpm seed)</option>

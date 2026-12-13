@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bibliographyEntries, MAX_BIBLIOGRAPHY_BYTES, supportedPaperFeatures, validateBibliography } from "../src/bibliography.js";
+import { bibliographyEntries, citationKeySupported, MAX_BIBLIOGRAPHY_BYTES, supportedPaperFeatures, unsupportedCitationKeys, validateBibliography } from "../src/bibliography.js";
 
 const file = (name: string, text: string) => ({ name, data: new TextEncoder().encode(text) });
 
@@ -45,6 +45,34 @@ text @Book { hong:2025 , title = {B} } @misc{같은키,
     expect(() => bibliographyEntries(file("refs.json", "{"))).toThrow(/not valid JSON/);
     expect(() => bibliographyEntries(file("refs.json", "[1]"))).toThrow(/not CSL-JSON/);
     expect(() => bibliographyEntries({ name: "refs.bib", data: new Uint8Array([0xff, 0xfe]) })).toThrow(/not UTF-8/);
+  });
+
+  it("tells the keys agent-hwp 2.7.0 refuses from the ones it cites", () => {
+    for (const key of ["a b", "a;b", "a]b", "a.", "a~", "", "price$2026", "tag<1", "a,b", "a\u0085b"]) expect(citationKeySupported(key), key).toBe(false);
+    for (const key of ["12", "http://x.org/1", "홍길동2026", "key.~2024~.rev", "_a-b:c#d%e+f?g&h"]) expect(citationKeySupported(key), key).toBe(true);
+    // The engine checks every item, so those the picker leaves out are named too.
+    const mixed = file("refs.json", JSON.stringify([{ id: "ok" }, { id: "fig:a b" }, { id: "fig:a" }, { title: "no id" }, { id: "a." }, { id: "a." }]));
+    expect(bibliographyEntries(mixed).map(entry => entry.key)).toEqual(["ok", "a."]);
+    expect(unsupportedCitationKeys(mixed)).toEqual(["fig:a b", "", "a."]);
+  });
+
+  it("names BibTeX keys with parentheses and numeric ids that cannot be read as written", () => {
+    expect(unsupportedCitationKeys(file("refs.bib", "@misc{a(b), title = {A}}\n@misc{ok, title = {B}}"))).toEqual(["a(b)"]);
+    // A quotation mark in a comment opens no value, and a percent sign in a value opens no comment.
+    expect(unsupportedCitationKeys(file("refs.bib", '@misc{a, % 12" display }\n title = {50% "x}, note = "5% {y}"}\n@misc{b., title = {B}}'))).toEqual(["b."]);
+    expect(unsupportedCitationKeys(file("refs.bib", "@web_page{bad., title={A}}\n@book_section{ok, title={B}}"))).toEqual(["bad."]);
+    // A comment ends at its first closing brace.
+    expect(unsupportedCitationKeys(file("refs.bib", "@comment{an opening brace: { }\n@misc{real, title={T}}\n@misc{bad., title={B}}"))).toEqual(["bad."]);
+    // The value of a directive is never read as a key.
+    expect(unsupportedCitationKeys(file("refs.bib", '@string{pub="ACM(UK), Ltd."}\n@Preamble{"a(b), c"}\n@misc{real, title={T}}\n@misc{bad., title={T}}'))).toEqual(["bad."]);
+    expect(unsupportedCitationKeys(file("refs.bib", "@misc{, title = {A}}\n@misc{ok, title = {B}}"))).toEqual([""]);
+    const ids = file("refs.json", '[{"id":1.5},{"id" : 1.0},{"id":1e0},{"id":9223372036854775808},{"id":{"id":8}},{"id":7},{"id":9007199254740993,"title":"a \\"id\\":5"},{"id":"1.0"}]');
+    expect(unsupportedCitationKeys(ids)).toEqual(["1.5", "1.0", "1e0", "9223372036854775808", ""]);
+    expect(bibliographyEntries(ids)).toEqual([{ key: "7" }, { key: "9007199254740993", title: 'a "id":5' }, { key: "1.0" }]);
+    // An escaped member name is still `id`, and a string that looks like a number is a string.
+    expect(bibliographyEntries(file("refs.json", '{"\\u0069d":42,"id2":1.0}'))).toEqual([{ key: "42" }]);
+    expect(unsupportedCitationKeys(file("refs.json", '[{"id":"{number} 42"},{"id":42}]'))).toEqual(["{number} 42"]);
+    expect(() => unsupportedCitationKeys(file("refs.json", "[[]]"))).toThrow(/not CSL-JSON/);
   });
 
   it("offers only known, advertised features on a stable 2.7.0 engine", () => {

@@ -313,3 +313,73 @@ test("lints the camera-ready paper and its blind-review copy clean against a ven
   await lint("review");
   await expect(lintPanel.getByText(en["lint.clean"], { exact: true })).toBeVisible();
 });
+
+test("keeps the open document, its edits and the paper options until the next fixture is read", async ({ page }) => {
+  // Routed from the start, so the browser cache never answers a later read.
+  await page.route("**/fixtures/**", route => route.continue());
+  await page.goto("/editor");
+  const fixture = page.getByLabel("fixture", { exact: true });
+  const title = page.locator(".hwped-title");
+  await fixture.selectOption("paper-template-demo.hwpx");
+  await expect(title).toHaveText("paper-template-demo.hwpx");
+  const pageView = page.getByRole("button", { name: en["page.label"]({ page: 1 }), exact: true });
+  await expect(pageView).toBeVisible({ timeout: 30_000 });
+  const box = await pageView.boundingBox();
+  if (box === null) throw new Error("page has no box");
+  await pageView.click({ position: { x: box.width / 2, y: 20 } });
+  await page.getByLabel(en["segment.replaceLabel"], { exact: true }).fill("Edited");
+  await page.getByRole("button", { name: en["segment.replaceSubmit"], exact: true }).click();
+  const pending = page.getByLabel(en["toolbar.pendingEdits"]({ count: 1 }), { exact: true });
+  await expect(pending).toBeVisible();
+  await page.getByRole("tab", { name: en["tabs.paper"], exact: true }).click();
+  const panel = page.getByRole("region", { name: en["paper.panelAria"], exact: true });
+  await panel.getByRole("button", { name: en["paper.inspect"], exact: true }).click();
+  await page.getByRole("button", { name: "Load seeded manuscript", exact: true }).click();
+  const build = panel.getByRole("button", { name: en["paper.build"], exact: true });
+  await expect(build).toBeEnabled();
+  const variant = panel.getByLabel(en["paper.variantLabel"], { exact: true });
+  await variant.selectOption("review");
+
+  const hold = async (status?: number): Promise<() => void> => {
+    let release!: () => void;
+    const held = new Promise<void>(done => { release = done; });
+    await page.route("**/fixtures/template-demo.hwpx", async route => {
+      await held;
+      await (status === undefined ? route.continue() : route.fulfill({ status }));
+    }, { times: 1 });
+    return release;
+  };
+  const fail = await hold(404);
+  await fixture.selectOption("template-demo.hwpx");
+  await expect(pending).toBeVisible();
+  fail();
+  await expect(page.getByText(/fixture fetch failed: 404/)).toBeVisible();
+  await expect(pending).toBeVisible();
+  await expect(title).toHaveText("paper-template-demo.hwpx");
+  await expect(variant).toHaveValue("review");
+  await expect(build).toBeEnabled();
+
+  // A slow fixture never opens once another choice was made, a refused file included.
+  for (const [choose, opened] of [
+    [() => fixture.selectOption("styles-demo.hwpx"), "styles-demo.hwpx"],
+    [() => page.getByLabel("Document (.hwp, .hwpx):").setInputFiles({ name: "big.hwpx", mimeType: "", buffer: Buffer.alloc(49 * 1024 * 1024 + 1) }), "official-demo.hwpx"],
+  ] as const) {
+    await fixture.selectOption("official-demo.hwpx");
+    await expect(title).toHaveText("official-demo.hwpx");
+    const release = await hold();
+    await fixture.selectOption("template-demo.hwpx");
+    await choose();
+    await expect(title).toHaveText(opened);
+    const arrived = page.waitForResponse("**/fixtures/template-demo.hwpx");
+    let reads = 0;
+    const count = (request: { url(): string }): void => { if (request.url().endsWith("/read")) reads += 1; };
+    page.on("request", count);
+    release();
+    await (await arrived).finished();
+    await page.evaluate(() => new Promise(done => setTimeout(done, 500)));
+    page.off("request", count);
+    expect(reads).toBe(0);
+    await expect(title).toHaveText(opened);
+  }
+  await expect(page.getByText(/larger than 49 MiB/)).toBeVisible();
+});

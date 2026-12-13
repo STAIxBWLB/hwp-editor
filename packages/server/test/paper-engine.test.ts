@@ -604,16 +604,11 @@ describe("document export", () => {
   it("refuses an unknown, missing or repeated format before the engine starts", async () => {
     const { bin, log } = createFakeBin({ version: "2.7.0", convert: { output: pdf } });
     const handler = createHwpEditorHandler({ bin, sessions: false });
-    for (const fields of [{ format: "docx" }, { format: "../x" }, {}]) {
+    for (const fields of [{ format: "docx" }, { format: "../x" }, {}, { format: ["pdf", "hwp"] }]) {
       const response = await post(handler, fields);
       expect(response.status).toBe(400);
       expect((await response.json()).error.message).toMatch(/"pdf" or "hwp"/);
     }
-    const form = new FormData();
-    form.append("file", new File([document.data as BlobPart], document.name));
-    form.append("format", "pdf");
-    form.append("format", "hwp");
-    expect((await handler(new Request(`${base}/export`, { method: "POST", body: form }))).status).toBe(400);
     await expect(createCliEngine({ bin }).exportDocument(document, "docx" as never)).rejects.toMatchObject({ reason: "bad_request" });
     expect(log()).not.toContain("convert");
   });
@@ -708,7 +703,10 @@ describe("venue lint", () => {
     for (const [extra, message] of [
       [{ variant: undefined }, /both fields/], [{ variant: "draft" }, /both fields/], [{ venue: undefined }, /both fields/],
       [{ venue: "{" }, /valid JSON/], [{ venue: JSON.stringify({ ...venue, page_limt: 3 }) }, /profile\.page_limt/],
-      [{ map: "{}" }, /"map" is invalid/], [{ venue: undefined, variant: undefined, map: JSON.stringify(map) }, /both fields/],
+      [{ map: "{}" }, /"map" is invalid/], [{ map: "" }, /field "map" must be one non-empty string/], [{ venue: "" }, /field "venue" must be/],
+      [{ venue: [form.venue, form.venue] }, /field "venue" must be one/], [{ variant: ["review", "final"] }, /field "variant" must be one/],
+      [{ map: [JSON.stringify(map), JSON.stringify(map)] }, /field "map" must be one/],
+      [{ map: { name: "map.json", data: new TextEncoder().encode(JSON.stringify(map)) } }, /field "map" must be one non-empty string/], [{ venue: undefined, variant: undefined, map: JSON.stringify(map) }, /both fields/],
     ] as const) {
       const response = await handler(multipartRequest(`${base}/lint`, { ...form, ...extra } as never));
       expect(response.status).toBe(400);

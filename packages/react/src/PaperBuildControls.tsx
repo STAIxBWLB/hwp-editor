@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { JSX } from "react";
 import type {
   DocumentHandle,
@@ -60,7 +60,7 @@ export function PaperBuildControls({
   onPaperBuild,
   onPaperManuscript,
 }: PaperBuildControlsProps): JSX.Element | null {
-  const { engine, capabilities, onError, t, store } = useHwpEditorContext();
+  const { engine, capabilities, onError, t, store, loadEpoch, loadSettled, loadInFlight } = useHwpEditorContext();
   const status = paperBuildStatus(engine, capabilities);
   const idPrefix = useId();
   const [source, setSource] = useState<string | null>(manuscript);
@@ -71,29 +71,47 @@ export function PaperBuildControls({
   const [variant, setVariant] = useState<"review" | "final">("final");
   const [math, setMath] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [outdated, setOutdated] = useState(false);
   const [reading, setReading] = useState(0);
   const [buildResult, setBuildResult] = useState<PaperBuildResult | null>(null);
   const [error, setError] = useState<ReturnType<typeof toEditorError> | null>(null);
-  const synchronizedManuscript = useRef(manuscript);
+  const [seenManuscript, setSeenManuscript] = useState(manuscript);
   const generation = useRef(0);
 
-  useEffect(() => {
-    if (manuscript === synchronizedManuscript.current) return;
-    synchronizedManuscript.current = manuscript;
-    setSource(manuscript);
-    setKeywordDrafts(keywordDraftsFrom(manuscript));
-    setImages([]);
-    setBibliography(null);
-    setMath(false);
-    setSession(current => current + 1);
-    setBuildResult(null);
-    setError(null);
-  }, [manuscript]);
-  useEffect(() => {
-    generation.current += 1;
-    setBusy(false);
-  }, [template]);
+  // While rendering, not in an effect: Build is never on screen with the draft of a manuscript the host has replaced.
+  if (seenManuscript !== manuscript) {
+    setSeenManuscript(manuscript);
+    // An edit made here comes back as the same text.
+    if (manuscript !== source) {
+      setSource(manuscript);
+      setKeywordDrafts(keywordDraftsFrom(manuscript));
+      setImages([]);
+      setBibliography(null);
+      setMath(false);
+      setSession(current => current + 1);
+      setBuildResult(null);
+      setOutdated(false);
+      setError(null);
+    }
+  }
+  // A file picked for a replaced manuscript can be read right after the commit, before its form is cleaned up.
+  const committedSession = useRef(session);
+  useLayoutEffect(() => { committedSession.current = session; }, [session]);
   useEffect(() => () => { generation.current += 1; }, []);
+  // A removed panel is told here, before the effect above. A panel that Suspense hides is told too, and shown again later.
+  // The render asked for here runs after the passive effects of the commit that shows the panel, so a waiting build
+  // reaches the callbacks and the load of that commit.
+  const shown = useRef(true);
+  const resume = useRef<() => void>(() => {});
+  const [reveals, setReveals] = useState(0);
+  useLayoutEffect(() => {
+    if (!shown.current) setReveals(count => count + 1);
+    return () => { shown.current = false; };
+  }, []);
+  useEffect(() => {
+    shown.current = true;
+    resume.current();
+  }, [reveals]);
 
   const parsed = useMemo(() => {
     if (source === null) return { value: null, error: null };
@@ -118,8 +136,21 @@ export function PaperBuildControls({
   // The author turns this on. The engine pairs any two dollar signs, so a guess from the text could eat a price.
   const mathOn = math && mathSupported;
 
+  /** Drop the running build and say so, so its result never stands for what is on screen. */
+  const retireBuild = (): void => {
+    generation.current += 1;
+    setBusy(false);
+    if (busy) setOutdated(true);
+  };
+  // `busy` is read, not watched: a build that starts or ends changes no input.
+  // `loadEpoch()`, not `loadInFlight`: a load that fails at once never renders as in flight.
+  // In the commit, so a build that ends or starts right after it is judged by the inputs on screen.
+  // Suspense runs the effect again when it shows the panel, so a build of these same inputs stays.
+  const inputs = useMemo(() => ({}), [template, map, source, images, bibliography, variant, mathOn, loadEpoch()]);
+  const builtInputs = useRef<object | null>(null);
+  useLayoutEffect(() => { if (builtInputs.current !== inputs) retireBuild(); }, [inputs]);
+
   const commit = (nextSource: string): void => {
-    synchronizedManuscript.current = nextSource;
     setSource(nextSource);
     onManuscriptChange?.(nextSource);
     setBuildResult(null);
@@ -191,27 +222,33 @@ export function PaperBuildControls({
       !status.supported || onPaperBuild === undefined || template === null || map === null ||
       !mapBuildable || source === null || parsed.value === null || imageProblem !== "" || engine.paperBuild === undefined
     ) return;
-    const current = ++generation.current;
-    setBusy(true);
+    setOutdated(false);
     setBuildResult(null);
     setError(null);
-    let result: PaperBuildResult;
+    if (!loadSettled()) {
+      setError(toEditorError(new Error(t("error.loadingReplacement"))));
+      return;
+    }
+    const current = ++generation.current;
+    builtInputs.current = inputs;
+    const epoch = loadEpoch();
+    setBusy(true);
+    let deliver: () => void;
     try {
       const assets = images.filter(image => references.names.includes(image.name));
-      result = await engine.paperBuild({ template, map, manuscript: source, variant, ...(assets.length === 0 ? {} : { assets }), ...(bibliography === null ? {} : { bibliography }), ...(mathOn ? { math: "latex" as const } : {}) });
+      const result = await engine.paperBuild({ template, map, manuscript: source, variant, ...(assets.length === 0 ? {} : { assets }), ...(bibliography === null ? {} : { bibliography }), ...(mathOn ? { math: "latex" as const } : {}) });
+      deliver = () => { setBuildResult(result); onPaperBuild(result, map); };
     } catch (cause) {
-      if (generation.current === current) {
-        setError(toEditorError(cause));
-        onError?.(cause);
-      }
-      return;
-    } finally {
-      if (generation.current === current) setBusy(false);
+      deliver = () => { setError(toEditorError(cause)); onError?.(cause); };
     }
-    if (generation.current === current && store.getState().document === template) {
-      setBuildResult(result);
-      onPaperBuild(result, map);
-    }
+    if (generation.current !== current) return;
+    // Hidden: deliver when it is shown again. Removed: that never comes, and neither does the result.
+    if (!shown.current) await new Promise<void>(done => { resume.current = done; });
+    if (generation.current !== current) return;
+    setBusy(false);
+    // The host can choose another file before this component renders again.
+    if (loadEpoch() !== epoch || store.getState().document !== template) setOutdated(true);
+    else deliver();
   };
 
   const frontMatter = parsed.value?.frontMatter;
@@ -234,10 +271,10 @@ export function PaperBuildControls({
   const statusMessage = !status.supported
     ? paperBuildStatusReason(t, status)
     : callbackMissing ? t("paper.buildHostMissing") : "";
-  const disabled = busy || reading > 0 || !status.supported || callbackMissing || template === null || map === null ||
+  const disabled = busy || reading > 0 || loadInFlight || !status.supported || callbackMissing || template === null || map === null ||
     !mapBuildable || source === null || parsed.value === null || imageProblem !== "";
 
-  if (map === null && source === null && buildResult === null) return null;
+  if (map === null && source === null && buildResult === null && !outdated) return null;
 
   return (
     <section className="hwped-paper-build" aria-label={t("paper.buildSection")}>
@@ -386,10 +423,14 @@ export function PaperBuildControls({
           </section>
 
           <PaperBodyEditor key={session} body={body} images={images} imagesSupported={imagesSupported}
-            referencedImages={references.names} onImagesChange={setImages}
+            referencedImages={references.names} onImagesChange={next => { if (committedSession.current === session) setImages(next); }}
             bibliography={bibliography} bibliographySupported={capabilities?.paperFeatures?.includes("bibliography") ?? false}
-            onReading={change => setReading(count => count + change)}
-            onBibliographyChange={next => { setBibliography(next); setBuildResult(null); }}
+            onReading={change => {
+              // The picked file replaces an input once it is read; a build that ends first must not be delivered.
+              if (change > 0) retireBuild();
+              setReading(count => count + change);
+            }}
+            onBibliographyChange={next => { if (committedSession.current === session) { setBibliography(next); setBuildResult(null); } }}
             mathSupported={mathSupported} template={template} map={mapBuildable && status.supported ? map : null}
             onEquation={() => setMath(true)}
             onBodyChange={next => { if (source !== null) commit(writePaperBody(source, next)); }} />
@@ -419,11 +460,13 @@ export function PaperBuildControls({
             </select>
           </div>
           {imageProblem !== "" && <p className="hwped-hint" role="status">{imageProblem}</p>}
+          {loadInFlight && <p className="hwped-hint" role="status">{t("error.loadingReplacement")}</p>}
           <button type="button" className="hwped-btn hwped-btn-primary" disabled={disabled} onClick={() => void build()}>
             {busy ? t("paper.building") : t("paper.build")}
           </button>
         </>
       )}
+      {outdated && <p className="hwped-hint" role="status">{t("paper.buildOutdated")}</p>}
       {report !== undefined && (
         <section aria-label={t("paper.buildReport")}>
           <h4>{t("paper.buildReport")}</h4>

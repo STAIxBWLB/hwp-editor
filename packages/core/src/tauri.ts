@@ -46,14 +46,14 @@ import type { DocumentSpecV2 } from "./generated/document-spec-v2.js";
 import type { TemplateDataV1, TemplateSpecV1 } from "./spec.js";
 import type { LintProfile } from "./templates.js";
 import { lintOptions, type VenueLint } from "./venue.js";
-import { parseEmbeddedTemplates, parseFillReport, parseLintReport, parseTemplateInputs, parseTemplateMethods, parseTemplateReport, reportObject, reportString } from "./templates.js";
+import { parseEmbeddedTemplates, parseFillReport, parseLintReport, parseTemplateInputs, parseTemplateMethods, parseTemplateReport, capabilitiesObject, reportObject, reportString } from "./templates.js";
 import { MAX_PAPER_IMAGES, validateImageAssets } from "./assets.js";
 import { parsePaperMap, parsePaperMethods } from "./paper.js";
 import { PAPER_BUILD_MIN_VERSION, paperBuildVersionSupported } from "./paper-build.js";
 import { normalizePaperNames, paperAnonymizeVersionSupported, PAPER_ANONYMIZE_MIN_VERSION } from "./paper-anonymize.js";
 import type { PaperBuildRequest } from "./paper-build.js";
 import type { PaperAnonymizeRequest } from "./paper-anonymize.js";
-import { EXPORT_MIN_VERSION, supportedExportFormats } from "./export.js";
+import { EXPORT_MIN_VERSION, requireExportFormat, supportedExportFormats } from "./export.js";
 import { supportedPaperFeatures, validateBibliography } from "./bibliography.js";
 import { parseEditReport, sanitizeEditReport, refusalCodesSupported } from "./edit-report.js";
 import type { EditReport } from "./edit-report.js";
@@ -411,24 +411,27 @@ export function createTauriEngine(
   }
 
   async function capabilities(): Promise<Capabilities> {
-    const raw = reportObject(await call<unknown>("hwped_capabilities", {}), "capabilities");
+    const raw = capabilitiesObject(await call<unknown>("hwped_capabilities", {}));
+    // Any other type is no version, so it passes no floor.
+    const version = typeof raw.version === "string" ? raw.version : "";
     const methods = raw.templateMethods === undefined ? [] : parseTemplateMethods(raw.templateMethods);
     const paperMethods = raw.paperMethods === undefined ? [] : parsePaperMethods(raw.paperMethods);
     const { formBindings, editOps, paperImages, paperFeatures: rawPaperFeatures, styles, exportFormats: rawExportFormats, ...rest } = raw as unknown as Capabilities;
     delete rest.paperMethods;
-    const exportFormats = supportedExportFormats(rawExportFormats, String(raw.version));
-    const paperFeatures = supportedPaperFeatures(rawPaperFeatures, String(raw.version));
+    const exportFormats = supportedExportFormats(rawExportFormats, version);
+    const paperFeatures = supportedPaperFeatures(rawPaperFeatures, version);
     // This client has no image-byte Tauri edit command, even if a host claims one.
     delete rest.imageAssets;
     return {
       ...rest,
+      version,
       templateMethods: methods,
       paperMethods: paperMethods.filter(method => method === "inspect"
         ? true
         : method === "build"
-          ? paperBuildVersionSupported(String(raw.version))
-          : paperAnonymizeVersionSupported(String(raw.version))),
-      ...(formBindings === "v1" && formBindingSupported(raw.version as string) ? { formBindings: "v1" as const } : {}),
+          ? paperBuildVersionSupported(version)
+          : paperAnonymizeVersionSupported(version)),
+      ...(formBindings === "v1" && formBindingSupported(version) ? { formBindings: "v1" as const } : {}),
       ...(paperImages === "v1" ? { paperImages: "v1" as const } : {}),
       ...(paperFeatures.length > 0 ? { paperFeatures } : {}),
       ...(exportFormats.length > 0 ? { exportFormats } : {}),
@@ -521,7 +524,10 @@ export function createTauriEngine(
 
     async exportDocument(document, format) {
       assertExportFormat(format);
-      return decodeExportResponse(await call<unknown>("hwped_export", { document: ref(document), format, ...scope() }), format);
+      // Resolved now: `pathOf` can name another file once the capabilities have been read.
+      const args = { document: ref(document), format, ...scope() };
+      await requireExportFormat(capabilities, format, "hwped_capabilities", `upgrade the host to agent-hwp ${EXPORT_MIN_VERSION} export support`);
+      return decodeExportResponse(await call<unknown>("hwped_export", args), format);
     },
 
     async render(document, options: RenderOptions = {}) {

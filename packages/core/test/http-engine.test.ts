@@ -541,6 +541,12 @@ describe("HTTP present layout validation", () => {
 
 
 describe("combined HTTP capabilities", () => {
+  it("names the capabilities call, not a template contract, when the host answers with no object", async () => {
+    const error = await createHttpEngine("/api", { fetch: stubFetch("null", { status: 200 }) }).capabilities().then(() => null, reason => reason as Error);
+    expect(error?.message).toMatch(/capabilities response is not an object; check that the host implements/);
+    expect(error?.message).not.toMatch(/template/);
+  });
+
   it.each(["v1", "v2", undefined])("normalizes template methods and image assets %s together", async imageAssets => {
     const engine = createHttpEngine("/api", { fetch: stubFetch(JSON.stringify({
       version: "1.4.0", editable: true, editOps: "v1", formats: ["hwpx"],
@@ -783,14 +789,29 @@ describe("document export contract", () => {
   const pdf = new TextEncoder().encode("%PDF-1.4");
   const body = { name: "doc.pdf", dataBase64: Buffer.from(pdf).toString("base64"), warnings: ["font_substituted"] };
 
+  const exportHost = (version: unknown, convert: (target: string, init: RequestInit) => Response) => createHttpEngine("/api", {
+    fetch: (async (target: string, init: RequestInit) => target.endsWith("/capabilities")
+      ? new Response(JSON.stringify({ version, editable: true, formats: ["hwpx"], exportFormats: ["pdf"] }))
+      : convert(target, init)) as unknown as typeof fetch,
+  });
+
+  it("refuses before the conversion when the host is too old or does not offer the format", async () => {
+    const convert = vi.fn(() => new Response(JSON.stringify(body)));
+    await expect(exportHost("2.6.0", convert).exportDocument!(doc, "pdf")).rejects.toMatchObject({
+      code: "unavailable", message: expect.stringMatching(/PDF export \(agent-hwp 2\.6\.0\); upgrade it to agent-hwp 2\.7\.0/),
+    });
+    await expect(exportHost("2.7.0", convert).exportDocument!(doc, "hwp")).rejects.toMatchObject({ code: "unavailable" });
+    expect(convert).not.toHaveBeenCalled();
+  });
+
   it("sends the document and format, then decodes the bytes and warnings", async () => {
     let url = "";
     let form: FormData | undefined;
-    const engine = createHttpEngine("/api", { fetch: ((target: string, init: RequestInit) => {
+    const engine = exportHost("2.7.0", (target, init) => {
       url = target;
       form = init.body as FormData;
-      return Promise.resolve(new Response(JSON.stringify(body)));
-    }) as unknown as typeof fetch });
+      return new Response(JSON.stringify(body));
+    });
     const result = await engine.exportDocument!(doc, "pdf");
     expect(url).toBe("/api/export");
     expect(form?.get("file")).toBeInstanceOf(File);
@@ -806,7 +827,7 @@ describe("document export contract", () => {
       [{ ...body, name: "" }, /name/], [{ ...body, dataBase64: "%%" }, /dataBase64/],
       [{ ...body, dataBase64: "UEsDBA==" }, /not PDF/], [{ ...body, warnings: [1] }, /warnings/],
     ] as const) {
-      const engine = createHttpEngine("/api", { fetch: stubFetch(JSON.stringify(bad), { status: 200 }) });
+      const engine = exportHost("2.7.0", () => new Response(JSON.stringify(bad)));
       await expect(engine.exportDocument!(doc, "pdf")).rejects.toThrow(message);
     }
   });
@@ -817,7 +838,25 @@ describe("document export contract", () => {
     }).capabilities();
     expect((await capabilities("2.7.0")).exportFormats).toEqual(["pdf", "hwp"]);
     expect(await capabilities("2.6.0")).not.toHaveProperty("exportFormats");
-    const missing = createHttpEngine("/api", { fetch: stubFetch(JSON.stringify({ error: { message: "not found" } }), { status: 404 }) });
-    await expect(missing.exportDocument!(doc, "pdf")).rejects.toMatchObject({ code: "unavailable", message: expect.stringMatching(/Export is unsupported/) });
+    const notFound = () => new Response(JSON.stringify({ error: { message: "not found" } }), { status: 404 });
+    await expect(exportHost("2.7.0", notFound).exportDocument!(doc, "pdf")).rejects.toMatchObject({ code: "unavailable", message: expect.stringMatching(/Export is unsupported/) });
+    // A version that is not text passes no floor, however it would print.
+    await expect(exportHost(["2.7.0"], notFound).exportDocument!(doc, "pdf")).rejects.toThrow(/does not offer PDF export/);
+  });
+
+  it("names the capabilities request when that is the one that failed", async () => {
+    for (const [answer, code] of [
+      [() => new Response("<html>"), "failed"],
+      [() => new Response(JSON.stringify({ error: { code: "not_found", message: "no route" } }), { status: 404 }), "not_found"],
+      [() => { throw new TypeError("fetch failed"); }, "unavailable"],
+    ] as const) {
+      const fetch = vi.fn(async () => answer());
+      await expect(createHttpEngine("/api", { fetch: fetch as unknown as typeof globalThis.fetch }).exportDocument!(doc, "pdf")).rejects.toMatchObject({
+        code, message: expect.stringMatching(/^Export could not read \/capabilities .+; check the engine base URL/), cause: expect.any(Error),
+      });
+      expect(fetch).toHaveBeenCalledTimes(1);
+      // A cached advertisement would outlive a rollback of the host.
+      expect((fetch.mock.calls[0] as unknown[])[1]).toMatchObject({ cache: "no-store" });
+    }
   });
 });

@@ -6,7 +6,7 @@ import { RENDER_LAYOUT_NEXT_STEP } from "../src/layout.js";
  * command names, payload shapes (protocol.ts mirroring + opsArgv fragments),
  * the path-vs-base64 transfer convention, and error wrapping.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { base64 } from "../src/http-engine.js";
 import type { DocumentHandle, EditOp, HwpErrorCode } from "../src/index.js";
 import { HwpEngineError, isHwpEngineError } from "../src/index.js";
@@ -114,6 +114,12 @@ describe("Tauri paper build command", () => {
     expect(error?.message).toMatch(/agent-hwp 2\.7\.0 paper-build-report-v1 support/);
   });
 
+  it("names the capabilities call, not a template contract, when the host answers with no object", async () => {
+    const error = await createTauriEngine(mockInvoke({ hwped_capabilities: null }).invoke).capabilities().then(() => null, reason => reason as Error);
+    expect(error?.message).toMatch(/capabilities response is not an object; check that the host implements/);
+    expect(error?.message).not.toMatch(/template/);
+  });
+
   it("filters an untrusted build capability below stable 2.7.0", async () => {
     const old = createTauriEngine(mockInvoke({ hwped_capabilities: {
       version: "2.5.0", editable: true, formats: ["hwpx"], paperMethods: ["inspect", "build", "anonymize"],
@@ -165,12 +171,22 @@ describe("Tauri paper anonymize command", () => {
 });
 
 describe("Tauri document export command", () => {
+  const advertised = (version: unknown) => ({ version, editable: true, formats: ["hwpx"], exportFormats: ["pdf", "hwp"] });
+
+  it("refuses before the conversion when the host reports an older engine", async () => {
+    const { invoke, calls } = mockInvoke({ hwped_capabilities: advertised("2.6.0") });
+    await expect(createTauriEngine(invoke).exportDocument!(doc, "hwp")).rejects.toMatchObject({
+      code: "unavailable", message: expect.stringMatching(/HWP export \(agent-hwp 2\.6\.0\); upgrade it to agent-hwp 2\.7\.0/),
+    });
+    expect(calls.map(call => call.cmd)).toEqual(["hwped_capabilities"]);
+  });
+
   it("sends the document and format, then decodes the bytes and warnings", async () => {
     const pdf = new TextEncoder().encode("%PDF-1.4");
-    const { invoke, calls } = mockInvoke({ hwped_export: { name: "doc.pdf", dataBase64: base64.encode(pdf), warnings: ["w"] } });
+    const { invoke, calls } = mockInvoke({ hwped_capabilities: advertised("2.7.0"), hwped_export: { name: "doc.pdf", dataBase64: base64.encode(pdf), warnings: ["w"] } });
     const engine = createTauriEngine(invoke, { workspaceRoot: "/work" });
     await expect(engine.exportDocument!(doc, "pdf")).resolves.toEqual({ document: { name: "doc.pdf", data: pdf }, warnings: ["w"] });
-    expect(calls).toEqual([{ cmd: "hwped_export", args: {
+    expect(calls).toEqual([{ cmd: "hwped_capabilities", args: {} }, { cmd: "hwped_export", args: {
       document: { name: doc.name, dataBase64: base64.encode(doc.data) }, format: "pdf", workspaceRoot: "/work",
     } }]);
     await expect(engine.exportDocument!(doc, "docx" as never)).rejects.toThrow(/PDF or HWP/);
@@ -183,10 +199,31 @@ describe("Tauri document export command", () => {
     } }).invoke).capabilities();
     expect((await capabilities("2.7.0")).exportFormats).toEqual(["pdf"]);
     expect(await capabilities("2.6.0")).not.toHaveProperty("exportFormats");
-    const invoke: TauriInvoke = async <T>(cmd: string): Promise<T> => { throw new Error(`unknown command ${cmd}`); };
+    expect(await createTauriEngine(mockInvoke({ hwped_capabilities: advertised(["2.7.0"]) }).invoke).capabilities()).not.toHaveProperty("exportFormats");
+    const invoke: TauriInvoke = async <T>(cmd: string): Promise<T> => {
+      if (cmd === "hwped_capabilities") return advertised("2.7.0") as T;
+      throw new Error(`unknown command ${cmd}`);
+    };
     await expect(createTauriEngine(invoke).exportDocument!(doc, "pdf")).rejects.toMatchObject({
-      code: "unavailable", message: expect.stringMatching(/agent-hwp 2\.7\.0 export support/),
+      code: "unavailable", message: expect.stringMatching(/^hwped_export .+agent-hwp 2\.7\.0 export support/),
     });
+    const bare = vi.fn((cmd: string) => Promise.reject(new Error(`unknown command ${cmd}`)));
+    await expect(createTauriEngine(bare as TauriInvoke).exportDocument!(doc, "pdf")).rejects.toMatchObject({
+      message: expect.stringMatching(/^Export could not read hwped_capabilities .*unknown command.*; upgrade the host to agent-hwp 2\.7\.0 export support, then retry/), cause: expect.any(Error),
+    });
+    expect(bare).toHaveBeenCalledTimes(1);
+  });
+
+  it("exports the path the document had when it was asked for", async () => {
+    const pdf = new TextEncoder().encode("%PDF-1.4");
+    let folder = "A";
+    const invoke = vi.fn(async (cmd: string, _args?: Record<string, unknown>) => {
+      if (cmd !== "hwped_capabilities") return { name: "doc.pdf", dataBase64: base64.encode(pdf), warnings: [] };
+      folder = "B";
+      return advertised("2.7.0");
+    });
+    await createTauriEngine(invoke as TauriInvoke, { pathOf: file => `${folder}/${file.name}` }).exportDocument!(doc, "pdf");
+    expect(invoke.mock.calls[1]).toEqual(["hwped_export", { document: { name: doc.name, path: `A/${doc.name}` }, format: "pdf" }]);
   });
 });
 

@@ -821,6 +821,11 @@ export function createHwpEditorHandler(opts: RoutesOptions = {}): HwpEditorHandl
 
   /** `lint`'s options from the form; a venue profile is refused unless the engine advertises it. */
   async function formLintOptions(form: FormData, profile: LintProfile | undefined): Promise<LintProfile | VenueLint | undefined> {
+    for (const field of ["venue", "variant", "map"]) {
+      if (form.has(field) && (form.getAll(field).length > 1 || formString(form, field) === undefined)) {
+        throw new HwpCliError("bad_request", `multipart field "${field}" must be one non-empty string when supplied; send its value or omit the field, then retry.`);
+      }
+    }
     const venue = formString(form, "venue"), variant = formString(form, "variant"), mapText = formString(form, "map");
     if (venue === undefined && variant === undefined && mapText === undefined) return profile;
     if (venue === undefined || (variant !== "review" && variant !== "final")) {

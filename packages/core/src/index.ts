@@ -37,6 +37,8 @@ export {
   PAPER_FEATURES,
   bibliographyEntries,
   bibliographyExtension,
+  citationKeySupported,
+  unsupportedCitationKeys,
   supportedPaperFeatures,
   validateBibliography,
 } from "./bibliography.js";

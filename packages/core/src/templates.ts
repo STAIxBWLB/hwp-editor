@@ -42,6 +42,12 @@ export function reportObject(raw: unknown, field: string): Record<string, unknow
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) invalid(field);
   return raw as Record<string, unknown>;
 }
+export function capabilitiesObject(raw: unknown): Record<string, unknown> {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+    throw new Error("The host's capabilities response is not an object; check that the host implements the hwp-editor capabilities call, then retry.");
+  }
+  return raw as Record<string, unknown>;
+}
 export function reportString(raw: unknown, field: string): string {
   if (typeof raw !== "string") invalid(field);
   return raw;

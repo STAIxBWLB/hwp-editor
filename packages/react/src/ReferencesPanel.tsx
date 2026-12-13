@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { ChangeEvent, JSX } from "react";
-import { BIBLIOGRAPHY_EXTENSIONS, bibliographyEntries, MAX_BIBLIOGRAPHY_BYTES } from "@hwp-editor/core";
+import { BIBLIOGRAPHY_EXTENSIONS, bibliographyEntries, MAX_BIBLIOGRAPHY_BYTES, unsupportedCitationKeys } from "@hwp-editor/core";
 import type { DocumentHandle } from "@hwp-editor/core";
 import { ErrorLine } from "./ErrorLine.js";
 import { toEditorError } from "./errors.js";
@@ -23,30 +23,43 @@ export function ReferencesPanel({ body, bibliography, supported, onChange, onIns
   const idPrefix = useId();
   // Only the newest pick of a mounted panel may report its file.
   const pick = useRef(0);
+  const reading = useRef(false);
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState("");
   const [error, setError] = useState<ReturnType<typeof toEditorError> | null>(null);
   // Read once in `attach`, so a file that reaches this line parses.
   const entries = useMemo(() => bibliography === null ? [] : bibliographyEntries(bibliography), [bibliography]);
+  const refused = useMemo(() => bibliography === null ? [] : unsupportedCitationKeys(bibliography), [bibliography]);
+  // As a JSON string with its white space spelled out, so no two keys read the same.
+  const quoted = refused.map(id => JSON.stringify(id).replace(/(?! )[\p{White_Space}\p{Cc}]/gu, space => `\\u${space.charCodeAt(0).toString(16).padStart(4, "0")}`));
   const needle = query.trim().toLowerCase();
   const matches = entries.filter(({ key, title = "" }) => `${key} ${title}`.toLowerCase().includes(needle));
   const key = matches.some(entry => entry.key === selected) ? selected : matches[0]?.key ?? "";
 
-  useEffect(() => () => { pick.current += 1; }, []);
+  /** Forget the file being read, so that a slow one no longer holds the build. */
+  const retirePick = (): void => {
+    pick.current += 1;
+    if (reading.current) onReading(-1);
+    reading.current = false;
+  };
+  useEffect(() => retirePick, []);
 
   const attach = async (event: ChangeEvent<HTMLInputElement>): Promise<void> => {
     const input = event.currentTarget;
     const file = input.files?.[0];
     if (file === undefined) return;
-    const current = ++pick.current;
+    retirePick();
+    const current = pick.current;
     setError(null);
+    reading.current = true;
     onReading(1);
     try {
       let next: DocumentHandle;
       try {
         if (file.size > MAX_BIBLIOGRAPHY_BYTES) throw new Error("too large");
         next = { name: file.name, data: new Uint8Array(await file.arrayBuffer()) };
-        if (bibliographyEntries(next).length === 0) throw new Error("no entries");
+        // A file with only refused ids attaches too, so the hint can name them.
+        if (bibliographyEntries(next).length === 0 && unsupportedCitationKeys(next).length === 0) throw new Error("no entries");
       } catch (cause) {
         throw new Error(`${file.name}: ${t("paper.bibliographyInvalid", { miB: MAX_BIBLIOGRAPHY_BYTES / (1024 * 1024) })}`, { cause });
       }
@@ -55,7 +68,7 @@ export function ReferencesPanel({ body, bibliography, supported, onChange, onIns
       if (pick.current === current) { setError(toEditorError(failure)); onError?.(failure); }
     } finally {
       input.value = "";
-      onReading(-1);
+      if (pick.current === current) retirePick();
     }
   };
 
@@ -77,10 +90,21 @@ export function ReferencesPanel({ body, bibliography, supported, onChange, onIns
         <>
           <p>
             <code>{bibliography.name}</code>{" "}
-            <button type="button" className="hwped-btn" onClick={() => { pick.current += 1; onChange(null); }}>
+            <button type="button" className="hwped-btn" onClick={() => { retirePick(); onChange(null); }}>
               {t("paper.removeBibliography", { name: bibliography.name })}
             </button>
           </p>
+          {refused.length > 0 && (
+            <p className="hwped-hint hwped-keys" role="status">
+              {t("paper.citationKeysRefused", { count: refused.length, keys: quoted.slice(0, 10).join(", ") + (refused.length > 10 ? ", ..." : "") })}
+            </p>
+          )}
+          {refused.length > 10 && (
+            <details className="hwped-hint hwped-keys">
+              <summary>{t("paper.citationKeysRefusedAll", { count: refused.length })}</summary>
+              {quoted.join(", ")}
+            </details>
+          )}
           <div className="hwped-field">
             <label className="hwped-label" htmlFor={searchId}>{t("paper.citationSearch")}</label>
             <input className="hwped-input" id={searchId} type="search" value={query} onChange={event => setQuery(event.currentTarget.value)} />

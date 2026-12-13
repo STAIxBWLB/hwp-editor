@@ -5,6 +5,7 @@ import {
   useCallback,
   useEffect,
   useImperativeHandle,
+  useInsertionEffect,
   useMemo,
   useRef,
   useState,
@@ -365,6 +366,13 @@ export const HwpEditor = forwardRef<HwpEditorHandle, HwpEditorProps>(
      */
     const loadedGeneration = useRef(0);
     /**
+     * The pair of the last commit and the pair of the last started load. They
+     * differ between a commit that brings a new file and the passive effect
+     * that loads it, and a result can settle in that gap.
+     */
+    const committedInput = useRef({ engine, file });
+    const startedInput = useRef({ engine, file });
+    /**
      * A counter that moves whenever the editor takes on a NEW document: a load,
      * or a composed document handed back. An applied edit and an undo keep it,
      * because they move within the document the user is working on.
@@ -633,8 +641,15 @@ export const HwpEditor = forwardRef<HwpEditorHandle, HwpEditorProps>(
       if (dropped > 0) noteNotice(t("components.insertedOpsDropped", { count: dropped }));
     }, [envelope, insertedHidden, noteNotice, store, t]);
 
+    // Only a record, in the commit itself. Unlike a layout effect it is silent
+    // in a React 18 server render.
+    useInsertionEffect(() => {
+      committedInput.current = { engine, file };
+    }, [engine, file]);
+
     // Load the document whenever the engine/file pair changes.
     useEffect(() => {
+      startedInput.current = committedInput.current = { engine, file };
       const generation = ++loadGeneration.current;
       let cancelled = false;
       // A notice describes one attempt against the document that is going
@@ -667,7 +682,8 @@ export const HwpEditor = forwardRef<HwpEditorHandle, HwpEditorProps>(
             engine.render(file, RENDER_SVG),
             engine.validate(file).catch(() => null),
           ]);
-          if (cancelled || generation !== loadGeneration.current) return;
+          // `loadEpoch()`: the host can commit another file before this effect is cleaned up.
+          if (cancelled || generation !== loadEpoch()) return;
           setCapabilities(caps);
           setEnvelope(nextEnvelope);
           setValidation(report);
@@ -691,7 +707,7 @@ export const HwpEditor = forwardRef<HwpEditorHandle, HwpEditorProps>(
           // keyed on envelope/pages would re-fire after every apply and undo.
           emitReady(file);
         } catch (e) {
-          if (cancelled || generation !== loadGeneration.current) return;
+          if (cancelled || generation !== loadEpoch()) return;
           // A failed load keeps the previous document, and it is the one the
           // editor still shows: refusing every replacement afterwards would
           // leave the surface stuck with no way out but a new file.
@@ -1363,7 +1379,11 @@ export const HwpEditor = forwardRef<HwpEditorHandle, HwpEditorProps>(
     }, [engine, noteRefusal, readEnvelope, store, t]);
 
     const openCompose = useCallback(() => setComposing(true), []);
-    const loadEpoch = useCallback(() => loadGeneration.current, []);
+    /** Counts a committed load that has not started yet, so the value moves in the commit and not again at the start. */
+    const loadEpoch = useCallback((): number => {
+      const committed = committedInput.current, started = startedInput.current;
+      return loadGeneration.current + (committed.engine === started.engine && committed.file === started.file ? 0 : 1);
+    }, []);
     /**
      * Whether the document the store holds is the one the host last chose: a
      * load has started and not ended while the pair differs. This is the check
@@ -1371,8 +1391,8 @@ export const HwpEditor = forwardRef<HwpEditorHandle, HwpEditorProps>(
      * press can land before the disabling render.
      */
     const loadSettled = useCallback(
-      (): boolean => loadGeneration.current === loadedGeneration.current,
-      [],
+      (): boolean => loadEpoch() === loadedGeneration.current,
+      [loadEpoch],
     );
     /**
      * Re-read the styles table without leaving the document: the failed
