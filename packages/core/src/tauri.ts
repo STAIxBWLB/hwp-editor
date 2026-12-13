@@ -524,8 +524,10 @@ export function createTauriEngine(
 
     async exportDocument(document, format) {
       assertExportFormat(format);
-      requireExportFormat(await capabilities(), format);
-      return decodeExportResponse(await call<unknown>("hwped_export", { document: ref(document), format, ...scope() }), format);
+      // Resolved now: `pathOf` can name another file once the capabilities have been read.
+      const args = { document: ref(document), format, ...scope() };
+      await requireExportFormat(capabilities, format, "hwped_capabilities", `upgrade the host to agent-hwp ${EXPORT_MIN_VERSION} export support`);
+      return decodeExportResponse(await call<unknown>("hwped_export", args), format);
     },
 
     async render(document, options: RenderOptions = {}) {

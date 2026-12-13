@@ -849,6 +849,8 @@ describe("document export contract", () => {
         code, message: expect.stringMatching(/^Export could not read \/capabilities .+; check the engine base URL/), cause: expect.any(Error),
       });
       expect(fetch).toHaveBeenCalledTimes(1);
+      // A cached advertisement would outlive a rollback of the host.
+      expect((fetch.mock.calls[0] as unknown[])[1]).toMatchObject({ cache: "no-store" });
     }
   });
 });

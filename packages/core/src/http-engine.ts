@@ -377,14 +377,7 @@ export function createHttpEngine(
   }
 
   async function exportRequest(init: RequestInit, format: ExportFormat): Promise<unknown> {
-    let host: Capabilities;
-    try { host = await capabilities(); }
-    catch (cause) {
-      const error = cause instanceof HwpEngineError ? cause : null;
-      const reason = cause instanceof Error ? cause.message : String(cause);
-      throw new HwpEngineError(error?.code ?? (cause instanceof TypeError ? "unavailable" : "failed"), `Export could not read /capabilities from this host (${reason}); check the engine base URL and that the host answers with the agent-hwp ${EXPORT_MIN_VERSION} capabilities as JSON, then retry.`, { cause, ...(error?.status === undefined ? {} : { status: error.status }) });
-    }
-    requireExportFormat(host, format);
+    await requireExportFormat(capabilities, format, "/capabilities", `check the engine base URL and that the host answers with the agent-hwp ${EXPORT_MIN_VERSION} capabilities as JSON`);
     try { return await request<unknown>("/export", init); }
     catch (error) {
       if (error instanceof HwpEngineError && error.status === 404) throw new HwpEngineError("unavailable", `Export is unsupported by this host; upgrade the host adapter to agent-hwp ${EXPORT_MIN_VERSION} export support and retry.`, { cause: error });
@@ -395,7 +388,8 @@ export function createHttpEngine(
   }
 
   async function capabilities(): Promise<Capabilities> {
-    const raw = reportObject(await request<unknown>("/capabilities", { method: "GET" }), "capabilities");
+    // Never from the HTTP cache: the answer decides what is refused, and the host can be rolled back.
+    const raw = reportObject(await request<unknown>("/capabilities", { method: "GET", cache: "no-store" }), "capabilities");
     // Any other type is no version, so it passes no floor.
     const version = typeof raw.version === "string" ? raw.version : "";
     const methods = raw.templateMethods === undefined ? [] : parseTemplateMethods(raw.templateMethods);

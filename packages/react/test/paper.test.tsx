@@ -1,3 +1,4 @@
+import { useLayoutEffect, useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { parsePaperFrontMatter } from "@hwp-editor/core";
@@ -766,11 +767,18 @@ describe("paper manuscript body", () => {
     engine.paperBuild = paperBuild;
     const onPaperManuscript = vi.fn();
     const props = { engine, file: document, onPaperBuild: vi.fn(), onPaperManuscript };
-    const view = render(<HwpEditor {...props} paperManuscript={manuscript} />);
+    const host = { committed: () => {}, update: (_next: { file?: DocumentHandle; paperManuscript?: string }): void => {} };
+    const Host = () => {
+      const [inputs, setInputs] = useState<{ file?: DocumentHandle; paperManuscript?: string }>({ paperManuscript: manuscript });
+      host.update = next => setInputs(current => ({ ...current, ...next }));
+      useLayoutEffect(() => host.committed(), [inputs]);
+      return <HwpEditor {...props} {...inputs} />;
+    };
+    render(<Host />);
     fireEvent.click(await screen.findByRole("tab", { name: en["tabs.paper"] }));
     fireEvent.click(screen.getByRole("button", { name: en["paper.inspect"] }));
     await screen.findByText("title_en", { selector: "strong" });
-    return { engine, paperBuild, onPaperBuild: props.onPaperBuild, onPaperManuscript, reload: (next: string) => view.rerender(<HwpEditor {...props} paperManuscript={next} />), reopen: (next: DocumentHandle) => view.rerender(<HwpEditor {...props} file={next} paperManuscript={manuscript} />) };
+    return { engine, paperBuild, onPaperBuild: props.onPaperBuild, onPaperManuscript, host, reload: (paperManuscript: string) => act(() => host.update({ paperManuscript })), reopen: (file: DocumentHandle) => act(() => host.update({ file })) };
   }
   // jsdom's File has no arrayBuffer().
   const image = (name: string, data = png) => {
@@ -877,6 +885,9 @@ describe("paper manuscript body", () => {
     expect(screen.queryByText(/The engine may refuse this file/)).toBeNull();
     pick("ids.json", JSON.stringify([{ id: "a b" }, { id: "hong2025" }, { id: "a." }]));
     expect(await screen.findByText(en["paper.citationKeysRefused"]({ count: 2, keys: '"a b", "a."' }))).toBeTruthy();
+    // Also when the picker has nothing to offer from it.
+    pick("label.json", JSON.stringify({ id: "fig:a b", title: "T" }));
+    expect(await screen.findByText(en["paper.citationKeysRefused"]({ count: 1, keys: '"fig:a b"' }))).toBeTruthy();
     pick("refs.json", JSON.stringify([{ id: "kim2026" }, { id: "hong2025", title: "서식 자동화" }]));
     await waitFor(() => expect(screen.queryByText(/The engine may refuse this file/)).toBeNull());
     fireEvent.change(screen.getByLabelText(en["paper.citationSearch"]), { target: { value: "자동화" } });
@@ -971,6 +982,28 @@ describe("paper manuscript body", () => {
       await act(async () => finishLoad());
       await waitFor(() => expect(screen.queryByText(en["error.loadingReplacement"])).toBeNull());
       expect(onPaperBuild).not.toHaveBeenCalled();
+      cleanup();
+    }
+  });
+
+  it("drops a build that ends right after the commit of another document or manuscript", async () => {
+    const env = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+    for (const next of [{ file: { ...document, name: "other.hwpx" } }, { paperManuscript: "---\ntitle: Another\n---\nOther.\n" }]) {
+      const { paperBuild, onPaperBuild, host } = await open(source);
+      let settle!: () => void;
+      paperBuild.mockImplementationOnce(() => new Promise(resolve => { settle = () => resolve({ document: new Uint8Array([1]), report: {} as never }); }));
+      fireEvent.click(buildButton());
+      const committed = vi.fn(() => settle());
+      host.committed = committed;
+      // act() would run the passive effects before the promise, which a browser does not.
+      env.IS_REACT_ACT_ENVIRONMENT = false;
+      try {
+        host.update(next);
+        await new Promise(done => setTimeout(done, 50));
+      } finally { env.IS_REACT_ACT_ENVIRONMENT = true; }
+      expect(committed).toHaveBeenCalledTimes(1);
+      expect(onPaperBuild).not.toHaveBeenCalled();
+      expect(screen.getByText(en["paper.buildOutdated"])).toBeTruthy();
       cleanup();
     }
   });

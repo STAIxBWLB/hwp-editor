@@ -26,8 +26,19 @@ export function supportedExportFormats(raw: unknown, version: string): ExportFor
   return EXPORT_FORMATS.filter(format => raw.includes(format));
 }
 
-/** Refuse before the conversion runs: an older engine can return a file that Hancom Office does not open. */
-export function requireExportFormat({ version, exportFormats }: Capabilities, format: ExportFormat): void {
+/**
+ * Refuse before the conversion runs: an older engine can return a file that Hancom Office does not open.
+ * A failed read of the capabilities is reported as that read (`source`), with what to check on that transport.
+ */
+export async function requireExportFormat(read: () => Promise<Capabilities>, format: ExportFormat, source: string, check: string): Promise<void> {
+  let host: Capabilities;
+  try { host = await read(); }
+  catch (cause) {
+    const error = cause instanceof HwpEngineError ? cause : null;
+    const reason = cause instanceof Error ? cause.message : String(cause);
+    throw new HwpEngineError(error?.code ?? (cause instanceof TypeError ? "unavailable" : "failed"), `Export could not read ${source} from this host (${reason}); ${check}, then retry.`, { cause, ...(error?.status === undefined ? {} : { status: error.status }) });
+  }
+  const { version, exportFormats } = host;
   if (exportFormats?.includes(format)) return;
   throw new HwpEngineError("unavailable", `This host does not offer ${format.toUpperCase()} export (agent-hwp ${version || "version not reported"}); upgrade it to agent-hwp ${EXPORT_MIN_VERSION} or newer with "${format}" in exportFormats, then retry.`);
 }

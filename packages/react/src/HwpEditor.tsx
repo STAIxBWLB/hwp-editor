@@ -5,6 +5,7 @@ import {
   useCallback,
   useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -633,8 +634,10 @@ export const HwpEditor = forwardRef<HwpEditorHandle, HwpEditorProps>(
       if (dropped > 0) noteNotice(t("components.insertedOpsDropped", { count: dropped }));
     }, [envelope, insertedHidden, noteNotice, store, t]);
 
-    // Load the document whenever the engine/file pair changes.
-    useEffect(() => {
+    // Load the document whenever the engine/file pair changes. A layout effect,
+    // so the generation moves in the commit that brings the file: a result that
+    // settles between that commit and a passive effect would pass as current.
+    useLayoutEffect(() => {
       const generation = ++loadGeneration.current;
       let cancelled = false;
       // A notice describes one attempt against the document that is going

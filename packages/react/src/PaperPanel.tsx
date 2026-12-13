@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { JSX } from "react";
 import { PAPER_ROLES, paragraphAddress, selectedParagraphs } from "@hwp-editor/core";
 import type { AnonymizeReportV1, DocumentHandle, ImageAsset, PaperBuildResult, PaperMapV1, PaperRole, PaperRoleProposal, PaperStyle } from "@hwp-editor/core";
@@ -93,7 +93,8 @@ export function PaperPanel({ onPaperMap, manuscript = null, onPaperBuild, onPape
   const [selectedStyleIds, setSelectedStyleIds] = useState<Partial<Record<PaperRole, string>>>({});
   const [roleForSelection, setRoleForSelection] = useState<PaperRole | "">("");
 
-  useEffect(() => setCurrentManuscript(manuscript), [manuscript]);
+  // In the same commit, so a running build never outlives the manuscript it was made from.
+  useLayoutEffect(() => setCurrentManuscript(manuscript), [manuscript]);
   useEffect(() => {
     onMapChange?.(map === null || inspectedTemplate === null ? null : { data: inspectedTemplate.data, map });
   }, [map, inspectedTemplate, onMapChange]);

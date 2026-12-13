@@ -6,7 +6,7 @@ import { RENDER_LAYOUT_NEXT_STEP } from "../src/layout.js";
  * command names, payload shapes (protocol.ts mirroring + opsArgv fragments),
  * the path-vs-base64 transfer convention, and error wrapping.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { base64 } from "../src/http-engine.js";
 import type { DocumentHandle, EditOp, HwpErrorCode } from "../src/index.js";
 import { HwpEngineError, isHwpEngineError } from "../src/index.js";
@@ -199,8 +199,25 @@ describe("Tauri document export command", () => {
       throw new Error(`unknown command ${cmd}`);
     };
     await expect(createTauriEngine(invoke).exportDocument!(doc, "pdf")).rejects.toMatchObject({
-      code: "unavailable", message: expect.stringMatching(/agent-hwp 2\.7\.0 export support/),
+      code: "unavailable", message: expect.stringMatching(/^hwped_export .+agent-hwp 2\.7\.0 export support/),
     });
+    const bare = vi.fn((cmd: string) => Promise.reject(new Error(`unknown command ${cmd}`)));
+    await expect(createTauriEngine(bare as TauriInvoke).exportDocument!(doc, "pdf")).rejects.toMatchObject({
+      message: expect.stringMatching(/^Export could not read hwped_capabilities .*unknown command.*; upgrade the host to agent-hwp 2\.7\.0 export support, then retry/), cause: expect.any(Error),
+    });
+    expect(bare).toHaveBeenCalledTimes(1);
+  });
+
+  it("exports the path the document had when it was asked for", async () => {
+    const pdf = new TextEncoder().encode("%PDF-1.4");
+    let folder = "A";
+    const invoke = vi.fn(async (cmd: string, _args?: Record<string, unknown>) => {
+      if (cmd !== "hwped_capabilities") return { name: "doc.pdf", dataBase64: base64.encode(pdf), warnings: [] };
+      folder = "B";
+      return advertised("2.7.0");
+    });
+    await createTauriEngine(invoke as TauriInvoke, { pathOf: file => `${folder}/${file.name}` }).exportDocument!(doc, "pdf");
+    expect(invoke.mock.calls[1]).toEqual(["hwped_export", { document: { name: doc.name, path: `A/${doc.name}` }, format: "pdf" }]);
   });
 });
 

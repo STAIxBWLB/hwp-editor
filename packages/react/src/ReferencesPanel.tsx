@@ -47,7 +47,8 @@ export function ReferencesPanel({ body, bibliography, supported, onChange, onIns
       try {
         if (file.size > MAX_BIBLIOGRAPHY_BYTES) throw new Error("too large");
         next = { name: file.name, data: new Uint8Array(await file.arrayBuffer()) };
-        if (bibliographyEntries(next).length === 0) throw new Error("no entries");
+        // A file with only refused ids attaches too, so the hint can name them.
+        if (bibliographyEntries(next).length === 0 && unsupportedCitationKeys(next).length === 0) throw new Error("no entries");
       } catch (cause) {
         throw new Error(`${file.name}: ${t("paper.bibliographyInvalid", { miB: MAX_BIBLIOGRAPHY_BYTES / (1024 * 1024) })}`, { cause });
       }

@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { JSX } from "react";
 import type {
   DocumentHandle,
@@ -78,7 +78,7 @@ export function PaperBuildControls({
   const synchronizedManuscript = useRef(manuscript);
   const generation = useRef(0);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (manuscript === synchronizedManuscript.current) return;
     synchronizedManuscript.current = manuscript;
     setSource(manuscript);
@@ -122,7 +122,8 @@ export function PaperBuildControls({
     if (busy) setOutdated(true);
   };
   // `busy` is read, not watched: a build that starts or ends changes no input.
-  useEffect(retireBuild, [template, map, source, images, bibliography, variant, mathOn, loadInFlight]);
+  // A layout effect, so no result can arrive between the commit of a new input and this.
+  useLayoutEffect(retireBuild, [template, map, source, images, bibliography, variant, mathOn, loadInFlight]);
 
   const commit = (nextSource: string): void => {
     synchronizedManuscript.current = nextSource;
