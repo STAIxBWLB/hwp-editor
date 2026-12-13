@@ -62,7 +62,7 @@ import type {
   EditResponse,
   RenderResponse,
 } from "./protocol.js";
-import { assertExportFormat, base64, decodeExportResponse, decodePaperAnonymizeResponse, decodePaperBuildResponse, decodeTemplateDocument } from "./http-engine.js";
+import { assertExportFormat, base64, decodeDocumentName, decodeExportResponse, decodePaperAnonymizeResponse, decodePaperBuildResponse, decodeTemplateDocument } from "./http-engine.js";
 import {
   HwpEngineError,
   protectedReasonFromDiagnostics,
@@ -604,13 +604,13 @@ export function createTauriEngine(
       // caller has no business seeing it: the same rewrite the CLI server's
       // engine and its HTTP route apply.
       const named = report === undefined ? undefined : sanitizeEditReport(report, res.name);
-      return { name: res.name, data: base64.decode(res.dataBase64), ...(named === undefined ? {} : { report: named }) };
+      return { name: decodeDocumentName(res.name), data: base64.decode(res.dataBase64), ...(named === undefined ? {} : { report: named }) };
     },
 
     async compose(spec: DocumentSpecV2, name: string): Promise<ComposeResult> {
       const res = await call<ComposeResponse>("hwped_compose", { spec, name });
       return {
-        document: { name: res.name, data: base64.decode(res.dataBase64) },
+        document: { name: decodeDocumentName(res.name), data: base64.decode(res.dataBase64) },
         ...(res.report !== undefined ? { report: res.report } : {}),
       };
     },

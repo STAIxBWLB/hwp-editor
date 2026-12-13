@@ -16,7 +16,7 @@ async function commands(test: (engine: ReturnType<typeof createFormCommands>, ru
     if (args[0] === "slots") return JSON.stringify(discovery);
     throw new HwpCliError("failed", "unclassified length equal sum numeric budget stale unsupported", "PRIVATE_TEXT");
   });
-  const engine = createFormCommands({ version: async () => "2.0.0", work: async fn => fn(dir), stage: async () => join(dir, "in.hwpx"), run });
+  const engine = createFormCommands({ version: async () => "2.0.0", work: async fn => fn(dir), stage: async () => join(dir, "in.hwpx"), readOutput: async () => new Uint8Array(), run });
   try { await test(engine, run); } finally { await rm(dir, { recursive: true, force: true }); }
 }
 describe("content-free form refusal classes", () => {

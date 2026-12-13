@@ -164,6 +164,7 @@ describe("template CLI invalid JSON names its command", () => {
         version: async () => "1.4.0",
         work: async <T>(fn: (dir: string) => Promise<T>) => fn(dir),
         stage: async () => join(dir, "input.hwpx"),
+        readOutput: async file => new Uint8Array(await readFile(file)),
         run: async args => {
           if (args[0] === broken) return "<html>not the JSON contract</html>";
           if (args[0] === "slots") return goodSlots;
@@ -198,13 +199,13 @@ describe("template producer refusal", () => {
   it("rejects old engines before invoking a new command", async () => {
     const { createTemplateCommands } = await import("../src/template-engine.js");
     let called = false;
-    const commands = createTemplateCommands({version:async()=>"1.3.1",work:async fn=>fn("/unused"),stage:async()=>"/unused/input.hwpx",run:async()=>{called=true;return "{}";}});
+    const commands = createTemplateCommands({version:async()=>"1.3.1",work:async fn=>fn("/unused"),stage:async()=>"/unused/input.hwpx",readOutput:async()=>new Uint8Array(),run:async()=>{called=true;return "{}";}});
     await expect(commands.slots({name:"x.hwpx",data:new Uint8Array()})).rejects.toThrow(/1.4.0.*upgrade/i);
     expect(called).toBe(false);
   });
   it("names agent-hwp when the embedded-template list is malformed (#133)", async () => {
     const { createTemplateCommands } = await import("../src/template-engine.js");
-    const commands = createTemplateCommands({version:async()=>"1.4.0",work:async fn=>fn("/unused"),stage:async()=>"/unused/input.hwpx",run:async()=>"Bad Id\tlabel\n"});
+    const commands = createTemplateCommands({version:async()=>"1.4.0",work:async fn=>fn("/unused"),stage:async()=>"/unused/input.hwpx",readOutput:async()=>new Uint8Array(),run:async()=>"Bad Id\tlabel\n"});
     await expect(commands.listTemplates()).rejects.toThrow("Invalid embedded-template list; use agent-hwp 1.4.0 and retry.");
   });
   it("refuses image paths in rich_blocks defaults before staging or invoking template", async () => {
@@ -213,7 +214,7 @@ describe("template producer refusal", () => {
     const commands = createTemplateCommands({
       version: async () => "1.4.0",
       work: async fn => { staged = true; return fn("/unused"); },
-      stage: async () => "/unused/input.hwpx", run: async () => { throw new Error("must not invoke template"); },
+      stage: async () => "/unused/input.hwpx", readOutput: async () => new Uint8Array(), run: async () => { throw new Error("must not invoke template"); },
     });
     const defaultImageSpec = {
       version: "1.0",
@@ -228,7 +229,7 @@ describe("template producer refusal", () => {
   });
   it("rejects malformed CLI slots rather than publishing guessed inputs", async () => {
     const { createTemplateCommands } = await import("../src/template-engine.js");
-    const commands = createTemplateCommands({version:async()=>"1.4.0",work:async fn=>fn("/unused"),stage:async()=>"/unused/input.hwpx",run:async()=>JSON.stringify({placeholders:[{name:"title",occurrences:"many"}],fields:[]})});
+    const commands = createTemplateCommands({version:async()=>"1.4.0",work:async fn=>fn("/unused"),stage:async()=>"/unused/input.hwpx",readOutput:async()=>new Uint8Array(),run:async()=>JSON.stringify({placeholders:[{name:"title",occurrences:"many"}],fields:[]})});
     await expect(commands.slots({name:"x.hwpx",data:new Uint8Array()})).rejects.toThrow(/placeholder.occurrences.*upgrade/);
   });
 });
@@ -236,7 +237,7 @@ describe("template producer refusal", () => {
 describe("lint report schema compatibility", () => {
   it.each(["1.1", "1.12"])("accepts additive lint schema %s", async schema_version => {
     const { createTemplateCommands } = await import("../src/template-engine.js");
-    const commands=createTemplateCommands({version:async()=>"1.4.0",work:async fn=>fn("/unused"),stage:async()=>"/unused/input.hwpx",run:async()=>JSON.stringify({contract:"hwp-lint-report-v1",schema_version,findings:[]})});
+    const commands=createTemplateCommands({version:async()=>"1.4.0",work:async fn=>fn("/unused"),stage:async()=>"/unused/input.hwpx",readOutput:async()=>new Uint8Array(),run:async()=>JSON.stringify({contract:"hwp-lint-report-v1",schema_version,findings:[]})});
     await expect(commands.lint({name:"x.hwpx",data:new Uint8Array()})).resolves.toEqual({findings:[]});
   });
   it.each([
@@ -244,7 +245,7 @@ describe("lint report schema compatibility", () => {
     {schema_version:"1.1",findings:[{rule_id:"rule",severity:"unknown",line:1,col:1,message:"x"}]},
   ])("still rejects incompatible schemas and malformed consumed fields", async report => {
     const { createTemplateCommands } = await import("../src/template-engine.js");
-    const commands=createTemplateCommands({version:async()=>"1.4.0",work:async fn=>fn("/unused"),stage:async()=>"/unused/input.hwpx",run:async()=>JSON.stringify({contract:"hwp-lint-report-v1",...report})});
+    const commands=createTemplateCommands({version:async()=>"1.4.0",work:async fn=>fn("/unused"),stage:async()=>"/unused/input.hwpx",readOutput:async()=>new Uint8Array(),run:async()=>JSON.stringify({contract:"hwp-lint-report-v1",...report})});
     await expect(commands.lint({name:"x.hwpx",data:new Uint8Array()})).rejects.toThrow(/Invalid template report: (lint.schema_version|finding.severity).*upgrade/);
   });
 });
@@ -254,7 +255,7 @@ describe("nullable native field names", () => {
     const { createTemplateCommands } = await import("../src/template-engine.js");
     const dir=await mkdtemp(join(tmpdir(),"hwp-null-field-"));
     try {
-      const commands=createTemplateCommands({version:async()=>"1.4.0",work:async fn=>fn(dir),stage:async()=>join(dir,"input.hwpx"),run:async args=>{
+      const commands=createTemplateCommands({version:async()=>"1.4.0",work:async fn=>fn(dir),stage:async()=>join(dir,"input.hwpx"),readOutput:async file=>new Uint8Array(await readFile(file)),run:async args=>{
         if(args[0]==="slots") return JSON.stringify({placeholders:[],fields:[]});
         if(args[0]==="fields") return JSON.stringify([
           {name:null,kind:"하이퍼링크",ctrl_id:"%hlk",value:"링크"},

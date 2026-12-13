@@ -1,4 +1,4 @@
-import { readFile, writeFile } from "node:fs/promises";
+import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import {
   TEMPLATE_MIN_VERSION, templateVersionSupported,
@@ -24,6 +24,8 @@ interface Dependencies {
   version(): Promise<string>;
   work<T>(fn: (dir: string) => Promise<T>): Promise<T>;
   stage(dir: string, document: DocumentHandle): Promise<string>;
+  /** Reads a document the engine wrote; refuses one over the host limit. */
+  readOutput(file: string): Promise<Uint8Array>;
   run(args: string[], call?: CliCallOptions): Promise<string>;
 }
 
@@ -185,7 +187,7 @@ export function createTemplateCommands(deps: Dependencies) {
           }
           report = { replaced, counts };
         }
-        return { document: { name: outputName(document.name), data: new Uint8Array(await readFile(output)) }, report };
+        return { document: { name: outputName(document.name), data: await deps.readOutput(output) }, report };
       });
     },
     async template(spec: TemplateSpecV1, data: TemplateDataV1, name: string, call?: CliCallOptions): Promise<ComposeResult> {
@@ -202,7 +204,7 @@ export function createTemplateCommands(deps: Dependencies) {
         await writeFile(specFile, JSON.stringify(spec), { mode: 0o600 });
         await writeFile(dataFile, JSON.stringify(data), { mode: 0o600 });
         const report = parse("template", await deps.run(["template", specFile, "--data", dataFile, "-o", output, "--report"], call), parseTemplateReport);
-        return { document: { name: outputName(name), data: new Uint8Array(await readFile(output)) }, report };
+        return { document: { name: outputName(name), data: await deps.readOutput(output) }, report };
       });
     },
     async lint(document: DocumentHandle, options?: LintProfile | VenueLint, call?: CliCallOptions): Promise<LintReport> {
@@ -248,7 +250,7 @@ export function createTemplateCommands(deps: Dependencies) {
       return deps.work(async dir => {
         const output = path.join(dir, "new.hwpx");
         await deps.run(["new", "--template", templateId, "-o", output], call);
-        return { name: outputName(name), data: new Uint8Array(await readFile(output)) };
+        return { name: outputName(name), data: await deps.readOutput(output) };
       });
     },
   };
@@ -344,7 +346,7 @@ export function createPaperCommands(deps: PaperDependencies) {
               : error instanceof Error ? error.message : `Invalid paper build report; upgrade to agent-hwp ${PAPER_BUILD_MIN_VERSION} and retry.`);
           }
         })();
-        return { document: new Uint8Array(await readFile(output)), report };
+        return { document: await deps.readOutput(output), report };
       });
     },
     async paperAnonymize(request: PaperAnonymizeRequest, call?: CliCallOptions): Promise<PaperAnonymizeResult> {
@@ -388,8 +390,9 @@ export function createPaperCommands(deps: PaperDependencies) {
         if (request.copy && report.clean && report.scrubbed === null) throw anonymizeFailure(result, dir, names);
         if (!request.copy || report.scrubbed === null) return { report, document: null };
         try {
-          return { report, document: { name: outputName, data: new Uint8Array(await readFile(output)) } };
-        } catch {
+          return { report, document: { name: outputName, data: await deps.readOutput(output) } };
+        } catch (error) {
+          if (error instanceof HwpCliError) throw error;
           throw new HwpCliError("failed", `ahwp paper anonymize reported a clean copy but wrote no file; check that the document opens with ahwp info, then retry with agent-hwp ${PAPER_ANONYMIZE_MIN_VERSION}.`);
         }
       });
@@ -411,8 +414,11 @@ export function createPaperCommands(deps: PaperDependencies) {
             : `ahwp convert failed: ${cause}. ${step}`, withoutPaths(result.stderr, dir));
         }
         let data: Uint8Array;
-        try { data = new Uint8Array(await readFile(output)); }
-        catch { throw new HwpCliError("failed", `ahwp convert reported success but wrote no file. ${step}`); }
+        try { data = await deps.readOutput(output); }
+        catch (error) {
+          if (error instanceof HwpCliError) throw error;
+          throw new HwpCliError("failed", `ahwp convert reported success but wrote no file. ${step}`);
+        }
         if (!exportBytesMatch(data, format)) throw new HwpCliError("failed", `ahwp convert did not write a ${format.toUpperCase()} file. ${step}`);
         const warnings = result.stderr.split(/\r?\n/u).filter(line => WARNING_HEAD.test(line))
           .map(line => withoutPaths(line.replace(WARNING_HEAD, "").trim(), dir));
