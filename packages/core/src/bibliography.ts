@@ -59,11 +59,15 @@ function bibtexEntryEnd(text: string, from: number, quotes: boolean): number {
   return text.length;
 }
 
-/** `unreadable` marks a numeric id that the engine cannot read as a whole number, or that `JSON.parse` may have rounded. */
+/** `unreadable` marks a numeric id that the engine cannot read: it takes only whole numbers of 64 bits. */
 type FileEntry = BibliographyEntry & { unreadable?: true };
 
-/** A numeric id with its spelling in the file. A class, so no object in the file passes for one. */
-class NumericId { constructor(readonly value: number, readonly source: string) {} }
+/** Starts a numeric id that `readEntries` turned into text. No citation key may contain it. */
+const NUMERIC = "{number} ";
+
+/** Whether a JSON number is spelled as an integer that fits an i64. */
+const isInt64 = (token: string): boolean =>
+  /^(?:0|-?[1-9]\d{0,18})$/.test(token) && BigInt.asIntN(64, BigInt(token)) === BigInt(token);
 
 /** Every entry of the file in order, those no picker offers included. A CSL-JSON item without an id has the key "". */
 function readEntries(file: DocumentHandle): FileEntry[] {
@@ -84,16 +88,18 @@ function readEntries(file: DocumentHandle): FileEntry[] {
     return entries;
   }
   let raw: unknown;
-  // A number keeps its spelling: the engine reads only whole numbers, and `JSON.parse` turns 1.0 into 1 and rounds above 2^53.
-  const spelled = (name: string, value: unknown, context?: { source?: string }): unknown =>
-    name === "id" && typeof value === "number" ? new NumericId(value, context?.source ?? String(value)) : value;
-  try { raw = JSON.parse(text, spelled); } catch { invalid("the bibliography is not valid JSON"); }
+  try { raw = JSON.parse(text); } catch { invalid("the bibliography is not valid JSON"); }
+  // `JSON.parse` turns 1.0 into 1 and rounds above 2^53, so a numeric id is read again as text, spelled as in the file.
+  // The pattern takes the strings of the valid file one by one, so it never matches inside one.
+  raw = JSON.parse(text.replace(/("[^"\\]*(?:\\.[^"\\]*)*")(?:(\s*:\s*)(-?\d[\d.eE+-]*))?/g, (all, name: string, colon?: string, token?: string) =>
+    name === '"id"' && token !== undefined ? `${name}${colon}"${NUMERIC}${token}"` : all));
   for (const item of Array.isArray(raw) ? raw : [raw]) {
-    if (typeof item !== "object" || item === null) invalid("the bibliography is not CSL-JSON");
+    if (typeof item !== "object" || item === null || Array.isArray(item)) invalid("the bibliography is not CSL-JSON");
     const { id, title } = item as { id?: unknown; title?: unknown };
+    const number = typeof id === "string" && id.startsWith(NUMERIC) ? id.slice(NUMERIC.length) : null;
     entries.push({
-      key: id instanceof NumericId ? id.source : typeof id === "string" ? id : "",
-      ...(id instanceof NumericId && !(Number.isSafeInteger(id.value) && String(id.value) === id.source) ? { unreadable: true } : {}),
+      key: number ?? (typeof id === "string" ? id : ""),
+      ...(number !== null && !isInt64(number) ? { unreadable: true } : {}),
       ...(typeof title === "string" && title !== "" ? { title } : {}),
     });
   }

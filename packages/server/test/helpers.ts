@@ -203,10 +203,10 @@ export function multipartRequest(
   const parts: BlobPart[] = [];
   const text = (s: string) => parts.push(encoder.encode(s));
   for (const [key, value] of Object.entries(fields)) {
-    if (typeof value === "string") {
-      text(`--${boundary}\r\nContent-Disposition: form-data; name="${key}"\r\n\r\n${value}\r\n`);
-      continue;
-    }
+    // An array sends the field once for each value.
+    const strings = (Array.isArray(value) ? value : [value]).filter(item => typeof item === "string");
+    for (const item of strings) text(`--${boundary}\r\nContent-Disposition: form-data; name="${key}"\r\n\r\n${item}\r\n`);
+    if (strings.length > 0) continue;
     if (key !== "file" && key !== "template" && key !== "asset" && key !== "bibliography" && key !== "map") continue;
     for (const part of Array.isArray(value) ? value : [value]) {
       if (typeof part !== "object" || part === null || !("name" in part) || !("data" in part)) continue;
