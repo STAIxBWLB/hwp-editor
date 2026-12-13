@@ -579,7 +579,7 @@ describe("document export", () => {
     handler(multipartRequest(`${base}/export`, { file: document, ...fields } as Parameters<typeof multipartRequest>[1]));
 
   it("runs ahwp convert and returns the bytes with the warnings, host paths removed", async () => {
-    const { bin, log } = createFakeBin({ version: "2.6.0", convert: {
+    const { bin, log } = createFakeBin({ version: "2.7.0", convert: {
       output: pdf, stderr: `ahwp: warning: Document write: ${warning}\nprogress @OUT@\nahwp: warning: wrote @OUT@\n`,
     } });
     const handler = createHwpEditorHandler({ bin, sessions: false });
@@ -597,12 +597,12 @@ describe("document export", () => {
   });
 
   it("keeps the warnings of an engine that runs in Korean", async () => {
-    const { bin } = createFakeBin({ version: "2.6.0", convert: { output: pdf, stderr: `ahwp: 경고: 문서 저장: ${warning}\n` } });
+    const { bin } = createFakeBin({ version: "2.7.0", convert: { output: pdf, stderr: `ahwp: 경고: 문서 저장: ${warning}\n` } });
     expect((await createCliEngine({ bin, locale: "ko" }).exportDocument(document, "pdf")).warnings).toEqual([`문서 저장: ${warning}`]);
   });
 
   it("refuses an unknown, missing or repeated format before the engine starts", async () => {
-    const { bin, log } = createFakeBin({ version: "2.6.0", convert: { output: pdf } });
+    const { bin, log } = createFakeBin({ version: "2.7.0", convert: { output: pdf } });
     const handler = createHwpEditorHandler({ bin, sessions: false });
     for (const fields of [{ format: "docx" }, { format: "../x" }, {}]) {
       const response = await post(handler, fields);
@@ -625,7 +625,7 @@ describe("document export", () => {
       [{ output: null, exitCode: 1, stderr: "ahwp: warning: first\nahwp: command failed: cannot open @OUT@\n" }, /ahwp convert failed: cannot open/],
       [{ output: null, exitCode: 1 }, /without an engine cause/],
     ] as const) {
-      const { bin } = createFakeBin({ version: "2.6.0", convert });
+      const { bin } = createFakeBin({ version: "2.7.0", convert });
       const response = await post(createHwpEditorHandler({ bin, sessions: false }), { format: "pdf" });
       const text = await response.text();
       expect(response.ok).toBe(false);
@@ -635,7 +635,7 @@ describe("document export", () => {
   });
 
   it("neither advertises nor runs export on an older engine or a host without the command", async () => {
-    const { bin, log } = createFakeBin({ version: "2.5.0", convert: { output: pdf } });
+    const { bin, log } = createFakeBin({ version: "2.6.0", convert: { output: pdf } });
     const old = createHwpEditorHandler({ bin, sessions: false });
     expect(await (await old(new Request(`${base}/capabilities`))).json()).not.toHaveProperty("exportFormats");
     expect((await post(old, { format: "pdf" })).status).toBe(503);
@@ -643,7 +643,7 @@ describe("document export", () => {
     expect(log()).not.toContain("convert");
 
     const host = {
-      capabilities: async () => ({ version: "2.6.0", editable: true, formats: ["hwpx"], exportFormats: ["pdf"] }),
+      capabilities: async () => ({ version: "2.7.0", editable: true, formats: ["hwpx"], exportFormats: ["pdf"] }),
     } as unknown as HwpEngine;
     const without = createHwpEditorHandler({ engine: host, sessions: false });
     expect(await (await without(new Request(`${base}/capabilities`))).json()).not.toHaveProperty("exportFormats");

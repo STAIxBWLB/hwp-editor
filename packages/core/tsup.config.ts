@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { defineConfig } from "tsup";
 
 // One run per format (see the build script). `marked` ships ES modules only, so the CommonJS
@@ -11,5 +12,6 @@ export default defineConfig(({ format }) => {
     clean: !cjs,
     target: "esnext",
     noExternal: cjs ? ["marked"] : [],
+    banner: cjs ? { js: `/*!\nBundled: marked\n${readFileSync("node_modules/marked/LICENSE", "utf8")}*/` } : {},
   };
 });

@@ -342,6 +342,9 @@ run("node", ["probe.mjs"], appDir);
 // Node before 22.12 cannot `require` an ES module, so a CJS build must not need one.
 run("node", ["--no-experimental-require-module", "probe.cjs"], appDir);
 run("node", ["probe-core-only.mjs"], coreOnlyDir);
+const coreDist = (file) => readFileSync(join(appDir, "node_modules/@hwp-editor/core/dist", file), "utf8");
+if (!/from\s*"marked"/.test(coreDist("index.js"))) throw new Error("the core ESM build no longer imports marked");
+if (!coreDist("index.cjs").includes("MarkedJS")) throw new Error("the core CJS build lost the marked license");
 console.log("[runtime] every documented subpath loaded under ESM import and CJS require");
 
 // ===========================================================================

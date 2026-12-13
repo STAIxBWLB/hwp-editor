@@ -1,12 +1,12 @@
 import type { DocumentHandle } from "./engine.js";
-import { paperAnonymizeVersionSupported } from "./paper-anonymize.js";
+import { paperBuildVersionSupported } from "./paper-build.js";
 import { sniffDocumentFormat } from "./segments.js";
 
 /** Formats `ahwp convert` is offered for. DOCX is not listed: the engine drops captions there (agent-hwp #829). */
 export const EXPORT_FORMATS = ["pdf", "hwp"] as const;
 export type ExportFormat = (typeof EXPORT_FORMATS)[number];
-/** Export was verified against this release only, so an older one does not advertise it. */
-export const EXPORT_MIN_VERSION = "2.6.0";
+/** Hancom Office refuses an HWP file with a captioned table that 2.6.0 converted (agent-hwp #830). */
+export const EXPORT_MIN_VERSION = "2.7.0";
 
 export interface ExportResult {
   document: DocumentHandle;
@@ -20,8 +20,8 @@ export function isExportFormat(value: unknown): value is ExportFormat {
 
 /** The known formats a host may offer: none below the verified engine release or without an advertisement. */
 export function supportedExportFormats(raw: unknown, version: string): ExportFormat[] {
-  // The floor is the paper anonymize command's, so it is the same check.
-  if (!Array.isArray(raw) || !paperAnonymizeVersionSupported(version)) return [];
+  // The floor is the paper build command's, so it is the same check.
+  if (!Array.isArray(raw) || !paperBuildVersionSupported(version)) return [];
   return EXPORT_FORMATS.filter(format => raw.includes(format));
 }
 

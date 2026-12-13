@@ -181,11 +181,11 @@ describe("Tauri document export command", () => {
     const capabilities = (version: string) => createTauriEngine(mockInvoke({ hwped_capabilities: {
       version, editable: true, formats: ["hwpx"], exportFormats: ["pdf", "docx"],
     } }).invoke).capabilities();
-    expect((await capabilities("2.6.0")).exportFormats).toEqual(["pdf"]);
-    expect(await capabilities("2.5.0")).not.toHaveProperty("exportFormats");
+    expect((await capabilities("2.7.0")).exportFormats).toEqual(["pdf"]);
+    expect(await capabilities("2.6.0")).not.toHaveProperty("exportFormats");
     const invoke: TauriInvoke = async <T>(cmd: string): Promise<T> => { throw new Error(`unknown command ${cmd}`); };
     await expect(createTauriEngine(invoke).exportDocument!(doc, "pdf")).rejects.toMatchObject({
-      code: "unavailable", message: expect.stringMatching(/agent-hwp 2\.6\.0 export support/),
+      code: "unavailable", message: expect.stringMatching(/agent-hwp 2\.7\.0 export support/),
     });
   });
 });
