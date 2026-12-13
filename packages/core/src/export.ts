@@ -29,7 +29,7 @@ export function supportedExportFormats(raw: unknown, version: string): ExportFor
 /** Refuse before the conversion runs: an older engine can return a file that Hancom Office does not open. */
 export function requireExportFormat({ version, exportFormats }: Capabilities, format: ExportFormat): void {
   if (exportFormats?.includes(format)) return;
-  throw new HwpEngineError("unavailable", `This host does not offer ${format.toUpperCase()} export (agent-hwp ${version}); upgrade it to agent-hwp ${EXPORT_MIN_VERSION} or newer with "${format}" in exportFormats, then retry.`);
+  throw new HwpEngineError("unavailable", `This host does not offer ${format.toUpperCase()} export (agent-hwp ${version || "version not reported"}); upgrade it to agent-hwp ${EXPORT_MIN_VERSION} or newer with "${format}" in exportFormats, then retry.`);
 }
 
 /** Whether the bytes are the format that was asked for. */

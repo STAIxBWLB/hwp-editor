@@ -165,7 +165,7 @@ describe("Tauri paper anonymize command", () => {
 });
 
 describe("Tauri document export command", () => {
-  const advertised = (version: string) => ({ version, editable: true, formats: ["hwpx"], exportFormats: ["pdf", "hwp"] });
+  const advertised = (version: unknown) => ({ version, editable: true, formats: ["hwpx"], exportFormats: ["pdf", "hwp"] });
 
   it("refuses before the conversion when the host reports an older engine", async () => {
     const { invoke, calls } = mockInvoke({ hwped_capabilities: advertised("2.6.0") });
@@ -193,6 +193,7 @@ describe("Tauri document export command", () => {
     } }).invoke).capabilities();
     expect((await capabilities("2.7.0")).exportFormats).toEqual(["pdf"]);
     expect(await capabilities("2.6.0")).not.toHaveProperty("exportFormats");
+    expect(await createTauriEngine(mockInvoke({ hwped_capabilities: advertised(["2.7.0"]) }).invoke).capabilities()).not.toHaveProperty("exportFormats");
     const invoke: TauriInvoke = async <T>(cmd: string): Promise<T> => {
       if (cmd === "hwped_capabilities") return advertised("2.7.0") as T;
       throw new Error(`unknown command ${cmd}`);

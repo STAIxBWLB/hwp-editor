@@ -412,23 +412,26 @@ export function createTauriEngine(
 
   async function capabilities(): Promise<Capabilities> {
     const raw = reportObject(await call<unknown>("hwped_capabilities", {}), "capabilities");
+    // Any other type is no version, so it passes no floor.
+    const version = typeof raw.version === "string" ? raw.version : "";
     const methods = raw.templateMethods === undefined ? [] : parseTemplateMethods(raw.templateMethods);
     const paperMethods = raw.paperMethods === undefined ? [] : parsePaperMethods(raw.paperMethods);
     const { formBindings, editOps, paperImages, paperFeatures: rawPaperFeatures, styles, exportFormats: rawExportFormats, ...rest } = raw as unknown as Capabilities;
     delete rest.paperMethods;
-    const exportFormats = supportedExportFormats(rawExportFormats, String(raw.version));
-    const paperFeatures = supportedPaperFeatures(rawPaperFeatures, String(raw.version));
+    const exportFormats = supportedExportFormats(rawExportFormats, version);
+    const paperFeatures = supportedPaperFeatures(rawPaperFeatures, version);
     // This client has no image-byte Tauri edit command, even if a host claims one.
     delete rest.imageAssets;
     return {
       ...rest,
+      version,
       templateMethods: methods,
       paperMethods: paperMethods.filter(method => method === "inspect"
         ? true
         : method === "build"
-          ? paperBuildVersionSupported(String(raw.version))
-          : paperAnonymizeVersionSupported(String(raw.version))),
-      ...(formBindings === "v1" && formBindingSupported(raw.version as string) ? { formBindings: "v1" as const } : {}),
+          ? paperBuildVersionSupported(version)
+          : paperAnonymizeVersionSupported(version)),
+      ...(formBindings === "v1" && formBindingSupported(version) ? { formBindings: "v1" as const } : {}),
       ...(paperImages === "v1" ? { paperImages: "v1" as const } : {}),
       ...(paperFeatures.length > 0 ? { paperFeatures } : {}),
       ...(exportFormats.length > 0 ? { exportFormats } : {}),

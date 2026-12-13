@@ -770,7 +770,7 @@ describe("paper manuscript body", () => {
     fireEvent.click(await screen.findByRole("tab", { name: en["tabs.paper"] }));
     fireEvent.click(screen.getByRole("button", { name: en["paper.inspect"] }));
     await screen.findByText("title_en", { selector: "strong" });
-    return { engine, paperBuild, onPaperBuild: props.onPaperBuild, onPaperManuscript, reload: (next: string) => view.rerender(<HwpEditor {...props} paperManuscript={next} />) };
+    return { engine, paperBuild, onPaperBuild: props.onPaperBuild, onPaperManuscript, reload: (next: string) => view.rerender(<HwpEditor {...props} paperManuscript={next} />), reopen: (next: DocumentHandle) => view.rerender(<HwpEditor {...props} file={next} paperManuscript={manuscript} />) };
   }
   // jsdom's File has no arrayBuffer().
   const image = (name: string, data = png) => {
@@ -912,6 +912,7 @@ describe("paper manuscript body", () => {
       })],
       ["variant", () => fireEvent.change(screen.getByLabelText(en["paper.variantLabel"]), { target: { value: "review" } })],
       ["math", () => fireEvent.click(screen.getByRole("checkbox", { name: en["paper.mathLabel"] }))],
+      ["role map", () => fireEvent.click(screen.getAllByRole("button", { name: /title_en/ })[0]!)],
     ];
     for (const [input, change] of changes) {
       let resolve!: (result: PaperBuildResult) => void;
@@ -928,6 +929,50 @@ describe("paper manuscript body", () => {
     fireEvent.click(buildButton());
     await waitFor(() => expect(onPaperBuild).toHaveBeenCalledTimes(1));
     expect(screen.queryByText(en["paper.buildOutdated"])).toBeNull();
+  });
+
+  it("drops a running build as soon as a file is picked, before the file is read", async () => {
+    const { paperBuild, onPaperBuild } = await open(source, { paperImages: "v1", paperFeatures: ["bibliography"] });
+    const bib = image("refs.bib", new TextEncoder().encode("@misc{a, title = {A}}"));
+    for (const [label, file] of [[en["paper.bibliographyLabel"], bib], [en["paper.imagesLabel"], image("flow.png")]] as const) {
+      const bytes = await file.arrayBuffer();
+      let read!: (data: ArrayBuffer) => void, resolve!: (result: PaperBuildResult) => void;
+      Object.defineProperty(file, "arrayBuffer", { value: () => new Promise(done => { read = done; }) });
+      paperBuild.mockImplementationOnce(() => new Promise(done => { resolve = done; }));
+      fireEvent.click(buildButton());
+      fireEvent.change(screen.getByLabelText(label), { target: { files: [file] } });
+      await act(async () => resolve({ document: new Uint8Array([1]), report: {} as never }));
+      expect(onPaperBuild, label).not.toHaveBeenCalled();
+      expect(screen.getByText(en["paper.buildOutdated"]), label).toBeTruthy();
+      await act(async () => read(bytes));
+      expect(onPaperBuild, label).not.toHaveBeenCalled();
+      expect(buildButton().disabled, label).toBe(false);
+    }
+  });
+
+  it("drops a running build, or its failure, once the host chooses another file", async () => {
+    for (const fails of [false, true]) {
+      const { engine, paperBuild, onPaperBuild, reopen } = await open(source);
+      let settle!: () => void;
+      paperBuild.mockImplementationOnce(() => new Promise((resolve, reject) => {
+        settle = () => { if (fails) reject(new Error("old failure")); else resolve({ document: new Uint8Array([1]), report: {} as never }); };
+      }));
+      fireEvent.click(buildButton());
+      const read = engine.read.bind(engine);
+      let finishLoad!: () => void;
+      vi.spyOn(engine, "read").mockImplementationOnce(file => new Promise((resolve, reject) => { finishLoad = () => { read(file).then(resolve, reject); }; }));
+      reopen({ ...document, name: "other.hwpx" });
+      await act(async () => settle());
+      expect(onPaperBuild).not.toHaveBeenCalled();
+      expect(screen.queryByText(/old failure/)).toBeNull();
+      expect(screen.getByText(en["paper.buildOutdated"])).toBeTruthy();
+      expect(screen.getByText(en["error.loadingReplacement"])).toBeTruthy();
+      expect(buildButton().disabled).toBe(true);
+      await act(async () => finishLoad());
+      await waitFor(() => expect(screen.queryByText(en["error.loadingReplacement"])).toBeNull());
+      expect(onPaperBuild).not.toHaveBeenCalled();
+      cleanup();
+    }
   });
 
   it("holds the build while a picked file is being read", async () => {

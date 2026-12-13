@@ -783,7 +783,7 @@ describe("document export contract", () => {
   const pdf = new TextEncoder().encode("%PDF-1.4");
   const body = { name: "doc.pdf", dataBase64: Buffer.from(pdf).toString("base64"), warnings: ["font_substituted"] };
 
-  const exportHost = (version: string, convert: (target: string, init: RequestInit) => Response) => createHttpEngine("/api", {
+  const exportHost = (version: unknown, convert: (target: string, init: RequestInit) => Response) => createHttpEngine("/api", {
     fetch: (async (target: string, init: RequestInit) => target.endsWith("/capabilities")
       ? new Response(JSON.stringify({ version, editable: true, formats: ["hwpx"], exportFormats: ["pdf"] }))
       : convert(target, init)) as unknown as typeof fetch,
@@ -832,7 +832,23 @@ describe("document export contract", () => {
     }).capabilities();
     expect((await capabilities("2.7.0")).exportFormats).toEqual(["pdf", "hwp"]);
     expect(await capabilities("2.6.0")).not.toHaveProperty("exportFormats");
-    const missing = createHttpEngine("/api", { fetch: stubFetch(JSON.stringify({ error: { message: "not found" } }), { status: 404 }) });
-    await expect(missing.exportDocument!(doc, "pdf")).rejects.toMatchObject({ code: "unavailable", message: expect.stringMatching(/Export is unsupported/) });
+    const notFound = () => new Response(JSON.stringify({ error: { message: "not found" } }), { status: 404 });
+    await expect(exportHost("2.7.0", notFound).exportDocument!(doc, "pdf")).rejects.toMatchObject({ code: "unavailable", message: expect.stringMatching(/Export is unsupported/) });
+    // A version that is not text passes no floor, however it would print.
+    await expect(exportHost(["2.7.0"], notFound).exportDocument!(doc, "pdf")).rejects.toThrow(/does not offer PDF export/);
+  });
+
+  it("names the capabilities request when that is the one that failed", async () => {
+    for (const [answer, code] of [
+      [() => new Response("<html>"), "failed"],
+      [() => new Response(JSON.stringify({ error: { code: "not_found", message: "no route" } }), { status: 404 }), "not_found"],
+      [() => { throw new TypeError("fetch failed"); }, "unavailable"],
+    ] as const) {
+      const fetch = vi.fn(async () => answer());
+      await expect(createHttpEngine("/api", { fetch: fetch as unknown as typeof globalThis.fetch }).exportDocument!(doc, "pdf")).rejects.toMatchObject({
+        code, message: expect.stringMatching(/^Export could not read \/capabilities .+; check the engine base URL/), cause: expect.any(Error),
+      });
+      expect(fetch).toHaveBeenCalledTimes(1);
+    }
   });
 });

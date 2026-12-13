@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { ChangeEvent, JSX } from "react";
-import { BIBLIOGRAPHY_EXTENSIONS, bibliographyEntries, citationKeySupported, MAX_BIBLIOGRAPHY_BYTES } from "@hwp-editor/core";
+import { BIBLIOGRAPHY_EXTENSIONS, bibliographyEntries, MAX_BIBLIOGRAPHY_BYTES, unsupportedCitationKeys } from "@hwp-editor/core";
 import type { DocumentHandle } from "@hwp-editor/core";
 import { ErrorLine } from "./ErrorLine.js";
 import { toEditorError } from "./errors.js";
@@ -28,7 +28,7 @@ export function ReferencesPanel({ body, bibliography, supported, onChange, onIns
   const [error, setError] = useState<ReturnType<typeof toEditorError> | null>(null);
   // Read once in `attach`, so a file that reaches this line parses.
   const entries = useMemo(() => bibliography === null ? [] : bibliographyEntries(bibliography), [bibliography]);
-  const refused = useMemo(() => entries.filter(entry => !citationKeySupported(entry.key)).map(entry => entry.key), [entries]);
+  const refused = useMemo(() => bibliography === null ? [] : unsupportedCitationKeys(bibliography), [bibliography]);
   const needle = query.trim().toLowerCase();
   const matches = entries.filter(({ key, title = "" }) => `${key} ${title}`.toLowerCase().includes(needle));
   const key = matches.some(entry => entry.key === selected) ? selected : matches[0]?.key ?? "";

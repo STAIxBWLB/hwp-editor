@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bibliographyEntries, citationKeySupported, MAX_BIBLIOGRAPHY_BYTES, supportedPaperFeatures, validateBibliography } from "../src/bibliography.js";
+import { bibliographyEntries, citationKeySupported, MAX_BIBLIOGRAPHY_BYTES, supportedPaperFeatures, unsupportedCitationKeys, validateBibliography } from "../src/bibliography.js";
 
 const file = (name: string, text: string) => ({ name, data: new TextEncoder().encode(text) });
 
@@ -50,6 +50,10 @@ text @Book { hong:2025 , title = {B} } @misc{같은키,
   it("tells the keys agent-hwp 2.7.0 refuses from the ones it cites", () => {
     for (const key of ["a b", "a;b", "a]b", "a.", "a~", "", "price$2026", "tag<1", "a,b", "a\u0085b"]) expect(citationKeySupported(key), key).toBe(false);
     for (const key of ["12", "http://x.org/1", "홍길동2026", "key.~2024~.rev", "_a-b:c#d%e+f?g&h"]) expect(citationKeySupported(key), key).toBe(true);
+    // The engine checks every item, so those the picker leaves out are named too.
+    const mixed = file("refs.json", JSON.stringify([{ id: "ok" }, { id: "fig:a b" }, { id: "fig:a" }, { title: "no id" }, { id: "a." }, { id: "a." }]));
+    expect(bibliographyEntries(mixed).map(entry => entry.key)).toEqual(["ok", "a."]);
+    expect(unsupportedCitationKeys(mixed)).toEqual(["fig:a b", "", "a."]);
   });
 
   it("offers only known, advertised features on a stable 2.7.0 engine", () => {

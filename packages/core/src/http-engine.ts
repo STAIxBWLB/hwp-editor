@@ -356,10 +356,15 @@ export function createHttpEngine(
   }
 
   async function exportRequest(init: RequestInit, format: ExportFormat): Promise<unknown> {
-    try {
-      requireExportFormat(await capabilities(), format);
-      return await request<unknown>("/export", init);
+    let host: Capabilities;
+    try { host = await capabilities(); }
+    catch (cause) {
+      const error = cause instanceof HwpEngineError ? cause : null;
+      const reason = cause instanceof Error ? cause.message : String(cause);
+      throw new HwpEngineError(error?.code ?? (cause instanceof TypeError ? "unavailable" : "failed"), `Export could not read /capabilities from this host (${reason}); check the engine base URL and that the host answers with the agent-hwp ${EXPORT_MIN_VERSION} capabilities as JSON, then retry.`, { cause, ...(error?.status === undefined ? {} : { status: error.status }) });
     }
+    requireExportFormat(host, format);
+    try { return await request<unknown>("/export", init); }
     catch (error) {
       if (error instanceof HwpEngineError && error.status === 404) throw new HwpEngineError("unavailable", `Export is unsupported by this host; upgrade the host adapter to agent-hwp ${EXPORT_MIN_VERSION} export support and retry.`, { cause: error });
       if (error instanceof SyntaxError) throw new HwpEngineError("failed", `Export returned invalid JSON; upgrade the host adapter to agent-hwp ${EXPORT_MIN_VERSION} export support and retry.`, { cause: error });
@@ -370,21 +375,24 @@ export function createHttpEngine(
 
   async function capabilities(): Promise<Capabilities> {
     const raw = reportObject(await request<unknown>("/capabilities", { method: "GET" }), "capabilities");
+    // Any other type is no version, so it passes no floor.
+    const version = typeof raw.version === "string" ? raw.version : "";
     const methods = raw.templateMethods === undefined ? [] : parseTemplateMethods(raw.templateMethods);
     const paperMethods = raw.paperMethods === undefined ? [] : parsePaperMethods(raw.paperMethods);
     const { formBindings, imageAssets, paperImages, paperFeatures: rawPaperFeatures, styles, exportFormats: rawExportFormats, ...rest } = raw as unknown as Capabilities;
     delete rest.paperMethods;
-    const exportFormats = supportedExportFormats(rawExportFormats, String(raw.version));
-    const paperFeatures = supportedPaperFeatures(rawPaperFeatures, String(raw.version));
+    const exportFormats = supportedExportFormats(rawExportFormats, version);
+    const paperFeatures = supportedPaperFeatures(rawPaperFeatures, version);
     return {
       ...rest,
+      version,
       templateMethods: methods,
       paperMethods: paperMethods.filter(method => method === "inspect"
         ? true
         : method === "build"
-          ? paperBuildVersionSupported(String(raw.version))
-          : paperAnonymizeVersionSupported(String(raw.version))),
-      ...(formBindings === "v1" && formBindingSupported(raw.version as string) ? { formBindings: "v1" as const } : {}),
+          ? paperBuildVersionSupported(version)
+          : paperAnonymizeVersionSupported(version)),
+      ...(formBindings === "v1" && formBindingSupported(version) ? { formBindings: "v1" as const } : {}),
       ...(imageAssets === "v1" ? { imageAssets: "v1" as const } : {}),
       ...(paperImages === "v1" ? { paperImages: "v1" as const } : {}),
       ...(paperFeatures.length > 0 ? { paperFeatures } : {}),

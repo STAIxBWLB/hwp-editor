@@ -59,37 +59,51 @@ function bibtexEntryEnd(text: string, from: number, quotes: boolean): number {
   return text.length;
 }
 
-/**
- * The entries a citation picker can offer, in file order. Nothing is formatted
- * here, and an entry the engine cannot read is reported by the build.
- */
-export function bibliographyEntries(file: DocumentHandle): BibliographyEntry[] {
+/** Every entry of the file in order, those no picker offers included. A CSL-JSON item without an id has the key "". */
+function readEntries(file: DocumentHandle): BibliographyEntry[] {
   validateBibliography(file);
   let text: string;
   try { text = new TextDecoder("utf-8", { fatal: true }).decode(file.data); } catch { invalid("the bibliography is not UTF-8 text"); }
-  const entries = new Map<string, BibliographyEntry>();
-  const add = (key: string, title?: unknown): void => {
-    // The engine reads these prefixes as labels of the paper, never as citations.
-    if (key === "" || /^(?:fig|tbl|eq|sec):/.test(key) || entries.has(key)) return;
-    entries.set(key, { key, ...(typeof title === "string" && title !== "" ? { title } : {}) });
-  };
+  const entries: BibliographyEntry[] = [];
   if (bibliographyExtension(file.name) === ".bib") {
     // ponytail: keys only; parse the fields if titles are needed.
     const opening = /%.*|@([A-Za-z]+)\s*\{\s*(?:([^\s,{}()]+)\s*(?=[,}]))?/g;
     for (let match = opening.exec(text); match !== null; match = opening.exec(text)) {
       const [, type, key] = match;
       if (type === undefined) continue;
-      if (key !== undefined && !/^(?:comment|string|preamble)$/i.test(type)) add(key);
+      if (key !== undefined && !/^(?:comment|string|preamble)$/i.test(type)) entries.push({ key });
       opening.lastIndex = bibtexEntryEnd(text, opening.lastIndex, !/^comment$/i.test(type));
     }
-    return [...entries.values()];
+    return entries;
   }
   let raw: unknown;
   try { raw = JSON.parse(text); } catch { invalid("the bibliography is not valid JSON"); }
   for (const item of Array.isArray(raw) ? raw : [raw]) {
     if (typeof item !== "object" || item === null) invalid("the bibliography is not CSL-JSON");
     const { id, title } = item as { id?: unknown; title?: unknown };
-    if (typeof id === "string" || typeof id === "number") add(String(id), title);
+    entries.push({
+      key: typeof id === "string" || typeof id === "number" ? String(id) : "",
+      ...(typeof title === "string" && title !== "" ? { title } : {}),
+    });
+  }
+  return entries;
+}
+
+/**
+ * The entries a citation picker can offer, in file order. Nothing is formatted
+ * here, and an entry the engine cannot read is reported by the build.
+ */
+export function bibliographyEntries(file: DocumentHandle): BibliographyEntry[] {
+  const entries = new Map<string, BibliographyEntry>();
+  for (const entry of readEntries(file)) {
+    // The engine reads these prefixes as labels of the paper, never as citations.
+    if (entry.key === "" || /^(?:fig|tbl|eq|sec):/.test(entry.key) || entries.has(entry.key)) continue;
+    entries.set(entry.key, entry);
   }
   return [...entries.values()];
+}
+
+/** The keys of the file that `citationKeySupported` refuses, those the picker leaves out included. */
+export function unsupportedCitationKeys(file: DocumentHandle): string[] {
+  return [...new Set(readEntries(file).map(entry => entry.key).filter(key => !citationKeySupported(key)))];
 }

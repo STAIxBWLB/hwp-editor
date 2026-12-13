@@ -60,7 +60,7 @@ export function PaperBuildControls({
   onPaperBuild,
   onPaperManuscript,
 }: PaperBuildControlsProps): JSX.Element | null {
-  const { engine, capabilities, onError, t, store } = useHwpEditorContext();
+  const { engine, capabilities, onError, t, store, loadEpoch, loadSettled, loadInFlight } = useHwpEditorContext();
   const status = paperBuildStatus(engine, capabilities);
   const idPrefix = useId();
   const [source, setSource] = useState<string | null>(manuscript);
@@ -115,13 +115,14 @@ export function PaperBuildControls({
   // The author turns this on. The engine pairs any two dollar signs, so a guess from the text could eat a price.
   const mathOn = math && mathSupported;
 
-  // A build of older inputs is dropped, so its result never stands for what is on screen.
-  useEffect(() => {
+  /** Drop the running build and say so, so its result never stands for what is on screen. */
+  const retireBuild = (): void => {
     generation.current += 1;
     setBusy(false);
     if (busy) setOutdated(true);
-    // `busy` is read, not watched: a build that starts or ends changes no input.
-  }, [template, map, source, images, bibliography, variant, mathOn]);
+  };
+  // `busy` is read, not watched: a build that starts or ends changes no input.
+  useEffect(retireBuild, [template, map, source, images, bibliography, variant, mathOn, loadInFlight]);
 
   const commit = (nextSource: string): void => {
     synchronizedManuscript.current = nextSource;
@@ -196,28 +197,29 @@ export function PaperBuildControls({
       !status.supported || onPaperBuild === undefined || template === null || map === null ||
       !mapBuildable || source === null || parsed.value === null || imageProblem !== "" || engine.paperBuild === undefined
     ) return;
-    const current = ++generation.current;
-    setBusy(true);
     setOutdated(false);
     setBuildResult(null);
     setError(null);
-    let result: PaperBuildResult;
+    if (!loadSettled()) {
+      setError(toEditorError(new Error(t("error.loadingReplacement"))));
+      return;
+    }
+    const current = ++generation.current;
+    const epoch = loadEpoch();
+    setBusy(true);
+    let deliver: () => void;
     try {
       const assets = images.filter(image => references.names.includes(image.name));
-      result = await engine.paperBuild({ template, map, manuscript: source, variant, ...(assets.length === 0 ? {} : { assets }), ...(bibliography === null ? {} : { bibliography }), ...(mathOn ? { math: "latex" as const } : {}) });
+      const result = await engine.paperBuild({ template, map, manuscript: source, variant, ...(assets.length === 0 ? {} : { assets }), ...(bibliography === null ? {} : { bibliography }), ...(mathOn ? { math: "latex" as const } : {}) });
+      deliver = () => { setBuildResult(result); onPaperBuild(result, map); };
     } catch (cause) {
-      if (generation.current === current) {
-        setError(toEditorError(cause));
-        onError?.(cause);
-      }
-      return;
-    } finally {
-      if (generation.current === current) setBusy(false);
+      deliver = () => { setError(toEditorError(cause)); onError?.(cause); };
     }
-    if (generation.current === current && store.getState().document === template) {
-      setBuildResult(result);
-      onPaperBuild(result, map);
-    }
+    if (generation.current !== current) return;
+    setBusy(false);
+    // The host can choose another file before this component renders again.
+    if (loadEpoch() !== epoch || store.getState().document !== template) setOutdated(true);
+    else deliver();
   };
 
   const frontMatter = parsed.value?.frontMatter;
@@ -240,7 +242,7 @@ export function PaperBuildControls({
   const statusMessage = !status.supported
     ? paperBuildStatusReason(t, status)
     : callbackMissing ? t("paper.buildHostMissing") : "";
-  const disabled = busy || reading > 0 || !status.supported || callbackMissing || template === null || map === null ||
+  const disabled = busy || reading > 0 || loadInFlight || !status.supported || callbackMissing || template === null || map === null ||
     !mapBuildable || source === null || parsed.value === null || imageProblem !== "";
 
   if (map === null && source === null && buildResult === null) return null;
@@ -394,7 +396,11 @@ export function PaperBuildControls({
           <PaperBodyEditor key={session} body={body} images={images} imagesSupported={imagesSupported}
             referencedImages={references.names} onImagesChange={setImages}
             bibliography={bibliography} bibliographySupported={capabilities?.paperFeatures?.includes("bibliography") ?? false}
-            onReading={change => setReading(count => count + change)}
+            onReading={change => {
+              // The picked file replaces an input once it is read; a build that ends first must not be delivered.
+              if (change > 0) retireBuild();
+              setReading(count => count + change);
+            }}
             onBibliographyChange={next => { setBibliography(next); setBuildResult(null); }}
             mathSupported={mathSupported} template={template} map={mapBuildable && status.supported ? map : null}
             onEquation={() => setMath(true)}
@@ -425,6 +431,7 @@ export function PaperBuildControls({
             </select>
           </div>
           {imageProblem !== "" && <p className="hwped-hint" role="status">{imageProblem}</p>}
+          {loadInFlight && <p className="hwped-hint" role="status">{t("error.loadingReplacement")}</p>}
           {outdated && <p className="hwped-hint" role="status">{t("paper.buildOutdated")}</p>}
           <button type="button" className="hwped-btn hwped-btn-primary" disabled={disabled} onClick={() => void build()}>
             {busy ? t("paper.building") : t("paper.build")}
