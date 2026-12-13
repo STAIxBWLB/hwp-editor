@@ -886,8 +886,8 @@ describe("paper manuscript body", () => {
     pick("ids.json", JSON.stringify([{ id: "a b" }, { id: "hong2025" }, { id: "a." }]));
     expect(await screen.findByText(en["paper.citationKeysRefused"]({ count: 2, keys: '"a b", "a."' }))).toBeTruthy();
     // Ids that differ only in white space do not read the same.
-    pick("space.json", JSON.stringify(["a b", "a\tb", "a\u00a0b", "a  b"].map(id => ({ id }))));
-    await waitFor(() => expect(screen.getByText(/The engine may refuse this file/).textContent).toContain('("a b", "a\\u0009b", "a\\u00a0b", "a  b")'));
+    pick("space.json", JSON.stringify(["a b", "a\tb", "a\\tb", "a\u00a0b", "a  b"].map(id => ({ id }))));
+    await waitFor(() => expect(screen.getByText(/The engine may refuse this file/).textContent).toContain('("a b", "a\\tb", "a\\\\tb", "a\\u00a0b", "a  b")'));
     expect(screen.getByText(/The engine may refuse this file/).classList.contains("hwped-keys")).toBe(true);
     // Every id can be read, however many there are.
     pick("many.json", JSON.stringify(Array.from({ length: 11 }, (_, at) => ({ id: `x ${at}` }))));
@@ -1039,28 +1039,44 @@ describe("paper manuscript body", () => {
     }
   });
 
-  it("keeps a build that starts as soon as the button allows it", async () => {
+  it("builds what the host passes when Build is pressed as soon as it is enabled", async () => {
     const env = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
-    const engine = paperEngine("2.7.0", ["inspect", "build"]);
-    engine.paperBuild = async () => ({ document: new Uint8Array([1]), report: { contract: "paper-build-report-v1", variant: "final", roles_used: {}, roles_missing: [], omitted_blocks: [], page_count: 1 } });
-    const onPaperBuild = vi.fn();
-    const { container } = render(<HwpEditor engine={engine} file={document} paperManuscript={source} onPaperBuild={onPaperBuild} />);
-    fireEvent.click(await screen.findByRole("tab", { name: en["tabs.paper"] }));
-    const inspect = await screen.findByRole<HTMLButtonElement>("button", { name: en["paper.inspect"] });
-    await waitFor(() => expect(inspect.disabled).toBe(false));
-    let pressed = 0;
-    // Called right after the commit, before its passive effects.
-    const observer = new MutationObserver(() => {
-      const build = screen.queryByRole<HTMLButtonElement>("button", { name: en["paper.build"] });
-      if (pressed === 0 && build !== null && !build.disabled) { pressed += 1; build.click(); }
-    });
-    observer.observe(container, { subtree: true, childList: true, attributes: true });
-    env.IS_REACT_ACT_ENVIRONMENT = false;
-    try {
-      inspect.click();
-      await vi.waitFor(() => expect(pressed).toBe(1));
-      await vi.waitFor(() => expect(onPaperBuild).toHaveBeenCalledTimes(1));
-    } finally { env.IS_REACT_ACT_ENVIRONMENT = true; observer.disconnect(); }
+    const replacement = "---\ntitle: Another\n---\nOther.\n";
+    for (const next of [source, replacement, null]) {
+      const engine = paperEngine("2.7.0", ["inspect", "build"]);
+      const inspectPaper = engine.paperInspect!.bind(engine);
+      let update!: (manuscript: string | null) => void;
+      // The host passes the next manuscript in the commit that enables Build.
+      engine.paperInspect = async request => { const result = await inspectPaper(request); update(next); return result; };
+      const paperBuild = vi.fn(async (_request: PaperBuildRequest): Promise<PaperBuildResult> => ({ document: new Uint8Array([1]), report: { contract: "paper-build-report-v1", variant: "final", roles_used: {}, roles_missing: [], omitted_blocks: [], page_count: 1 } }));
+      engine.paperBuild = paperBuild;
+      const onPaperBuild = vi.fn();
+      const Host = () => {
+        const [manuscript, setManuscript] = useState<string | null>(source);
+        update = setManuscript;
+        return <HwpEditor engine={engine} file={document} paperManuscript={manuscript} onPaperBuild={onPaperBuild} />;
+      };
+      const { container } = render(<Host />);
+      fireEvent.click(await screen.findByRole("tab", { name: en["tabs.paper"] }));
+      const inspect = await screen.findByRole<HTMLButtonElement>("button", { name: en["paper.inspect"] });
+      await waitFor(() => expect(inspect.disabled).toBe(false));
+      let pressed = 0;
+      // Called right after the commit, before its passive effects.
+      const observer = new MutationObserver(() => {
+        const build = screen.queryByRole<HTMLButtonElement>("button", { name: en["paper.build"] });
+        if (pressed === 0 && build !== null && !build.disabled) { pressed += 1; build.click(); }
+      });
+      observer.observe(container, { subtree: true, childList: true, attributes: true });
+      env.IS_REACT_ACT_ENVIRONMENT = false;
+      try {
+        inspect.click();
+        if (next === null) await new Promise(done => setTimeout(done, 100));
+        else await vi.waitFor(() => expect(onPaperBuild).toHaveBeenCalledTimes(1));
+      } finally { env.IS_REACT_ACT_ENVIRONMENT = true; observer.disconnect(); }
+      expect(pressed).toBe(next === null ? 0 : 1);
+      expect(paperBuild.mock.calls.map(([request]) => request.manuscript)).toEqual(next === null ? [] : [next]);
+      cleanup();
+    }
   });
 
   it("drops a running build when the next document fails to load at once", async () => {

@@ -185,7 +185,7 @@ describe("onReady", () => {
     expect(onReady).toHaveBeenLastCalledWith(other);
   });
 
-  it("gives the callbacks of the next file nothing from the load it replaced", async () => {
+  it("delivers nothing from a load that ends right after the commit of the next file", async () => {
     const env = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
     for (const next of [other, null]) for (const fails of [false, true]) {
       const engine = createMockEngine();
@@ -215,8 +215,8 @@ describe("onReady", () => {
         await vi.waitFor(() => expect(settled).toHaveBeenCalled());
         await new Promise(done => setTimeout(done, 100));
       } finally { env.IS_REACT_ACT_ENVIRONMENT = true; }
-      for (const [current, ready] of onReady.mock.calls) expect(ready).toBe(current);
-      for (const [current] of onError.mock.calls) expect(current).toBe(file);
+      expect(onReady.mock.calls).toEqual(next === null ? [] : [[next, next]]);
+      expect(onError).not.toHaveBeenCalled();
       cleanup();
     }
   });

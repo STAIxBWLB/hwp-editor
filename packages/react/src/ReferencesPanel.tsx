@@ -30,8 +30,8 @@ export function ReferencesPanel({ body, bibliography, supported, onChange, onIns
   // Read once in `attach`, so a file that reaches this line parses.
   const entries = useMemo(() => bibliography === null ? [] : bibliographyEntries(bibliography), [bibliography]);
   const refused = useMemo(() => bibliography === null ? [] : unsupportedCitationKeys(bibliography), [bibliography]);
-  // White space is spelled out, or keys that differ only in it would read the same.
-  const quoted = refused.map(id => `"${id.replace(/(?! )[\p{White_Space}\p{Cc}]/gu, space => `\\u${space.charCodeAt(0).toString(16).padStart(4, "0")}`)}"`);
+  // As a JSON string with its white space spelled out, so no two keys read the same.
+  const quoted = refused.map(id => JSON.stringify(id).replace(/(?! )[\p{White_Space}\p{Cc}]/gu, space => `\\u${space.charCodeAt(0).toString(16).padStart(4, "0")}`));
   const needle = query.trim().toLowerCase();
   const matches = entries.filter(({ key, title = "" }) => `${key} ${title}`.toLowerCase().includes(needle));
   const key = matches.some(entry => entry.key === selected) ? selected : matches[0]?.key ?? "";

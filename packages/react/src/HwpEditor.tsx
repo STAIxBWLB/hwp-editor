@@ -280,9 +280,7 @@ export const HwpEditor = forwardRef<HwpEditorHandle, HwpEditorProps>(
     // No dependency array on purpose: this runs after EVERY render, so a
     // dispatcher fired later always reaches the host's latest identity rather
     // than a mount-time closure. Declared above the load effect because React
-    // runs a component's effects in declaration order, and passive like it: a
-    // callback published before the old load is cancelled would receive the
-    // outcome of that load.
+    // runs a component's effects in declaration order.
     useEffect(() => {
       cbRef.current = { onReady, onError, onChange, onDirtyChange, onPaperMap, onPaperBuild, onPaperManuscript, onPaperAnonymize, onPaperExport };
     });
@@ -684,7 +682,8 @@ export const HwpEditor = forwardRef<HwpEditorHandle, HwpEditorProps>(
             engine.render(file, RENDER_SVG),
             engine.validate(file).catch(() => null),
           ]);
-          if (cancelled || generation !== loadGeneration.current) return;
+          // `loadEpoch()`: the host can commit another file before this effect is cleaned up.
+          if (cancelled || generation !== loadEpoch()) return;
           setCapabilities(caps);
           setEnvelope(nextEnvelope);
           setValidation(report);
@@ -708,7 +707,7 @@ export const HwpEditor = forwardRef<HwpEditorHandle, HwpEditorProps>(
           // keyed on envelope/pages would re-fire after every apply and undo.
           emitReady(file);
         } catch (e) {
-          if (cancelled || generation !== loadGeneration.current) return;
+          if (cancelled || generation !== loadEpoch()) return;
           // A failed load keeps the previous document, and it is the one the
           // editor still shows: refusing every replacement afterwards would
           // leave the surface stuck with no way out but a new file.

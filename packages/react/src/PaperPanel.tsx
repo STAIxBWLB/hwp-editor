@@ -93,7 +93,12 @@ export function PaperPanel({ onPaperMap, manuscript = null, onPaperBuild, onPape
   const [selectedStyleIds, setSelectedStyleIds] = useState<Partial<Record<PaperRole, string>>>({});
   const [roleForSelection, setRoleForSelection] = useState<PaperRole | "">("");
 
-  useEffect(() => setCurrentManuscript(manuscript), [manuscript]);
+  // Copied while rendering, not in an effect, so no commit shows the text of one manuscript with the host passing another.
+  const [hostManuscript, setHostManuscript] = useState(manuscript);
+  if (hostManuscript !== manuscript) {
+    setHostManuscript(manuscript);
+    setCurrentManuscript(manuscript);
+  }
   useEffect(() => {
     onMapChange?.(map === null || inspectedTemplate === null ? null : { data: inspectedTemplate.data, map });
   }, [map, inspectedTemplate, onMapChange]);
@@ -365,7 +370,6 @@ export function PaperPanel({ onPaperMap, manuscript = null, onPaperBuild, onPape
             map={map}
             mapBuildable={!exportBlocked}
             manuscript={currentManuscript}
-            hostManuscript={manuscript}
             onManuscriptChange={setCurrentManuscript}
             {...(onPaperBuild === undefined ? {} : { onPaperBuild })}
             {...(onPaperManuscript === undefined ? {} : { onPaperManuscript })}

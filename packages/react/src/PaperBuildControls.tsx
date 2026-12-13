@@ -21,8 +21,6 @@ export interface PaperBuildControlsProps {
   map: PaperMapV1 | null;
   mapBuildable: boolean;
   manuscript: string | null;
-  /** What the host passes now; `manuscript` is the panel's copy of it and follows in a later render. */
-  hostManuscript: string | null;
   onManuscriptChange?: (manuscript: string | null) => void;
   onPaperBuild?: (result: PaperBuildResult, map: PaperMapV1) => void;
   onPaperManuscript?: (manuscript: string, images: ImageAsset[]) => void;
@@ -58,7 +56,6 @@ export function PaperBuildControls({
   map,
   mapBuildable,
   manuscript,
-  hostManuscript,
   onManuscriptChange,
   onPaperBuild,
   onPaperManuscript,
@@ -78,26 +75,25 @@ export function PaperBuildControls({
   const [reading, setReading] = useState(0);
   const [buildResult, setBuildResult] = useState<PaperBuildResult | null>(null);
   const [error, setError] = useState<ReturnType<typeof toEditorError> | null>(null);
-  const synchronizedManuscript = useRef(manuscript);
+  const [seenManuscript, setSeenManuscript] = useState(manuscript);
   const generation = useRef(0);
 
-  // Only a record, so a replay of the effect changes nothing. A build can end before `manuscript` follows.
-  const committedHostManuscript = useRef(hostManuscript);
-  useLayoutEffect(() => { committedHostManuscript.current = hostManuscript; }, [hostManuscript]);
-
-  useEffect(() => {
-    if (manuscript === synchronizedManuscript.current) return;
-    synchronizedManuscript.current = manuscript;
-    setSource(manuscript);
-    setKeywordDrafts(keywordDraftsFrom(manuscript));
-    setImages([]);
-    setBibliography(null);
-    setMath(false);
-    setSession(current => current + 1);
-    setBuildResult(null);
-    setOutdated(false);
-    setError(null);
-  }, [manuscript]);
+  // While rendering, not in an effect: Build is never on screen with the draft of a manuscript the host has replaced.
+  if (seenManuscript !== manuscript) {
+    setSeenManuscript(manuscript);
+    // An edit made here comes back as the same text.
+    if (manuscript !== source) {
+      setSource(manuscript);
+      setKeywordDrafts(keywordDraftsFrom(manuscript));
+      setImages([]);
+      setBibliography(null);
+      setMath(false);
+      setSession(current => current + 1);
+      setBuildResult(null);
+      setOutdated(false);
+      setError(null);
+    }
+  }
   useEffect(() => () => { generation.current += 1; }, []);
   // A removed panel is told here, before the effect above. A panel that Suspense hides is told too, and shown again later.
   // The render asked for here runs after the passive effects of the commit that shows the panel, so a waiting build
@@ -145,13 +141,13 @@ export function PaperBuildControls({
   };
   // `busy` is read, not watched: a build that starts or ends changes no input.
   // `loadEpoch()`, not `loadInFlight`: a load that fails at once never renders as in flight.
-  // The button can be pressed before this effect has run for the inputs it shows, so a build of those inputs stays.
+  // In the commit, so a build that ends or starts right after it is judged by the inputs on screen.
+  // Suspense runs the effect again when it shows the panel, so a build of these same inputs stays.
   const inputs = useMemo(() => ({}), [template, map, source, images, bibliography, variant, mathOn, loadEpoch()]);
   const builtInputs = useRef<object | null>(null);
-  useEffect(() => { if (builtInputs.current !== inputs) retireBuild(); }, [inputs]);
+  useLayoutEffect(() => { if (builtInputs.current !== inputs) retireBuild(); }, [inputs]);
 
   const commit = (nextSource: string): void => {
-    synchronizedManuscript.current = nextSource;
     setSource(nextSource);
     onManuscriptChange?.(nextSource);
     setBuildResult(null);
@@ -233,7 +229,6 @@ export function PaperBuildControls({
     const current = ++generation.current;
     builtInputs.current = inputs;
     const epoch = loadEpoch();
-    const hostText = committedHostManuscript.current;
     setBusy(true);
     let deliver: () => void;
     try {
@@ -247,8 +242,6 @@ export function PaperBuildControls({
     // Hidden: deliver when it is shown again. Removed: that never comes, and neither does the result.
     if (!shown.current) await new Promise<void>(done => { resume.current = done; });
     if (generation.current !== current) return;
-    // The host has committed another manuscript: the render that copies it retires this build.
-    if (committedHostManuscript.current !== hostText && committedHostManuscript.current !== source) return;
     setBusy(false);
     // The host can choose another file before this component renders again.
     if (loadEpoch() !== epoch || store.getState().document !== template) setOutdated(true);
