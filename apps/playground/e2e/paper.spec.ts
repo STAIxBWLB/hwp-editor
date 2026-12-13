@@ -352,6 +352,13 @@ test("keeps the open document, its edits and the paper options until the next fi
   const fail = await hold(404);
   await fixture.selectOption("template-demo.hwpx");
   await expect(pending).toBeVisible();
+  // A paper built while the fixture is read is reported, but neither opened nor downloaded.
+  let downloads = 0;
+  page.on("download", () => { downloads += 1; });
+  await build.click();
+  await expect(panel.getByRole("heading", { name: en["paper.buildReport"], exact: true })).toBeVisible({ timeout: 30_000 });
+  await expect(fixture).toHaveValue("template-demo.hwpx");
+  expect(downloads).toBe(0);
   fail();
   await expect(page.getByText(/fixture fetch failed: 404/)).toBeVisible();
   await expect(pending).toBeVisible();
