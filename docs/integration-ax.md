@@ -20,8 +20,8 @@ browser                          ax (Next.js)
 
 All three are on npm, published with provenance from a tag-triggered
 workflow. Install the one you mount; core arrives on its own as a single deduped
-peer, so naming it is unnecessary and naming a different version of it is how you
-end up with two copies:
+peer, so naming it is unnecessary, and naming a version outside the peer range
+conflicts with react and server:
 
 ```sh
 pnpm add @hwp-editor/core @hwp-editor/react @hwp-editor/server
@@ -47,8 +47,8 @@ install that omits it produces an editor that loads, imports and renders
 candidate was checked by mounting it and looking at it.
 
 `@hwp-editor/core` is a `peerDependency` of react and server with a caret
-range on their own version (`^1.7.0` for 1.7.0), so a host that also depends on core directly must keep it inside that
-range or npm resolves two copies. The published range is asserted on every
+range on their own version (`^1.8.0` for 1.8.0), so a host that also depends on core directly must keep it inside that
+range, or `npm install` stops with `ERESOLVE`. Upgrade the three packages together. The published range is asserted on every
 release by `scripts/smoke-registry.mjs`, which installs react and server from
 the registry *without naming core* and fails if more than one copy appears.
 
