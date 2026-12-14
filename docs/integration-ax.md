@@ -20,8 +20,8 @@ browser                          ax (Next.js)
 
 All three are on npm, published with provenance from a tag-triggered
 workflow. Install the one you mount; core arrives on its own as a single deduped
-peer, so naming it is unnecessary and naming a different version of it is how you
-end up with two copies:
+peer, so naming it is unnecessary, and naming a version outside the peer range
+conflicts with react and server:
 
 ```sh
 pnpm add @hwp-editor/core @hwp-editor/react @hwp-editor/server
