@@ -48,7 +48,7 @@ candidate was checked by mounting it and looking at it.
 
 `@hwp-editor/core` is a `peerDependency` of react and server with a caret
 range on their own version (`^1.8.0` for 1.8.0), so a host that also depends on core directly must keep it inside that
-range or npm resolves two copies. The published range is asserted on every
+range, or `npm install` stops with `ERESOLVE`. Upgrade the three packages together. The published range is asserted on every
 release by `scripts/smoke-registry.mjs`, which installs react and server from
 the registry *without naming core* and fails if more than one copy appears.
 
