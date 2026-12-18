@@ -69,7 +69,7 @@ export function deriveTheme(palette: DocumentPalette): DocumentTheme {
   for (const role of roles) {
     const color = palette[role];
     if (typeof color !== "string" || !/^#[0-9a-fA-F]{6}$/.test(color)) {
-      refuse("recipe_theme", `palette.${role}`, "expected #RRGGBB");
+      refuse("recipe_theme", `palette.${role}`, "missing or invalid colour", "Enter six hexadecimal digits prefixed with #");
     }
     checkContrast(warnings, role, color);
   }

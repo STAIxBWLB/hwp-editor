@@ -43,8 +43,103 @@ function minimal(): Recipe {
 }
 
 function refuses(fn: () => unknown, code: RecipeErrorCode, field?: string) {
-  expect(fn).toThrow(expect.objectContaining({ name: "RecipeError", code, ...(field && { field }) }));
+  expect(fn).toThrow(expect.objectContaining({
+    name: "RecipeError", code, ...(field && { field }), reason: expect.stringMatching(/then retry$/),
+  }));
 }
+
+describe("actionable recipe errors", () => {
+  it.each([
+    ["data.title", (data: MemoData) => { data.title = "Title\rline"; }],
+    ["data.summary", (data: MemoData) => { data.summary = "Pasted\vbreak"; }],
+    ["budget[1].label", (data: MemoData) => { data.budget[1]!.label = "Onetwo"; }],
+    ["budget[0].unit", (data: MemoData) => { data.budget[0]!.unit = "Class\vroom"; }],
+    ["tasks[2].label", (data: MemoData) => { data.tasks[2]!.label = "Field\rwork"; }],
+  ] as const)("reports the original control character at %s before expansion", (field, edit) => {
+    const data = sample();
+    edit(data);
+    for (const run of [() => deriveMemo(data, theme), () => resolveRecipe(MEMO_RECIPE, data, navy)]) {
+      refuses(run, "recipe_data", field);
+      expect(run).toThrow(/control character U\+[0-9A-F]{4}.*Remove/);
+    }
+  });
+
+  it("keeps tabs and translates CRLF and LF to breaks without rescanning the text", () => {
+    const data = { ...sample(), title: "First\t{{total}}\r\nSecond\nThird" };
+    expect(resolveRecipe(minimal(), data, navy).spec.document.sections[0].blocks[0]).toMatchObject({
+      runs: [{ text: "First\t{{total}}" }, { type: "line_break" }, { text: "Second" },
+        { type: "line_break" }, { text: "Third" }],
+    });
+  });
+
+  it("points to the same input whether prose or comparison data is absent or invalid", () => {
+    const data: MemoData = sample();
+    for (const metadata of ["", undefined]) {
+      if (metadata === undefined) delete data.metadata;
+      else data.metadata = metadata;
+      refuses(() => resolveRecipe(MEMO_RECIPE, data, navy), "recipe_data", "data.metadata");
+    }
+    data.metadata = "Restored";
+    data.comparison!.before = NaN;
+    refuses(() => resolveRecipe(MEMO_RECIPE, data, navy), "recipe_data", "comparison.before");
+    delete data.comparison;
+    const run = () => resolveRecipe(MEMO_RECIPE, data, navy);
+    refuses(run, "recipe_data", "comparison.before");
+    expect(run).toThrow(/missing comparison/i);
+  });
+
+  it("names the offending image and column by index and explains the remedy", () => {
+    const recipe = minimal();
+    recipe.assets = ["valid.png", "../other.png"];
+    refuses(() => validateRecipe(recipe), "recipe_reference", "assets[1]");
+    expect(() => validateRecipe(recipe)).toThrow(/PNG or JPEG/);
+    recipe.assets[1] = "valid.png";
+    refuses(() => validateRecipe(recipe), "recipe_duplicate", "assets[1]");
+    recipe.assets.pop();
+    refuses(() => validateRecipe(recipe), "recipe_reference", "assets[0]");
+    expect(() => validateRecipe(recipe)).toThrow(/Remove.*visual/);
+    delete recipe.assets;
+    recipe.sections[0]!.parts = [{ type: "table", id: "grid", columns: [10, -1], rows: [{ id: "r", cells: ["a", "b"] }] }];
+    refuses(() => validateRecipe(recipe), "recipe_invalid", "sections[0].parts[0].columns[1]");
+    expect(() => validateRecipe(recipe)).toThrow(/Enter.*0.01.*2000/);
+  });
+
+  it("locates invalid template text without exposing generated parameters", () => {
+    const recipe = minimal();
+    recipe.sections[0]!.parts = [{ id: "x", type: "paragraph", content: { field: "title", prefix: "A\vB" } }];
+    refuses(() => validateRecipe(recipe), "recipe_invalid", "sections[0].parts[0].content.prefix");
+  });
+
+  it("maps component reference errors back to the original recipe part", () => {
+    const recipe = minimal();
+    const parts = recipe.sections[0]!.parts;
+    parts.push({ id: "x", type: "paragraph", content: { field: "title", style: "Unknown" } });
+    refuses(() => validateRecipe(recipe), "recipe_component", "sections[0].parts[1].content.style");
+    parts[1] = { id: "x", type: "paragraph", content: "Text", list: "Unknown" };
+    refuses(() => validateRecipe(recipe), "recipe_component", "sections[0].parts[1].list");
+  });
+
+  it.each(["￾", "￿"])("rejects a schema-forbidden noncharacter in visual alt text %#", bad => {
+    const recipe = minimal();
+    recipe.assets = ["image.png"];
+    recipe.visuals = [{ id: "image", target: "p", asset: "image.png", alt: "View" + bad, width_mm: 5, height_mm: 5 }];
+    refuses(() => validateRecipe(recipe), "recipe_invalid", "visuals[0].alt");
+    refuses(() => resolveRecipe(recipe, sample(), navy), "recipe_invalid", "visuals[0].alt");
+    recipe.visuals[0]!.alt = "View\nfrom the window";
+    expect(matchesSpec(resolveRecipe(recipe, sample(), navy).spec)).toBe(true);
+  });
+
+  it("ignores rounding noise but flags a difference visible in the memo", () => {
+    const data = sample();
+    for (const item of data.budget) {
+      item.quantity = 1;
+      item.unitPrice = 0.1;
+    }
+    expect(deriveMemo({ ...data, suppliedTotal: 0.3 }, theme).warnings).toEqual([]);
+    expect(deriveMemo({ ...data, suppliedTotal: 0.300000000001 }, theme).warnings)
+      .toMatchObject([{ code: "total_mismatch" }]);
+  });
+});
 
 describe("typed memo data", () => {
   it.each([[60, 4800, 6300], [55, 4400, 5900], [0, 0, 1500]])(

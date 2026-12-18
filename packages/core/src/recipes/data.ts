@@ -37,6 +37,9 @@ export type MemoWarning =
 
 export const MAX_REPETITIONS = 256;
 
+/** Compare totals at the same precision used to print them. Keep the underlying amounts unrounded. */
+export const memoDecimal = new Intl.NumberFormat("en-US", { maximumFractionDigits: 12 });
+
 function number(value: unknown, field: string, min = 0, max = Number.MAX_VALUE): asserts value is number {
   bounded(value, field, min, max, "recipe_data");
 }
@@ -74,7 +77,7 @@ export function deriveMemo(data: MemoData, theme: DocumentTheme) {
   if (total === 0) warnings.push({ code: "zero_total", field: "budget" });
   if (data.suppliedTotal !== undefined) {
     number(data.suppliedTotal, "suppliedTotal");
-    if (data.suppliedTotal !== total) {
+    if (data.suppliedTotal !== total && memoDecimal.format(data.suppliedTotal) !== memoDecimal.format(total)) {
       warnings.push({ code: "total_mismatch", field: "suppliedTotal", supplied: data.suppliedTotal, computed: total });
     }
   }
@@ -85,9 +88,11 @@ export function deriveMemo(data: MemoData, theme: DocumentTheme) {
     checkItem(item, field, ids, ["startMonth", "endMonth"]);
     for (const key of ["startMonth", "endMonth"] as const) {
       number(item[key], field + "." + key, 1, 12);
-      if (!Number.isInteger(item[key])) refuse("recipe_data", field + "." + key, "expected a whole month");
+      if (!Number.isInteger(item[key])) refuse("recipe_data", field + "." + key, "fractional month", "Enter a whole month from 1 to 12");
     }
-    if (item.startMonth > item.endMonth) refuse("recipe_data", field + ".endMonth", "precedes the start month");
+    if (item.startMonth > item.endMonth) {
+      refuse("recipe_data", field + ".endMonth", "end precedes the start month", "Choose the start month or a later month");
+    }
     const color = categoryColor(theme, item.category);
     const cells = Array.from({ length: 12 }, (_, index) => {
       const month = index + 1;

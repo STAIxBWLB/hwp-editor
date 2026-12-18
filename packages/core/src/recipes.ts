@@ -57,7 +57,8 @@ export function resolveRecipe(
   const { sections, targets, objectIds, unavailable } = expand(recipe, data, derived);
   const visuals = recipe.visuals?.map((visual, index): Visual => {
     const location = targets.get(visual.target);
-    if (!location) refuse("recipe_reference", `visuals[${index}].target`, "no such expanded body paragraph");
+    if (!location) refuse("recipe_reference", `visuals[${index}].target`, "no such expanded body paragraph",
+      "Choose a body paragraph id or a partId:itemId pair present after repetition");
     return {
       id: visual.id, location: { ...location }, alt: visual.alt as Visual["alt"],
       width_mm: visual.width_mm, height_mm: visual.height_mm,
@@ -75,7 +76,8 @@ export function resolveRecipe(
     ...(visuals?.length && { visuals }),
   };
   if (new TextEncoder().encode(JSON.stringify(spec)).length > RECIPE_LIMITS.bytes) {
-    refuse("recipe_limit", "bytes", "expanded JSON exceeds the 4 MiB compose limit");
+    refuse("recipe_limit", "bytes", "expanded JSON exceeds the 4 MiB compose limit",
+      "Shorten text or remove repeated rows and paragraphs");
   }
   return {
     spec, derived, objectIds, unavailable,

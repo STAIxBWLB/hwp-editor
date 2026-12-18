@@ -1,27 +1,34 @@
 import { substituteParams, validateComponent } from "../components.js";
 import type { Blocks, Location, Paragraph, Section, Table } from "../generated/document-spec-v2.js";
 import { guarded, RECIPE_LIMITS, type Content, type Recipe, type RecipePart, type UnavailablePart } from "./contract.js";
-import { proseFields, type DerivedMemo, type MemoData } from "./data.js";
+import { memoDecimal, proseFields, type DerivedMemo, type MemoData } from "./data.js";
 import { refuse } from "./guards.js";
 
 type Item = DerivedMemo["budget"][number] | DerivedMemo["tasks"][number];
-const decimal = new Intl.NumberFormat("en-US", { maximumFractionDigits: 12 });
 const percent = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
 
 function display(content: Content, values: Record<string, unknown>, item?: Item): string {
   if (typeof content === "string") return content;
   if ("text" in content) return content.text;
   if ("month" in content) {
-    if (!item || !("cells" in item)) refuse("recipe_reference", "month", "missing task");
+    if (!item || !("cells" in item)) refuse("recipe_reference", "month", "missing task", "Repeat the month cell over tasks");
     return item.cells[content.month - 1]!.active ? "X" : "";
   }
   const key = content.field;
   const value: unknown = item && Object.hasOwn(item, key) ? Reflect.get(item, key) : values[key];
-  if (value === undefined) refuse("recipe_data", key, "this recipe requires a value");
+  if (value === undefined) {
+    if (Object.hasOwn(values, key)) {
+      refuse("recipe_data", "data." + key, "missing required text", "Enter the requested text");
+    }
+    // Only comparison inputs are optional as a group. Derived changes refer to their source pair.
+    const source = key === "absoluteChange" ? "before" : key === "percentagePointChange" ? "beforePercent" : key;
+    refuse("recipe_data", "comparison." + source, "missing comparison data",
+      "Supply before, after, beforePercent and afterPercent in comparison");
+  }
   if (key === "share" && value === null) return "N/A";
   let formatted = String(value);
   if (typeof value === "number") {
-    formatted = key === "share" ? percent.format(value * 100) : decimal.format(value);
+    formatted = key === "share" ? percent.format(value * 100) : memoDecimal.format(value);
   }
   return (content.prefix ?? "") + formatted + (content.suffix ?? "");
 }
@@ -31,7 +38,16 @@ export function expand(recipe: Recipe, data: MemoData, memo: DerivedMemo) {
   const counts = { blocks: 0, cells: 0, text: 0, runs: 0, assets: 0 };
   function charge(key: keyof typeof counts, amount = 1) {
     counts[key] += amount;
-    if (counts[key] > RECIPE_LIMITS[key]) refuse("recipe_limit", key, "expanded document exceeds " + RECIPE_LIMITS[key]);
+    if (counts[key] > RECIPE_LIMITS[key]) {
+      const remedies = {
+        blocks: "Remove repeated paragraphs or table rows",
+        cells: "Reduce the number of table rows or columns",
+        text: "Shorten text or reduce repetitions",
+        runs: "Remove line breaks or repeated paragraphs",
+        assets: "Remove unused images or reuse an existing image",
+      };
+      refuse("recipe_limit", key, `expanded ${key} count ${counts[key]} exceeds ${RECIPE_LIMITS[key]}`, remedies[key]);
+    }
   }
   const targets = new Map<string, Location>();
   const unavailable: UnavailablePart[] = [];
@@ -41,7 +57,7 @@ export function expand(recipe: Recipe, data: MemoData, memo: DerivedMemo) {
   const instances = (repeat?: "tasks" | "budget"): readonly (Item | undefined)[] =>
     repeat ? memo[repeat] : [undefined];
 
-  function region(parts: RecipePart[], section?: number): Blocks {
+  function region(parts: RecipePart[], field: string, section?: number): Blocks {
     const blocks: Blocks = [];
     const params: Record<string, string> = {};
     const tableIds = new Map<number, string>();
@@ -91,7 +107,8 @@ export function expand(recipe: Recipe, data: MemoData, memo: DerivedMemo) {
           rows.push({ cells: row.cells.map(cell => ({ blocks: [paragraph(cell, item)] })) });
         }
       }
-      if (!rows.length) refuse("recipe_data", part.id, "a table requires at least one expanded row");
+      if (!rows.length) refuse("recipe_data", part.id, "table has no expanded rows",
+        "Add an item to the repeated array or include a fixed row");
       tableIds.set(blocks.length, part.id);
       blocks.push({
         type: "table",
@@ -99,7 +116,8 @@ export function expand(recipe: Recipe, data: MemoData, memo: DerivedMemo) {
         rows: rows as Table["rows"],
       });
     }
-    if (!blocks.length) refuse("recipe_data", "parts", "no available content in region");
+    if (!blocks.length) refuse("recipe_data", field, "no available content in region",
+      "Add an available paragraph or supply items for repetition");
     const filled = guarded(() => substituteParams(validateComponent({
       name: recipe.id, description: "Expanded recipe", params, lists: recipe.lists, blocks,
     }, recipe.id)).blocks);
@@ -115,9 +133,9 @@ export function expand(recipe: Recipe, data: MemoData, memo: DerivedMemo) {
     return {
       id: source.id,
       ...(source.page && { page: { ...source.page } }),
-      ...(source.header && { header: { default: region(source.header) } }),
-      blocks: region(source.parts, index),
-      ...(source.footer && { footer: { default: region(source.footer) } }),
+      ...(source.header && { header: { default: region(source.header, `sections[${index}].header`) } }),
+      blocks: region(source.parts, `sections[${index}].parts`, index),
+      ...(source.footer && { footer: { default: region(source.footer, `sections[${index}].footer`) } }),
     };
   });
   charge("assets", new Set(recipe.visuals?.map(v => v.asset)).size);
