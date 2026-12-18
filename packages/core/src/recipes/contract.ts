@@ -2,7 +2,7 @@ import { isImageAssetName, MAX_IMAGE_ASSETS } from "../assets.js";
 import { ComponentError, documentSpecFromComponents, validateComponent } from "../components.js";
 import type { Blocks, List, Page, Style } from "../generated/document-spec-v2.js";
 import { DOCUMENT_PALETTES, deriveTheme, type DocumentTheme, type ThemeToken } from "../themes.js";
-import { proseFields, type MemoWarning } from "./data.js";
+import { proseFields } from "./data.js";
 import { array, bounded, identifier, inputText, label, RecipeError, record, refuse } from "./guards.js";
 
 /** Limits apply to the entire expanded document, including running text and cell paragraphs. */
@@ -19,8 +19,6 @@ const itemFields = {
 } as const;
 
 type Repeat = keyof typeof itemFields;
-/** The outline level the engine hangs a section strip on when sectionStrips is set. */
-const STRIP_HEADING_STYLE = "개요 3";
 type Field = typeof shared[number] | typeof itemFields[Repeat][number];
 export type Content = string | ({ style?: string } & (
   | { text: string }
@@ -101,7 +99,7 @@ function pageSettings(page: unknown, field: string) {
 }
 
 function definitions(styles: unknown, theme: DocumentTheme, sources: Map<string, string>): Record<string, Style> {
-  array(styles, "styles", RECIPE_LIMITS.styles, "recipe_limit");
+  array(styles, "styles", RECIPE_LIMITS.styles);
   const declarations = new Map<string, Record<string, unknown>>();
   const resolved = new Map<string, Style>();
   for (const [i, raw] of styles.entries()) {
@@ -184,10 +182,6 @@ export function readRecipe(raw: unknown, theme: DocumentTheme) {
   const styles = definitions(raw.styles, theme, sources);
   const references: Blocks = [];
   const paragraphs = new Map<string, Repeat | undefined>();
-  // The engine attaches visuals before it draws the section strips, and a strip
-  // is skipped on a heading that already holds another control.
-  const stripHeadings = new Set<string>();
-  const warnings: MemoWarning[] = [];
   function reference(content: unknown, field: string, repeat?: Repeat, list?: string): string | undefined {
     const style = checkContent(content, field, repeat);
     if (!style && !list) return style;
@@ -202,7 +196,7 @@ export function readRecipe(raw: unknown, theme: DocumentTheme) {
     });
     return style;
   }
-  array(raw.sections, "sections", 64, "recipe_limit");
+  array(raw.sections, "sections", 64);
   if (!raw.sections.length) refuse("recipe_invalid", "sections", "empty document", "Add a section with at least one part");
   for (const [s, section] of raw.sections.entries()) {
     const root = `sections[${s}]`;
@@ -212,7 +206,7 @@ export function readRecipe(raw: unknown, theme: DocumentTheme) {
     for (const region of ["header", "parts", "footer"] as const) {
       const parts = section[region];
       if (region !== "parts" && parts === undefined) continue;
-      array(parts, root + "." + region, 256, "recipe_limit");
+      array(parts, root + "." + region, 256);
       if (!parts.length) refuse("recipe_invalid", root + "." + region, "empty region", "Add a paragraph to this region");
       for (const [i, part] of parts.entries()) {
         const field = `${root}.${region}[${i}]`;
@@ -228,7 +222,6 @@ export function readRecipe(raw: unknown, theme: DocumentTheme) {
             const style = reference(part.content, field + ".content", repeat, part.list);
             if (region === "parts") {
               paragraphs.set(part.id, repeat);
-              if (style === STRIP_HEADING_STYLE) stripHeadings.add(part.id);
             }
             break;
           }
@@ -245,8 +238,8 @@ export function readRecipe(raw: unknown, theme: DocumentTheme) {
             break;
           case "table":
             record(part, field, ["id", "type", "columns", "rows"]);
-            array(part.columns, field + ".columns", 64, "recipe_limit");
-            array(part.rows, field + ".rows", 256, "recipe_limit");
+            array(part.columns, field + ".columns", 64);
+            array(part.rows, field + ".rows", 256);
             if (!part.columns.length || !part.rows.length) refuse("recipe_invalid", field, "empty table",
               "Define at least one column and one row");
             for (const [k, width] of part.columns.entries()) bounded(width, `${field}.columns[${k}]`, 0.01, 2000);
@@ -255,7 +248,7 @@ export function readRecipe(raw: unknown, theme: DocumentTheme) {
               record(row, at, ["id", "repeat", "cells"]);
               identifier(row.id, at + ".id", ids);
               const repeat = repeatKey(row.repeat, at + ".repeat");
-              array(row.cells, at + ".cells", 64, "recipe_limit");
+              array(row.cells, at + ".cells", 64);
               if (row.cells.length !== part.columns.length) refuse("recipe_invalid", at + ".cells",
                 "cell count differs from column count", `Supply exactly ${part.columns.length} cells`);
               for (const [k, cell] of row.cells.entries()) reference(cell, `${at}.cells[${k}]`, repeat);
@@ -270,7 +263,7 @@ export function readRecipe(raw: unknown, theme: DocumentTheme) {
 
   const assets = new Map<string, number>();
   if (raw.assets !== undefined) {
-    array(raw.assets, "assets", RECIPE_LIMITS.assets, "recipe_limit");
+    array(raw.assets, "assets", RECIPE_LIMITS.assets);
     for (const [i, name] of raw.assets.entries()) {
       const field = `assets[${i}]`;
       if (typeof name !== "string" || !isImageAssetName(name)) refuse("recipe_reference", field, "unsafe image name",
@@ -281,7 +274,7 @@ export function readRecipe(raw: unknown, theme: DocumentTheme) {
   }
   const used = new Set<string>();
   if (raw.visuals !== undefined) {
-    array(raw.visuals, "visuals", RECIPE_LIMITS.visuals, "recipe_limit");
+    array(raw.visuals, "visuals", RECIPE_LIMITS.visuals);
     for (const [i, visual] of raw.visuals.entries()) {
       const at = `visuals[${i}]`;
       record(visual, at, ["id", "target", "asset", "alt", "width_mm", "height_mm"]);
@@ -297,9 +290,6 @@ export function readRecipe(raw: unknown, theme: DocumentTheme) {
       if ([...visual.alt].some(c => c === "￾" || c === "￿" || (c !== "\n" && c !== "\t" && c.charCodeAt(0) < 32))) {
         refuse("recipe_invalid", at + ".alt", "forbidden control or noncharacter in alt text",
           "Remove the character or replace it with a space");
-      }
-      if (raw.sectionStrips === true && stripHeadings.has(target)) {
-        warnings.push({ code: "visual_on_strip_heading", field: at + ".target" });
       }
       bounded(visual.width_mm, at + ".width_mm", 0.1, 500);
       bounded(visual.height_mm, at + ".height_mm", 0.1, 500);
@@ -319,7 +309,7 @@ export function readRecipe(raw: unknown, theme: DocumentTheme) {
     }, "recipe");
     return documentSpecFromComponents([component]).document;
   }, sources);
-  return { recipe: raw as unknown as Recipe, declarations, warnings };
+  return { recipe: raw as unknown as Recipe, declarations };
 }
 
 export function validateRecipe(raw: unknown): Recipe {

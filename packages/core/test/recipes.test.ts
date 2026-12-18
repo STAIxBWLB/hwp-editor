@@ -164,10 +164,18 @@ describe("actionable recipe errors", () => {
     // Without section strips the engine draws no strip, so the same visual is silent.
     delete recipe.sectionStrips;
     expect(resolveRecipe(recipe, sample(), navy).warnings).not.toContainEqual(warned);
-    // A repeated heading is addressed as partId:itemId, and the part is what carries the strip.
+    // A heading style alone strips nothing: the text has to carry the numbering too.
     recipe.sectionStrips = true;
+    recipe.styles = [{ name: "Heading" }];
+    recipe.sections[0]!.parts = [{ id: "strip", type: "paragraph", content: { text: "1. Overview", style: "Heading" } }];
+    expect(resolveRecipe(recipe, sample(), navy).warnings).not.toContainEqual(warned);
+    // A repeated heading is addressed as partId:itemId, and each instance is judged by its own text.
     recipe.sections[0]!.parts = [{ id: "strip", type: "paragraph", repeat: "tasks", content: { field: "label", style: "개요 3" } }];
     recipe.visuals[0]!.target = "strip:setup";
+    expect(resolveRecipe(recipe, sample(), navy).warnings).not.toContainEqual(warned);
+    recipe.sections[0]!.parts = [{
+      id: "strip", type: "paragraph", repeat: "tasks", content: { field: "label", prefix: "1. ", style: "개요 3" },
+    }];
     expect(resolveRecipe(recipe, sample(), navy).warnings).toContainEqual(warned);
   });
 
@@ -391,6 +399,16 @@ describe("expanded document", () => {
     refuses(() => deriveMemo(data, theme), "recipe_data", "tasks");
     refuses(() => validateRecipe({ ...minimal(), styles: Array(RECIPE_LIMITS.styles + 1).fill({}) }), "recipe_limit", "styles");
     refuses(() => validateRecipe({ ...minimal(), assets: Array(RECIPE_LIMITS.assets + 1).fill("a.png") }), "recipe_limit", "assets");
+  });
+
+  it("separates a malformed array from one that is merely too long", () => {
+    // A definition that is not an array, or carries a hole, is a recipe mistake.
+    refuses(() => validateRecipe({ ...minimal(), styles: {} as never }), "recipe_invalid", "styles");
+    refuses(() => validateRecipe({ ...minimal(), assets: [, "a.png"] }), "recipe_invalid", "assets[0]");
+    // A data array is the caller's mistake in both branches.
+    refuses(() => deriveMemo({ ...sample(), tasks: {} as never }, theme), "recipe_data", "tasks");
+    refuses(() => deriveMemo({ ...sample(), budget: [, sample().budget[0]!] as MemoData["budget"] }, theme),
+      "recipe_data", "budget[0]");
   });
 
   it("charges repeated text rather than the placeholder length", () => {

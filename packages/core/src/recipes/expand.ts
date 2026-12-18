@@ -6,6 +6,9 @@ import { refuse } from "./guards.js";
 
 type Item = DerivedMemo["budget"][number] | DerivedMemo["tasks"][number];
 const percent = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
+/** The engine turns only a 개요 3 heading of the form "N. Title" into a section strip. */
+const STRIP_HEADING_STYLE = "개요 3";
+const NUMBERED_HEADING = /^\d+\.\s/u;
 
 function display(content: Content, values: Record<string, unknown>, item?: Item): string {
   if (typeof content === "string") return content;
@@ -52,6 +55,9 @@ export function expand(recipe: Recipe, data: MemoData, memo: DerivedMemo) {
   const targets = new Map<string, Location>();
   const unavailable: UnavailablePart[] = [];
   const objectIds: string[] = [];
+  // Only a heading the engine really strips can suppress a visual, so the form
+  // is decided on the rendered text, after field substitution.
+  const stripHeadings = new Set<string>();
   const values = Object.fromEntries(proseFields.map(key => [key, data[key]]));
   Object.assign(values, memo.comparison, { total: memo.total });
   const instances = (repeat?: "tasks" | "budget"): readonly (Item | undefined)[] =>
@@ -62,7 +68,7 @@ export function expand(recipe: Recipe, data: MemoData, memo: DerivedMemo) {
     const params: Record<string, string> = {};
     const tableIds = new Map<number, string>();
     let sequence = 0;
-    function paragraph(content: Content, item?: Item, list?: string): Paragraph {
+    function paragraph(content: Content, item?: Item, list?: string, id?: string): Paragraph {
       charge("blocks");
       const text = display(content, values, item);
       charge("text", text.length);
@@ -70,6 +76,7 @@ export function expand(recipe: Recipe, data: MemoData, memo: DerivedMemo) {
       // A line break may create both a break run and a new text run.
       for (const c of text) if (c === "\n") charge("runs", 2);
       const style = typeof content === "string" ? undefined : content.style;
+      if (id && style === STRIP_HEADING_STYLE && NUMBERED_HEADING.test(text)) stripHeadings.add(id);
       // Insert both authored and literal text as values. Neither is parsed as a template.
       const name = "v" + sequence++;
       params[name] = text;
@@ -89,7 +96,7 @@ export function expand(recipe: Recipe, data: MemoData, memo: DerivedMemo) {
           objectIds.push(id);
           // 2.7.0 compiles one section anchor before the first body block.
           if (section !== undefined) targets.set(id, { section, paragraph: blocks.length + 1 });
-          blocks.push(paragraph(part.content, item, part.list));
+          blocks.push(paragraph(part.content, item, part.list, id));
         }
         continue;
       }
@@ -143,5 +150,5 @@ export function expand(recipe: Recipe, data: MemoData, memo: DerivedMemo) {
     charge("text", visual.alt.length);
     objectIds.push(visual.id);
   }
-  return { sections, targets, unavailable, objectIds };
+  return { sections, targets, stripHeadings, unavailable, objectIds };
 }
