@@ -323,6 +323,31 @@ describe("form catalogue", () => {
     refusal(raw => { at(raw, "minutes").fields[0].required = "yes"; }, "catalog_invalid", "expected a boolean");
   });
 
+  it("bounds a cell address by the table an HWPX package can hold", () => {
+    // `components.ts` caps each table axis at 65535 and counts a table's rows
+    // physically, header row included, so the last data row is 65534 while the
+    // last column is 65535 itself. Both are still addresses; the next number up
+    // is one the engine cannot write.
+    const cell = (raw: any) => at(raw, "minutes").fields.find((field: any) => field.row !== null);
+    for (const reach of [(field: any) => { field.row = 65534; }, (field: any) => { field.column = 65535; }]) {
+      const raw = shipped();
+      reach(cell(raw));
+      expect(() => validateCatalog(raw)).not.toThrow();
+    }
+    refusal(raw => { cell(raw).row = 65535; }, "catalog_invalid", "of at most 65534");
+    refusal(raw => { cell(raw).column = 65536; }, "catalog_invalid", "of at most 65535");
+  });
+
+  it("refuses a sample and a blank that carry the same bytes", () => {
+    // The two roles are a filled example and the empty form a host fills, so one
+    // file cannot stand in for both however well its path matches.
+    const identical = refusal(raw => {
+      const item = at(raw, "minutes");
+      item.assets.blank.sha256 = item.assets.sample.sha256;
+    }, "catalog_invalid", "sample and blank must carry different bytes");
+    expect(identical.value).toBe(at(shipped(), "minutes").assets.sample.sha256);
+  });
+
   it("marks each field with a stable id, a section, a slot key and a required flag", () => {
     for (const item of manifest().entries.filter(candidate => candidate.variant === "fixed")) {
       expect(new Set(item.fields!.map(field => field.id)).size).toBe(item.fields!.length);

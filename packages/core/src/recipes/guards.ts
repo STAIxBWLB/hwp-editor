@@ -35,11 +35,23 @@ export function record(
   }
 }
 
+/**
+ * An array of at most `max` entries, refused with the caller's `code`.
+ *
+ * Shape failures keep the caller's `code`: a malformed recipe definition stays
+ * `recipe_invalid`, as it was before the data split. The limit branch is the one
+ * that split, because a memo whose item array runs past its allowance is a data
+ * mistake and has to route to the data form, while a definition over its own
+ * allowance stays `recipe_limit`.
+ */
 export function array(
   value: unknown, field: string, max: number, code: RecipeErrorCode = "recipe_invalid",
 ): asserts value is unknown[] {
   if (!Array.isArray(value)) refuse(code, field, "expected an array", "Supply an ordered JSON array");
-  if (value.length > max) refuse("recipe_limit", field, `${value.length} entries exceed the limit of ${max}`, "Remove excess entries");
+  if (value.length > max) {
+    refuse(code === "recipe_data" ? "recipe_data" : "recipe_limit", field,
+      `${value.length} entries exceed the limit of ${max}`, "Remove excess entries");
+  }
   for (let i = 0; i < value.length; i++) {
     if (!Object.hasOwn(value, i)) refuse(code, `${field}[${i}]`, "missing array element", "Fill the gap or remove the empty slot");
   }
@@ -74,7 +86,12 @@ export function identifier(
     refuse(code, field, "invalid identifier",
       "Use 1 to 64 ASCII letters, digits, underscores or hyphens, starting with a letter");
   }
-  if (seen?.has(value)) refuse("recipe_duplicate", field, `duplicate id ${value}`, "Choose an unused id");
+  if (seen?.has(value)) {
+    // A collision between ids the memo carries is a data mistake; one between
+    // ids the definition itself declares keeps `recipe_duplicate`.
+    refuse(code === "recipe_data" ? "recipe_data" : "recipe_duplicate", field,
+      `duplicate id ${value}`, "Choose an unused id");
+  }
   seen?.add(value);
 }
 

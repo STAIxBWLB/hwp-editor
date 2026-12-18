@@ -5,6 +5,7 @@ import {
   type MemoData, type Recipe, type RecipeErrorCode,
 } from "../src/recipes.js";
 import { deriveTheme, DOCUMENT_PALETTES } from "../src/themes.js";
+import { readRecipe } from "../src/recipes/contract.js";
 import { STARTER_COMPONENTS, validateComponent } from "../src/components.js";
 
 const { navy, teal } = DOCUMENT_PALETTES;
@@ -153,6 +154,72 @@ describe("actionable recipe errors", () => {
     expect(matchesSpec(resolveRecipe(recipe, sample(), navy).spec)).toBe(true);
   });
 
+  // U+FEFF is part of the text under the engine's Unicode White_Space rule.
+  const bom = "﻿";
+  it.each([
+    ["1. Overview", true],
+    [" 1. Overview", true],
+    ["1.\tOverview", false],
+    ["1. ", false],
+    [bom + "1. Overview", false],
+    ["1. " + bom, true],
+  ] as const)("checks a literal strip target before and after expansion (case %#)", (text, strips) => {
+    const recipe = minimal();
+    recipe.sectionStrips = true;
+    recipe.sections[0]!.parts = [{ id: "strip", type: "paragraph", content: { text, style: "개요 3" } }];
+    recipe.assets = ["photo.png"];
+    recipe.visuals = [{ id: "photo", target: "strip", asset: "photo.png", alt: "Team", width_mm: 12, height_mm: 9 }];
+    const expected = strips ? [{ code: "visual_on_strip_heading", field: "visuals[0].target" }] : [];
+    expect(resolveRecipe(recipe, sample(), navy).warnings).toEqual(expected);
+    expect(readRecipe(recipe, theme).warnings).toEqual(expected);
+  });
+
+  it("checks the strip option, style and rendered text of the targeted item", () => {
+    const recipe = minimal();
+    recipe.sections[0]!.parts = [{ id: "strip", type: "paragraph", content: { text: "1. Overview", style: "개요 3" } }];
+    recipe.assets = ["photo.png"];
+    recipe.visuals = [{ id: "photo", target: "strip", asset: "photo.png", alt: "Team", width_mm: 12, height_mm: 9 }];
+    const warned = { code: "visual_on_strip_heading", field: "visuals[0].target" };
+    expect(readRecipe(recipe, theme).warnings).toEqual([]);
+    expect(resolveRecipe(recipe, sample(), navy).warnings).not.toContainEqual(warned);
+    // A heading style alone strips nothing: the text has to carry the numbering too.
+    recipe.sectionStrips = true;
+    recipe.styles = [{ name: "Heading" }];
+    recipe.sections[0]!.parts = [{ id: "strip", type: "paragraph", content: { text: "1. Overview", style: "Heading" } }];
+    expect(readRecipe(recipe, theme).warnings).toEqual([]);
+    expect(resolveRecipe(recipe, sample(), navy).warnings).not.toContainEqual(warned);
+    // A repeated heading is addressed as partId:itemId, and each instance is judged by its own text.
+    recipe.sections[0]!.parts = [{ id: "strip", type: "paragraph", repeat: "tasks", content: { field: "label", style: "개요 3" } }];
+    recipe.visuals[0]!.target = "strip:setup";
+    expect(readRecipe(recipe, theme).warnings).toEqual([]);
+    expect(resolveRecipe(recipe, sample(), navy).warnings).not.toContainEqual(warned);
+    recipe.sections[0]!.parts = [{
+      id: "strip", type: "paragraph", repeat: "tasks", content: { field: "label", prefix: "1. ", style: "개요 3" },
+    }];
+    expect(readRecipe(recipe, theme).warnings).toEqual([]);
+    expect(resolveRecipe(recipe, sample(), navy).warnings).toEqual([warned]);
+    // A literal target is known early, but both warnings follow visual order at resolution.
+    recipe.sections[0]!.parts.unshift({
+      id: "intro", type: "paragraph", content: { text: "1. Introduction", style: "개요 3" },
+    });
+    recipe.visuals.push({ ...recipe.visuals[0]!, id: "cover", target: "intro" });
+    const intro = { code: "visual_on_strip_heading", field: "visuals[1].target" };
+    expect(readRecipe(recipe, theme).warnings).toEqual([intro]);
+    expect(resolveRecipe(recipe, sample(), navy).warnings).toEqual([warned, intro]);
+  });
+
+  it("normalises a negative zero read from JSON before any formatter prints it", () => {
+    const data: MemoData = JSON.parse(JSON.stringify(sample()));
+    data.budget[0]!.quantity = JSON.parse("-0");
+    data.budget[0]!.unitPrice = JSON.parse("-0");
+    const derived = deriveMemo(data, theme);
+    // `toBe` compares with Object.is, so a surviving -0 fails here.
+    expect(derived.budget[0]!.quantity).toBe(0);
+    expect(derived.budget[0]!.unitPrice).toBe(0);
+    expect(derived.budget[0]!.amount).toBe(0);
+    expect(JSON.stringify(resolveRecipe(MEMO_RECIPE, data, navy).spec)).not.toContain("-0");
+  });
+
   it("ignores rounding noise but flags a difference visible in the memo", () => {
     const data = sample();
     for (const item of data.budget) {
@@ -272,9 +339,17 @@ describe("declarative recipe validation", () => {
     const style = { name: "Highlight", bold: true, color: "$accent" };
     expect(validateRecipe({ ...minimal(), styles: [style, { color: "$accent", bold: true, name: "Highlight" }] }).styles).toHaveLength(2);
     refuses(() => validateRecipe({ ...minimal(), styles: [style, { ...style, bold: false }] }), "recipe_duplicate");
-    const data = sample();
-    data.budget[1]!.id = data.budget[0]!.id;
-    refuses(() => deriveMemo(data, theme), "recipe_duplicate");
+  });
+
+  it("routes a duplicated data id to the data form, across both item arrays", () => {
+    const budget = sample();
+    budget.budget[1]!.id = budget.budget[0]!.id;
+    refuses(() => deriveMemo(budget, theme), "recipe_data", "budget[1].id");
+    // One id set spans both arrays, and either collision is the caller's data.
+    const tasks = sample();
+    tasks.tasks[0]!.id = tasks.budget[0]!.id;
+    refuses(() => deriveMemo(tasks, theme), "recipe_data", "tasks[0].id");
+    refuses(() => resolveRecipe(MEMO_RECIPE, tasks, navy), "recipe_data", "tasks[0].id");
   });
 
   it("refuses unknown colour tokens, inherited properties and dangling style references", () => {
@@ -349,9 +424,20 @@ describe("expanded document", () => {
   it("bounds repetition, declarations and uploaded image count", () => {
     const data = sample();
     data.tasks = Array(MAX_REPETITIONS + 1).fill(data.tasks[0]);
-    refuses(() => deriveMemo(data, theme), "recipe_limit", "tasks");
+    // A memo that runs past the repetition bound is a data mistake, not a recipe one.
+    refuses(() => deriveMemo(data, theme), "recipe_data", "tasks");
     refuses(() => validateRecipe({ ...minimal(), styles: Array(RECIPE_LIMITS.styles + 1).fill({}) }), "recipe_limit", "styles");
     refuses(() => validateRecipe({ ...minimal(), assets: Array(RECIPE_LIMITS.assets + 1).fill("a.png") }), "recipe_limit", "assets");
+  });
+
+  it("separates a malformed array from one that is merely too long", () => {
+    // A definition that is not an array, or carries a hole, is a recipe mistake.
+    refuses(() => validateRecipe({ ...minimal(), styles: {} as never }), "recipe_invalid", "styles");
+    refuses(() => validateRecipe({ ...minimal(), assets: [, "a.png"] }), "recipe_invalid", "assets[0]");
+    // A data array is the caller's mistake in both branches.
+    refuses(() => deriveMemo({ ...sample(), tasks: {} as never }, theme), "recipe_data", "tasks");
+    refuses(() => deriveMemo({ ...sample(), budget: [, sample().budget[0]!] as MemoData["budget"] }, theme),
+      "recipe_data", "budget[0]");
   });
 
   it("charges repeated text rather than the placeholder length", () => {

@@ -2,7 +2,7 @@ import { isImageAssetName, MAX_IMAGE_ASSETS } from "../assets.js";
 import { ComponentError, documentSpecFromComponents, validateComponent } from "../components.js";
 import type { Blocks, List, Page, Style } from "../generated/document-spec-v2.js";
 import { DOCUMENT_PALETTES, deriveTheme, type DocumentTheme, type ThemeToken } from "../themes.js";
-import { proseFields } from "./data.js";
+import { proseFields, type MemoWarning } from "./data.js";
 import { array, bounded, identifier, inputText, label, RecipeError, record, refuse } from "./guards.js";
 
 /** Limits apply to the entire expanded document, including running text and cell paragraphs. */
@@ -132,10 +132,10 @@ function definitions(styles: unknown, theme: DocumentTheme, sources: Map<string,
   return Object.fromEntries(resolved);
 }
 
-function checkContent(content: unknown, field: string, repeat: Repeat | undefined): string | undefined {
+function checkContent(content: unknown, field: string, repeat: Repeat | undefined): asserts content is Content {
   if (typeof content === "string") {
     inputText(content, field);
-    return undefined;
+    return;
   }
   record(content, field);
   if ("field" in content) {
@@ -160,12 +160,23 @@ function checkContent(content: unknown, field: string, repeat: Repeat | undefine
     inputText(content.text, field + ".text");
   }
   if (content.style !== undefined) label(content.style, field + ".style");
-  return content.style;
 }
 
 function repeatKey(value: unknown, field: string): Repeat | undefined {
   if (value === undefined || value === "budget" || value === "tasks") return value;
   refuse("recipe_reference", field, "unknown item array", "Choose budget or tasks, or omit repeat");
+}
+
+/** Match ahwp 2.7.0's split_numbered(text.trim()). Unicode White_Space excludes U+FEFF. */
+export function isStripHeading(style: string | undefined, text: string): boolean {
+  return style === "개요 3" && /^\p{White_Space}*[0-9]+\. \p{White_Space}*\P{White_Space}/u.test(text);
+}
+
+/** The engine attaches pictures first, then skips strip conversion on those paragraphs. */
+export function stripWarnings(recipe: Recipe, headings: ReadonlySet<string>): MemoWarning[] {
+  if (!recipe.sectionStrips) return [];
+  return (recipe.visuals ?? []).flatMap((visual, index) => headings.has(visual.target)
+    ? [{ code: "visual_on_strip_heading" as const, field: `visuals[${index}].target` }] : []);
 }
 
 /** Validate even unused styles, numbering and the templates of empty repetitions. */
@@ -182,9 +193,11 @@ export function readRecipe(raw: unknown, theme: DocumentTheme) {
   const styles = definitions(raw.styles, theme, sources);
   const references: Blocks = [];
   const paragraphs = new Map<string, Repeat | undefined>();
-  function reference(content: unknown, field: string, repeat?: Repeat, list?: string) {
-    const style = checkContent(content, field, repeat);
-    if (!style && !list) return;
+  const literalHeadings = new Set<string>();
+  function reference(content: unknown, field: string, repeat?: Repeat, list?: string): Content {
+    checkContent(content, field, repeat);
+    const style = typeof content === "string" ? undefined : content.style;
+    if (!style && !list) return content;
     if (references.length >= RECIPE_LIMITS.blocks) refuse("recipe_limit", field, "too many styled templates",
       `Reduce the number of styled templates to ${RECIPE_LIMITS.blocks} or fewer`);
     const block = `blocks[${references.length}]`;
@@ -194,6 +207,7 @@ export function readRecipe(raw: unknown, theme: DocumentTheme) {
       type: "paragraph", runs: [{ type: "text", text: "" }],
       ...(style && { style }), ...(list && { list: { name: list } }),
     });
+    return content;
   }
   array(raw.sections, "sections", 64);
   if (!raw.sections.length) refuse("recipe_invalid", "sections", "empty document", "Add a section with at least one part");
@@ -218,8 +232,13 @@ export function readRecipe(raw: unknown, theme: DocumentTheme) {
             record(part, field, ["id", "type", "content", "repeat", "list"]);
             const repeat = repeatKey(part.repeat, field + ".repeat");
             if (part.list !== undefined) label(part.list, field + ".list");
-            reference(part.content, field + ".content", repeat, part.list);
-            if (region === "parts") paragraphs.set(part.id, repeat);
+            const content = reference(part.content, field + ".content", repeat, part.list);
+            if (region === "parts") {
+              paragraphs.set(part.id, repeat);
+              // Field text and repeated target ids are only known after expansion.
+              if (raw.sectionStrips && !repeat && typeof content !== "string" && "text" in content &&
+                  isStripHeading(content.style, content.text)) literalHeadings.add(part.id);
+            }
             break;
           }
           case "pageBreak":
@@ -306,7 +325,8 @@ export function readRecipe(raw: unknown, theme: DocumentTheme) {
     }, "recipe");
     return documentSpecFromComponents([component]).document;
   }, sources);
-  return { recipe: raw as unknown as Recipe, declarations };
+  const recipe = raw as unknown as Recipe;
+  return { recipe, declarations, warnings: stripWarnings(recipe, literalHeadings) };
 }
 
 export function validateRecipe(raw: unknown): Recipe {
