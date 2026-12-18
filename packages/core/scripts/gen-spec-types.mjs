@@ -18,7 +18,9 @@ const outDir = join(here, "..", "src", "generated");
  * copy of `schemas/` at the agent-hwp v2.7.0 tag (git blob ids:
  * document-spec-v1 75e67275f6da9c23d4938e2baa6d3eefdcee532b,
  * document-spec-v2 fa3b55e23124178a842294669ea035c962ac6c82); check a copy
- * with `git hash-object`. The template pair stays at the hwp-cli v0.16.0 copy.
+ * with `git hash-object`. To reproduce the template pair, take the hwp-cli
+ * v0.16.0 schemas and change only the top-level `$id` host in each file
+ * from hwp-cli.dev to hwp-cli.staix.net.
  */
 const DOCUMENT_SPEC_PIN = "agent-hwp v2.7.0";
 const TEMPLATE_PIN = "hwp-cli v0.16.0";
@@ -38,17 +40,30 @@ const header = (pin) =>
   " */\n\n";
 
 /**
- * Keywords that narrow which values pass and never change the TypeScript
- * type. An `allOf` member made only of these (the schemas use one to add
- * `minItems` to a `$ref`, or to stack two `pattern`s on a string) is typed by
- * the compiler as an object with an index signature, and intersecting that
- * with the real type yields one no array or string is assignable to.
+ * A standalone constraint in `allOf` (e.g. a second string pattern) compiles
+ * to an index signature that makes the intersection impossible to satisfy.
+ * Fold the chart array minimum into its array schema before removing these.
  */
 const CHECK_ONLY = new Set([
   "pattern", "minLength", "maxLength", "minItems", "maxItems", "uniqueItems",
   "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "multipleOf",
   "format", "description", "$comment",
 ]);
+
+// Only series.values has a minimum. Mutating the shared chartValues definition
+// would also make x_values nonempty. Keep the pinned files unchanged.
+function prepareSchema(schema) {
+  const defs = schema.$defs;
+  if (defs?.blockChart) {
+    const series = defs.blockChart.properties.data.properties.series.items.properties;
+    const [ref, minimum] = series.values.allOf;
+    if (ref.$ref !== "#/$defs/chartValues" || minimum.minItems !== 1 || series.values.allOf.length !== 2) {
+      throw new Error("Check the pinned chart series values schema before regenerating types");
+    }
+    series.values = { ...defs.chartValues, ...minimum };
+  }
+  return dropCheckOnlyAllOf(schema);
+}
 
 /** Drop the check-only `allOf` members, in place, through the whole tree. */
 function dropCheckOnlyAllOf(node) {
@@ -76,13 +91,13 @@ function dropCheckOnlyAllOf(node) {
 const pinnedJson = {
   order: 1,
   canParse: ".json",
-  parse: (file) => dropCheckOnlyAllOf(JSON.parse(file.data.toString())),
+  parse: (file) => prepareSchema(JSON.parse(file.data.toString())),
 };
 
 await mkdir(outDir, { recursive: true });
 
 for (const [schemaFile, outFile, typeName, pin] of SPECS) {
-  const schema = dropCheckOnlyAllOf(
+  const schema = prepareSchema(
     JSON.parse(await readFile(join(schemasDir, schemaFile), "utf8")),
   );
   // json-schema-to-typescript derives the type name from `title`; override.

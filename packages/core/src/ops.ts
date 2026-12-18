@@ -18,7 +18,7 @@
  */
 
 import { HwpEngineError } from "./errors.js";
-import type { Blocks, List, Style } from "./generated/document-spec-v2.js";
+import type { BlockChart, Blocks, List, Style, Table } from "./generated/document-spec-v2.js";
 import type { StyleTablePreset } from "./styles.js";
 
 export type ParagraphAlignment =
@@ -144,6 +144,19 @@ export type EditAddress = (
   | { at: { section: number; paragraph: number; run: number }; id?: never }
 ) & { chars?: [number, number] };
 
+// The generated table refers back to the full compose union. Each consumer
+// must use its own block type again at every cell, including nested tables.
+type Cell = Table["rows"][number]["cells"][number];
+type CellWithBlocks<B> = Omit<Cell, "blocks"> & { blocks?: B[] };
+interface RowWithBlocks<B> {
+  cells: CellWithBlocks<B>[];
+}
+export interface TableWithBlocks<B> extends Omit<Table, "rows"> {
+  rows: [RowWithBlocks<B>, ...RowWithBlocks<B>[]];
+}
+
+type InsertBlock = Exclude<Blocks[number], BlockChart | Table> | TableWithBlocks<InsertBlock>;
+
 export type AddressedEditOp =
   | { kind: "replace"; address: ParagraphAddress; find: string; replace: string }
   | { kind: "set-format"; address: EditAddress; props: Record<string, string> }
@@ -155,8 +168,9 @@ export type AddressedEditOp =
       to: { address: ParagraphAddress; position: "before" | "after" } }
   /**
    * `insert_blocks`: place DocumentSpec v1 blocks beside the addressed
-   * paragraph. Measured on `ahwp 1.6.0`, whose `edit-ops-v1` schema fixes the
-   * entry as `{op, address, position, blocks}` plus the optional `styles`,
+   * paragraph. Charts require composition. Insertion rejects them even inside
+   * table cells (ahwp 2.7.0). The `edit-ops-v1` schema measured on ahwp 1.6.0
+   * fixes the entry as `{op, address, position, blocks}` plus optional `styles`,
    * `lists` and `missing_style`. `styles` carries the definitions a target may
    * lack — a component's own `styles` — and a name the target already defines
    * keeps the target's definition; `lists` carries the component's own list
@@ -169,7 +183,7 @@ export type AddressedEditOp =
    * created.
    */
   | { kind: "insert-blocks"; address: ParagraphAddress; position: "before" | "after";
-      blocks: Blocks; styles?: Record<string, Style>; lists?: Record<string, List>;
+      blocks: InsertBlock[]; styles?: Record<string, Style>; lists?: Record<string, List>;
       missingStyle?: "create" | "refuse" };
 
 /** Legacy text selectors remain available for explicit search operations. */

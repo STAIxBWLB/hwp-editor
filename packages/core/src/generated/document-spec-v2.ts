@@ -350,12 +350,20 @@ y_label?: string
  */
 series: [{
 name: string
-values: ChartValues
+/**
+ * @minItems 1
+ * @maxItems 512
+ */
+values: [number, ...(number)[]]
 x_values?: ChartValues
 color?: (string | null)
 }, ...({
 name: string
-values: ChartValues
+/**
+ * @minItems 1
+ * @maxItems 512
+ */
+values: [number, ...(number)[]]
 x_values?: ChartValues
 color?: (string | null)
 })[]]

@@ -36,7 +36,7 @@ const STYLE_REFUSAL =
   "Error: 스타일 '결재란 셀'을 대상 문서에서 찾을 수 없습니다. styles 정의를 제공하고 " +
   "missing_style=create로 다시 시도하거나 hwp styles에서 기존 스타일을 선택하세요";
 
-const BLOCKS: Blocks = [{ type: "paragraph", runs: [{ type: "text", text: "결재란" }] }];
+const BLOCKS = [{ type: "paragraph", runs: [{ type: "text", text: "결재란" }] }] satisfies Blocks;
 
 const INSERT: EditOp[] = [{
   kind: "insert-blocks",
