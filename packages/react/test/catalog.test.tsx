@@ -468,6 +468,42 @@ describe("catalogue isolation", () => {
     expect(engine.fill).not.toHaveBeenCalled();
   });
 
+  it("shows a preview failure in the fixed-form chip and empty preview", async () => {
+    const { engine } = host();
+    engine.renderDiagnostics = async () => { throw new Error("render failed"); };
+    render(<HwpEditor engine={engine} file={null} />);
+    await practice();
+    const editor = within(screen.getByRole("dialog", { name: minutes.name }));
+    const alert = await editor.findByRole("alert", {}, { timeout: 2500 });
+    expect(alert.textContent).toBe(en["memo.failed"]({ message: "render failed" }));
+    const chip = editor.getByRole("status");
+    expect(chip.textContent).toBe(en["memo.previewFailed"]);
+    expect(chip.dataset.status).toBe("previewFailed");
+    expect(editor.getByRole("region", { name: en["memo.preview"] }).textContent).toBe(en["memo.previewFailed"]);
+    expect(button(en["memo.createExample"])).toHaveProperty("disabled", true);
+  });
+
+  it("shows a creation failure in the fixed-form chip and retains the reviewed page on handover failure", async () => {
+    const { engine, caps } = host();
+    const changed = vi.fn();
+    render(<HwpEditor engine={engine} file={null} onChange={changed} />);
+    await practice();
+    await ready();
+    const editor = within(screen.getByRole("dialog", { name: minutes.name }));
+    const preview = within(editor.getByRole("region", { name: en["memo.preview"] }));
+    const page = preview.getByRole("img");
+    engine.capabilities = async () => ({ ...caps, version: "2.6.0" });
+    fireEvent.click(button(en["memo.createExample"]));
+    const alert = await editor.findByRole("alert");
+    expect(alert.textContent).toBe(en["memo.createFailed"]({ message: en["memo.hostChanged"] }));
+    const chip = editor.getByRole("status");
+    expect(chip.textContent).toBe(en["memo.failure"]);
+    expect(chip.dataset.status).toBe("failure");
+    expect(preview.getByRole("img")).toBe(page);
+    expect(button(en["memo.createExample"])).toHaveProperty("disabled", true);
+    expect(changed).not.toHaveBeenCalled();
+  });
+
   it("drops a pending handover if the source is replaced under the same filename", async () => {
     const { engine, caps } = host();
     const changed = vi.fn();

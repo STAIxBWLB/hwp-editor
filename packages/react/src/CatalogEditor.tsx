@@ -45,13 +45,14 @@ export function CatalogEditor(props: CatalogEditorProps): JSX.Element {
     produce, expectedPages: 1, support: formSupport, version: capabilities?.version ?? "",
     paused: paused || ime || !!blocked, onComposed: props.onComposed,
   });
-  const { candidate, previous, failure, sent, accepting } = preview;
+  const { candidate, previous, failure, failureStage, sent, accepting } = preview;
   const pages = previous?.pages ?? [];
   const shown = Math.min(page, pages.length);
   const image = useMemo(() => shown ? pageData(pages[shown - 1]!) : "", [pages, shown]);
   const needsReview = !!candidate?.warnings.length && confirmed !== candidate;
   const status = sent ? "sent" : accepting ? "accepting" : blocked || missing ? "fix" :
-    failure ? "failure" : !candidate ? "waiting" : needsReview ? "check" : "ready";
+    failure ? (failureStage === "create" ? "failure" : "previewFailed") :
+    !candidate ? "waiting" : needsReview ? "check" : "ready";
   const fields = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (paused) return;
