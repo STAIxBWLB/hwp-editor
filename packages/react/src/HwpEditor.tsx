@@ -1391,7 +1391,16 @@ export const HwpEditor = forwardRef<HwpEditorHandle, HwpEditorProps>(
       }
     }, [engine, noteRefusal, readEnvelope, store, t]);
 
-    const openCompose = useCallback(() => setComposing(true), []);
+    const composeTrigger = useRef<HTMLElement | null>(null);
+    const openCompose = useCallback((trigger?: HTMLElement) => {
+      composeTrigger.current = trigger instanceof HTMLElement ? trigger :
+        document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      setComposing(true);
+    }, []);
+    const closeCompose = useCallback(() => {
+      setComposing(false);
+      composeTrigger.current?.focus();
+    }, []);
     /** Counts a committed load that has not started yet, so the value moves in the commit and not again at the start. */
     const loadEpoch = useCallback((): number => {
       const committed = committedInput.current, started = startedInput.current;
@@ -1652,7 +1661,7 @@ export const HwpEditor = forwardRef<HwpEditorHandle, HwpEditorProps>(
             <button
               type="button"
               className="hwped-btn"
-              onClick={() => setComposing(true)}
+              onClick={event => openCompose(event.currentTarget)}
               disabled={!editable || state.status === "applying"}
             >
               {t("toolbar.newDocument")}
@@ -1701,7 +1710,7 @@ export const HwpEditor = forwardRef<HwpEditorHandle, HwpEditorProps>(
                   <button
                     type="button"
                     className="hwped-btn hwped-btn-primary"
-                    onClick={() => setComposing(true)}
+                    onClick={event => openCompose(event.currentTarget)}
                     disabled={!editable || state.status === "applying"}
                   >
                     {t("canvas.createCta")}
@@ -1782,7 +1791,7 @@ export const HwpEditor = forwardRef<HwpEditorHandle, HwpEditorProps>(
             <ComposePanel
               components={catalogue}
               canCreate={editable && state.status !== "applying"}
-              onClose={() => setComposing(false)}
+              onClose={closeCompose}
               onComposed={(document) => {
                 if (!editableRef.current) return;
                 // A load in flight is about to put the host's own file in the
