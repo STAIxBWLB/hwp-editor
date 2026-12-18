@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { base64, type Capabilities, type CatalogManifest, type DocumentHandle, type RenderDiagnostics } from "@hwp-editor/core";
 import { HwpEditor, type HwpEditorHandle } from "../src/HwpEditor.js";
-import { previewPage, previewPages } from "../src/catalog-assets.js";
+import * as catalogAssets from "../src/catalog-assets.js";
 import { files } from "../src/catalog/files.js";
 import { en, ko } from "../src/messages.js";
 import { createMockEngine, makePage } from "./mock-engine.js";
@@ -190,7 +190,7 @@ describe("opening the catalogue", () => {
 describe("designed previews", () => {
   it("keeps 11 source pages and omits the eight with uncleared illustrations", async () => {
     const designs = catalog.entries.filter(entry => entry.variant === "designed");
-    const pages = Object.fromEntries(designs.map(entry => [entry.id, previewPages(entry)]));
+    const pages = Object.fromEntries(designs.map(entry => [entry.id, catalogAssets.previewPages(entry)]));
     expect(pages).toEqual({
       plan: [2, 3, 4, 5, 6], guide: [2], news: [], report: [],
       letter: [1], memo: [1, 2], research: [1, 2],
@@ -198,7 +198,7 @@ describe("designed previews", () => {
     expect(Object.values(pages).flat()).toHaveLength(11);
     for (const entry of designs) {
       for (let n = 1; n <= entry.pageCount!; n++) {
-        if (!pages[entry.id]!.includes(n)) await expect(previewPage(entry, n)).resolves.toBeNull();
+        if (!pages[entry.id]!.includes(n)) await expect(catalogAssets.previewPage(entry, n)).resolves.toBeNull();
       }
     }
   });
@@ -279,7 +279,29 @@ describe("catalogue isolation", () => {
     expect(button(en["memo.createExample"])).toHaveProperty("disabled", true);
   });
 
-  it("shows an apply in progress separately from read-only mode", async () => {
+  it("keeps original downloads accessible when quick compose becomes read-only", async () => {
+    const { engine } = host();
+    const download = vi.spyOn(catalogAssets, "downloadOriginal").mockImplementation(() => {});
+    const view = render(<HwpEditor engine={engine} file={source} />);
+    await screen.findByLabelText(en["validation.aria"]);
+    fireEvent.click(button(en["toolbar.newDocument"]));
+    view.rerender(<HwpEditor engine={engine} file={source} readOnly />);
+    expect(button(en["compose.submit"])).toHaveProperty("disabled", true);
+    expect(button(en["memo.entry"])).toHaveProperty("disabled", true);
+    const entry = button(en["catalog.entry"]);
+    expect(entry).toHaveProperty("disabled", false);
+    fireEvent.click(entry);
+    expect(await screen.findByText(en["catalog.readOnly"])).toBeTruthy();
+    expect(button(en["memo.blank"])).toHaveProperty("disabled", true);
+    expect(screen.queryByRole("button", { name: en["memo.practice"] })).toBeNull();
+    expect(button(en["catalog.sample"])).toHaveProperty("disabled", false);
+    fireEvent.click(button(en["catalog.blank"]));
+    await waitFor(() => expect(download).toHaveBeenCalledTimes(1));
+    expect(download).toHaveBeenCalledWith({ name: "minutes-blank.hwpx", data: template });
+    expect(engine.fill).not.toHaveBeenCalled();
+  });
+
+  it.each(["quick compose", "picker"])("blocks starts during an apply in %s", async stage => {
     const { engine } = host();
     const ref = createRef<HwpEditorHandle>();
     let release!: (doc: DocumentHandle) => void;
@@ -289,10 +311,15 @@ describe("catalogue isolation", () => {
     fireEvent.click(screen.getByRole("tab", { name: en["tabs.document"] }));
     fireEvent.change(screen.getByLabelText(en["document.metaTitle"]), { target: { value: "Edited" } });
     fireEvent.click(screen.getAllByRole("button", { name: en["document.setMeta"] })[0]!);
-    await open();
+    if (stage === "quick compose") fireEvent.click(button(en["toolbar.newDocument"]));
+    else await open();
     let applying!: Promise<void>;
     act(() => { applying = ref.current!.apply(); });
     try {
+      if (stage === "quick compose") {
+        expect(button(en["catalog.entry"])).toHaveProperty("disabled", true);
+        return;
+      }
       expect(screen.getByText(en["catalog.applying"])).toBeTruthy();
       expect(screen.queryByText(en["catalog.readOnly"])).toBeNull();
       expect(button(en["memo.blank"])).toHaveProperty("disabled", true);
