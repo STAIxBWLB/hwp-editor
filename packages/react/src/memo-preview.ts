@@ -110,9 +110,9 @@ export function useMemoPreview({ resolved, name, version, paused, onComposed }: 
   const lock = useRef(false);
   const consumed = useRef<Candidate | null>(null);
   const candidate = preview?.ticket === ticket && error?.ticket !== ticket ? preview.value : null;
-  const current = () => {
+  const current = (): boolean => {
     const latest = store.getState();
-    return mounted.current && live.current === ticket && !paused && loadEpoch() === epoch && loadSettled() &&
+    return mounted.current === true && live.current === ticket && !paused && loadEpoch() === epoch && loadSettled() &&
       latest.document === source && !latest.pendingOps.length && latest.status !== "applying";
   };
   const verifyHost = async () => {
