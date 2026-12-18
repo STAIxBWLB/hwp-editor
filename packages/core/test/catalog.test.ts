@@ -109,6 +109,19 @@ describe("form catalogue", () => {
     expect(Object.fromEntries(designed.map(item => [item.id, item.pageCount]))).toEqual({
       memo: 2, plan: 7, research: 2, report: 2, guide: 3, letter: 1, news: 2,
     });
+    // Each title is the one its own form shows, spelled the way the form spells
+    // it: a rail that previews a title the preview does not carry is a mismatch
+    // a reader sees, and the seven share enough words for a looser check to
+    // pass a title filed under the wrong kind.
+    expect(Object.fromEntries(designed.map(item => [item.id, item.exampleTitle]))).toEqual({
+      memo: "STAIx 제주 AI 교실 운영안",
+      plan: "STAIx 제주 해양 AI 교육 계획",
+      research: "STAIx 제주 해양 쓰레기 분류 연구",
+      report: "STAIx 제주 해양 AI 시범 수업 결과",
+      guide: "STAIx 제주 바다 AI 교실",
+      letter: "STAIx 제주 해변 관찰 수업 안내",
+      news: "STAIx 제주 바다 소식",
+    });
     for (const item of designed) {
       expect(item.actions).toEqual(["preview"]);
       expect(item.assets).toBeUndefined();
@@ -139,21 +152,63 @@ describe("form catalogue", () => {
     refusal(raw => { raw.version = 2; }, "catalog_version", "version");
   });
 
-  it("refuses a duplicate kind id", () => {
-    refusal(raw => { at(raw, "operation").id = "minutes"; }, "catalog_duplicate", "appears twice");
+  it("names an unknown action and lists the ones the catalogue reads", () => {
+    refusal(raw => {
+      at(raw, "minutes").actions = ["preview", "download-sample", "download-blank", "zap"];
+    }, "catalog_invalid", "unknown action; use one of: preview, download-sample, download-blank, fill");
   });
 
-  it("refuses a rank that is not a permutation of 1..36", () => {
-    refusal(raw => { at(raw, "minutes").rank = 37; }, "catalog_rank", "rank 1 is missing");
+  it("describes an object or an array it rejected by its type, never by echoing it", () => {
+    // A refusal quotes the value it rejected in `value`, and that value is
+    // whatever the operator's JSON parsed to: `String(...)` on a
+    // null-prototype object has no `toString` to call, and an object echoed
+    // whole floods the message. Every mutation below throws a TypeError under
+    // the plain coercion.
+    const bare = (): object => Object.create(null);
+    const shown = (mutate: (raw: any) => void, code: string): string => refusal(mutate, code).value;
+    expect(shown(raw => { raw.version = bare(); }, "catalog_version")).toBe("object");
+    expect(shown(raw => { raw.contract = [CATALOG_CONTRACT]; }, "catalog_invalid")).toBe("array");
+    expect(shown(raw => { at(raw, "minutes").variant = bare(); }, "catalog_invalid")).toBe("object");
+    for (const field of ["rank", "revision"] as const) {
+      expect(shown(raw => { at(raw, "minutes")[field] = bare(); }, "catalog_invalid")).toBe("object");
+    }
+    expect(shown(raw => { at(raw, "memo").pageCount = [2]; }, "catalog_invalid")).toBe("array");
+    expect(shown(raw => { at(raw, "minutes").fields[0].row = bare(); }, "catalog_invalid")).toBe("object");
+    expect(shown(raw => { raw.groups[0].order = bare(); }, "catalog_invalid")).toBe("object");
+  });
+
+  it("refuses a duplicate kind id", () => {
+    // Renaming a designed kind reaches the duplicate check without touching a
+    // file: a fixed one would be refused at `catalog_path` first, because its
+    // asset path still names the id it carried before the rename.
+    refusal(raw => { at(raw, "memo").id = "plan"; }, "catalog_duplicate", "this entry id appears twice");
+  });
+
+  it("refuses a rank that disagrees with the entry's position in the array", () => {
+    refusal(raw => { at(raw, "minutes").rank = 37; }, "catalog_rank", "position 1 declares rank 37");
+    // Both ranks stay and only the positions move, so a sort by rank is still
+    // 1..36: this swap is exactly the case where a group filter and
+    // `catalogOrder` would disagree, and only the positional check sees it.
+    refusal(raw => {
+      const [first, , , fourth] = raw.entries;
+      raw.entries[0] = fourth;
+      raw.entries[3] = first;
+    }, "catalog_rank", "position 1 declares rank 4");
   });
 
   it("refuses an unknown group and a group left empty", () => {
-    refusal(raw => { at(raw, "minutes").groupId = "archive"; }, "catalog_group", "no such group");
+    refusal(raw => { at(raw, "minutes").groupId = "archive"; }, "catalog_group",
+      "no such group; use one of: meetings, planning, reports, official, notices, travel, approvals");
     // Renumbered so the rank check passes and the empty group is what fails.
     refusal(raw => {
       raw.entries = raw.entries.filter((item: any) => item.groupId !== "travel");
       raw.entries.forEach((item: any, index: number) => { item.rank = index + 1; });
     }, "catalog_group", "travel");
+  });
+
+  it("refuses a group order with a gap, or one another group already holds", () => {
+    refusal(raw => { raw.groups[6].order = 9; }, "catalog_group", "order 7 is missing");
+    refusal(raw => { raw.groups[1].order = 1; }, "catalog_duplicate", "order appears twice");
   });
 
   it("refuses asset paths that leave the package", () => {
@@ -165,10 +220,29 @@ describe("form catalogue", () => {
       "catalog//forms/a.hwpx",
       "catalog\\forms\\a.hwpx",
       "catalog/forms/a.hwpx?v=1",
+      // A URL parser splices a tab out and then resolves, so this path leaves
+      // the package even though no `..` segment is spelled contiguously.
+      "catalog/forms/.\t./../../peer/example.hwpx",
+      // A leading space puts the scheme past an anchored `^[a-z]+:` test.
+      " https:example.invalid/a.hwpx",
+      "catalog/forms/%2e%2e/%2e%2e/peer/example.hwpx",
     ];
     for (const path of paths) {
       refusal(raw => { at(raw, "minutes").assets.sample.path = path; }, "catalog_path", "package-relative");
     }
+  });
+
+  it("refuses a path that names another entry's file, the other role, or a longer id", () => {
+    const says = "catalog/forms/minutes-sample.hwpx";
+    refusal(raw => { at(raw, "minutes").assets.sample.path = "catalog/forms/operation-sample.hwpx"; },
+      "catalog_path", says);
+    refusal(raw => { at(raw, "minutes").assets.sample.path = "catalog/forms/minutes-blank.hwpx"; },
+      "catalog_path", says);
+    // The entry's own id is a prefix of this one, so a prefix test would pass.
+    refusal(raw => { at(raw, "minutes").assets.blank.path = "catalog/forms/minutes-extra-blank.hwpx"; },
+      "catalog_path", "catalog/forms/minutes-blank.hwpx");
+    refusal(raw => { at(raw, "minutes").assets.sample.path = "catalog/forms/MINUTES-sample.hwpx"; },
+      "catalog_path", says);
   });
 
   it("refuses a SHA-256 that is not 64 lowercase hex characters", () => {
@@ -312,6 +386,21 @@ describe("blank field mapping check", () => {
     const minutes = entry("minutes");
     expect(() => checkCatalogFields(minutes, [...slots(minutes), ""])).toThrow(/no name/u);
     expect(() => checkCatalogFields(entry("memo"), [])).toThrow(/designed/u);
+  });
+
+  it("tells the reader which revision to reload when the two sides disagree", () => {
+    const minutes = entry("minutes");
+    const mapped = slots(minutes);
+    const reload = `reload minutes revision ${minutes.revision}`;
+    expect(() => checkCatalogFields(minutes, mapped.slice(0, -1)))
+      .toThrow(new RegExp(`does not carry.*${reload}`, "u"));
+    expect(() => checkCatalogFields(minutes, [...mapped, "본문98"]))
+      .toThrow(new RegExp(`does not address.*${reload}`, "u"));
+    expect(() => checkCatalogFields(minutes, [...mapped, mapped[0]!]))
+      .toThrow(new RegExp(`twice.*${reload}`, "u"));
+    // An unnamed slot is not a revision problem: the cell itself has no marker.
+    expect(() => checkCatalogFields(minutes, [...mapped, ""]))
+      .toThrow(/no name; give that cell a slot marker/u);
   });
 
   it("reports the entry it refused", () => {

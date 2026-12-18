@@ -23,11 +23,14 @@
  *   description and a page count. It carries no assets and no field mapping,
  *   and `preview` is its only action: nothing here promises a file or an edit.
  *
- * Asset paths in the manifest are package-relative (`catalog/forms/...`), so
- * `validateCatalog` refuses anything absolute, anything with `..`, and
- * anything with a URL scheme. That check is not decoration: the manifest is
- * data a host resolves into file paths, and a catalogue entry is a value an
- * operator may edit without a code review.
+ * Asset paths follow one shape, `catalog/forms/<id>-<sample|blank>.hwpx`, and
+ * `validateCatalog` accepts no other spelling of it: not an absolute path, not
+ * a `..` segment, not a URL, not another entry's id or the other role, and not
+ * a character a URL parser strips before it resolves the path. A denylist
+ * would have to predict every such spelling (a tab between two dots is one);
+ * the allow-list admits only the file the entry itself names. That check is
+ * not decoration: the manifest is data a host resolves into file paths, and a
+ * catalogue entry is a value an operator may edit without a code review.
  */
 
 /** The contract name every manifest declares, so a host can reject a stranger. */
@@ -56,20 +59,32 @@ export type CatalogAction =
  *
  * `section` is the Korean heading the field sits under, in the form's own
  * words (`문서 정보` and `결재` for the two unheaded tables); `row` and
- * `column` are 1-based cell coordinates inside that section's table, or
- * `null` for a paragraph field. `slot` is the key the engine reports for that
- * cell through `ahwp slots`, which is the name a fill call uses, and `id` is
- * the stable handle a host stores instead: the engine's keys carry table and
- * cell numbers that a revision may renumber, while `id` is what a UI binds to.
+ * `column` are that table's cell coordinates, or `null` for a paragraph field.
+ * `row` counts data rows and `column` counts physical columns, both from 1:
+ * row 1 is the first row BELOW the table's header row, which is the row the
+ * form titles its columns in and which no slot sits in. A host that needs the
+ * blank's own `<hp:cellAddr>`, which is 0-based and counts the header row,
+ * converts as `rowAddr = row` and `colAddr = column - 1`. `slot` is the key
+ * the engine reports for that cell through `ahwp slots`, which is the name a
+ * fill call uses, and `id` is the stable handle a host stores instead: the
+ * engine's keys carry table and cell numbers that a revision may renumber,
+ * while `id` is what a UI binds to.
  */
 export interface CatalogField {
   /** Stable field handle, unique within the entry (`title`, `body-1`, `t4-r1c1`). */
   id: string;
   /** The Korean heading the field sits under. */
   section: string;
-  /** 1-based row inside the section's table, or null for a paragraph field. */
+  /**
+   * 1-based data row below the table's header row, or null for a paragraph
+   * field. The physical cell row is `row + 1`; the blank's 0-based `rowAddr`
+   * is `row`.
+   */
   row: number | null;
-  /** 1-based column inside that row, or null for a paragraph field. */
+  /**
+   * 1-based physical column, or null for a paragraph field. The blank's
+   * 0-based `colAddr` is `column - 1`.
+   */
   column: number | null;
   /** The engine's slot key for this cell, exactly as `ahwp slots` reports it. */
   slot: string;
@@ -154,11 +169,11 @@ export type CatalogErrorCode =
   | "catalog_version"
   /** An id, rank, order, field id or slot key that appears twice. */
   | "catalog_duplicate"
-  /** Ranks are not a permutation of 1..entries.length. */
+  /** An entry whose rank disagrees with its position in the entries array. */
   | "catalog_rank"
-  /** An unknown group, or a group nothing is filed under. */
+  /** An unknown group, a group nothing is filed under, or a group order with a gap. */
   | "catalog_group"
-  /** An absolute path, a `..` segment, or a URL where a relative path belongs. */
+  /** A path other than the `catalog/forms/<id>-<role>.hwpx` the entry owns. */
   | "catalog_path"
   /** A SHA-256 that is not 64 lowercase hex characters. */
   | "catalog_hash"
@@ -233,8 +248,11 @@ const FIXED_ACTIONS: readonly CatalogAction[] = [
  */
 const ID = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/u;
 const SHA256 = /^[0-9a-f]{64}$/u;
-/** `http:`, `data:`, `file:` — any scheme means the path is not package-relative. */
-const SCHEME = /^[A-Za-z][A-Za-z0-9+.-]*:/u;
+/**
+ * The one path an asset may name: `catalog/forms/<id>-<role>.hwpx`, where the
+ * id is the entry's own and the role is the one the asset is filed under.
+ */
+const ASSET_PATH = /^catalog\/forms\/([a-z][a-z0-9]*(?:-[a-z0-9]+)*)-(sample|blank)\.hwpx$/u;
 
 function asObject(raw: unknown, source: string, field: string): Record<string, unknown> {
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
@@ -257,10 +275,21 @@ function asString(raw: unknown, source: string, field: string): string {
   return raw;
 }
 
+/**
+ * How a refusal names a rejected value: a primitive as itself, and an object or
+ * an array by its type alone. The value comes from parsed JSON an operator
+ * wrote, so echoing a whole object both floods the message and can throw:
+ * `String(...)` on a null-prototype object has no `toString` to call.
+ */
+function showValue(raw: unknown): string {
+  if (raw === null || typeof raw !== "object") return String(raw);
+  return Array.isArray(raw) ? "array" : "object";
+}
+
 /** A positive integer: what rank, page count, revision, order and coordinates are. */
 function asPositiveInt(raw: unknown, source: string, field: string): number {
   if (typeof raw !== "number" || !Number.isInteger(raw) || raw < 1) {
-    refuse("catalog_invalid", source, field, "expected a positive integer", String(raw));
+    refuse("catalog_invalid", source, field, "expected a positive integer", showValue(raw));
   }
   return raw;
 }
@@ -271,21 +300,20 @@ function asIndex(raw: unknown, source: string, field: string): number | null {
 }
 
 /**
- * Whether an asset path stays inside the package: relative, no `..`, no
- * backslash, no empty segment, no scheme. A query or fragment would survive
- * resolution as part of the filename, so neither is allowed either.
+ * Read one asset, refusing a path that is not exactly the file this entry and
+ * this role own. The check is an allow-list because the path is resolved by a
+ * host, and a URL parser drops tabs and newlines and decodes `%2e` before it
+ * resolves: a tab inside the `..` of `catalog/forms/../..` passes a denylist,
+ * yet the same path leaves the package once normalized.
  */
-function isSafePath(path: string): boolean {
-  if (path === "" || SCHEME.test(path)) return false;
-  if (path.includes("\\") || path.includes("?") || path.includes("#")) return false;
-  return path.split("/").every(segment => segment !== "" && segment !== "." && segment !== "..");
-}
-
-function readAsset(raw: unknown, entry: string, field: string): CatalogAsset {
+function readAsset(raw: unknown, entry: string, role: "sample" | "blank"): CatalogAsset {
+  const field = `assets.${role}`;
   const asset = asObject(raw, entry, field);
   const path = asString(asset["path"], entry, `${field}.path`);
-  if (!isSafePath(path)) {
-    refuse("catalog_path", entry, `${field}.path`, "expected a package-relative path", path);
+  const named = ASSET_PATH.exec(path);
+  if (named === null || named[1] !== entry || named[2] !== role) {
+    refuse("catalog_path", entry, `${field}.path`,
+      `expected a package-relative path: catalog/forms/${entry}-${role}.hwpx`, path);
   }
   const sha256 = asString(asset["sha256"], entry, `${field}.sha256`);
   if (!SHA256.test(sha256)) {
@@ -327,7 +355,8 @@ function readActions(raw: unknown, entry: string): CatalogAction[] {
   for (const [index, value] of list.entries()) {
     const action = asString(value, entry, `actions[${index}]`);
     if (!ACTIONS.has(action)) {
-      refuse("catalog_invalid", entry, `actions[${index}]`, "unknown action", action);
+      refuse("catalog_invalid", entry, `actions[${index}]`,
+        `unknown action; use one of: ${[...ACTIONS].join(", ")}`, action);
     }
     if (seen.has(action)) {
       refuse("catalog_duplicate", entry, `actions[${index}]`, "this action is listed twice", action);
@@ -347,7 +376,8 @@ function readEntry(raw: unknown, index: number, groupIds: ReadonlySet<string>): 
   }
   const groupId = asString(item["groupId"], id, "groupId");
   if (!groupIds.has(groupId)) {
-    refuse("catalog_group", id, "groupId", "no such group", groupId);
+    refuse("catalog_group", id, "groupId",
+      `no such group; use one of: ${[...groupIds].join(", ")}`, groupId);
   }
   const rank = asPositiveInt(item["rank"], id, "rank");
   const name = asString(item["name"], id, "name");
@@ -358,7 +388,7 @@ function readEntry(raw: unknown, index: number, groupIds: ReadonlySet<string>): 
   const revision = asPositiveInt(item["revision"], id, "revision");
   const variant = item["variant"];
   if (variant !== "fixed" && variant !== "designed") {
-    refuse("catalog_invalid", id, "variant", "expected fixed or designed", String(variant));
+    refuse("catalog_invalid", id, "variant", "expected fixed or designed", showValue(variant));
   }
   const actions = readActions(item["actions"], id);
   if (variant === "fixed") {
@@ -384,8 +414,8 @@ function readEntry(raw: unknown, index: number, groupIds: ReadonlySet<string>): 
     }
     const assets = asObject(item["assets"], id, "assets");
     entry.assets = {
-      sample: readAsset(assets["sample"], id, "assets.sample"),
-      blank: readAsset(assets["blank"], id, "assets.blank"),
+      sample: readAsset(assets["sample"], id, "sample"),
+      blank: readAsset(assets["blank"], id, "blank"),
     };
     if (entry.assets.sample.path === entry.assets.blank.path) {
       refuse("catalog_invalid", id, "assets", "sample and blank must be different files");
@@ -447,6 +477,17 @@ function readGroups(raw: unknown): CatalogGroup[] {
     orders.add(order);
     groups.push({ id, name, order });
   }
+  // An order is a display position, so the set has to fill 1..n with no gap:
+  // a rail laid out by order would otherwise show a hole where a number is
+  // missing and the last group would sort past a position nothing occupies.
+  const positions = groups.map(group => group.order).sort((left, right) => left - right);
+  for (const [index, order] of positions.entries()) {
+    if (order !== index + 1) {
+      refuse("catalog_group", "manifest", "groups",
+        `group orders must be 1..${groups.length}; order ${index + 1} is missing`,
+        String(order));
+    }
+  }
   return groups;
 }
 
@@ -455,10 +496,11 @@ function readGroups(raw: unknown): CatalogGroup[] {
  * declared fields, in the declared types.
  *
  * The checks are the ones a host's correctness depends on: a unique id per
- * kind and per group, a rank that is a permutation of 1..n (so the rail has no
- * hole and no tie), every entry filed in a group that exists and no group left
- * empty, asset paths that stay inside the package, hashes in SHA-256 form, and
- * — per fixed form — unique field ids and unique slot keys.
+ * kind and per group, entries stored in rank order (so a group filter and a
+ * sorted read agree, and the rail has no hole and no tie), group orders that
+ * fill 1..n, every entry filed in a group that exists and no group left empty,
+ * asset paths that name exactly the file the entry owns, hashes in SHA-256
+ * form, and — per fixed form — unique field ids and unique slot keys.
  *
  * `raw` is `unknown` on purpose: this is the boundary where JSON becomes a
  * manifest, and the caller is a host that just parsed a file.
@@ -467,12 +509,12 @@ export function validateCatalog(raw: unknown): CatalogManifest {
   const manifest = asObject(raw, "manifest", "");
   const contract = manifest["contract"];
   if (contract !== CATALOG_CONTRACT) {
-    refuse("catalog_invalid", "manifest", "contract", "not a form catalogue", String(contract));
+    refuse("catalog_invalid", "manifest", "contract", "not a form catalogue", showValue(contract));
   }
   const version = manifest["version"];
   if (version !== CATALOG_VERSION) {
     refuse("catalog_version", "manifest", "version",
-      `this module reads version ${CATALOG_VERSION}`, String(version));
+      `this module reads version ${CATALOG_VERSION}`, showValue(version));
   }
 
   const groups = readGroups(manifest["groups"]);
@@ -493,12 +535,16 @@ export function validateCatalog(raw: unknown): CatalogManifest {
     entries.push(entry);
   }
 
-  const ranks = entries.map(entry => entry.rank).sort((a, b) => a - b);
-  for (const [index, rank] of ranks.entries()) {
-    if (rank !== index + 1) {
-      refuse("catalog_rank", "manifest", "entries",
-        `ranks must be 1..${entries.length}; rank ${index + 1} is missing`,
-        String(rank));
+  // The array IS the display order. `catalogOrder` sorts a copy by rank while a
+  // group filter reads the array as it stands, so an entry filed out of
+  // position would appear in one order from a filter and in another from the
+  // full list. Pinning position to rank leaves the two reads one order, and
+  // also makes the ranks a permutation of 1..n: position 1 must declare rank 1.
+  for (const [index, entry] of entries.entries()) {
+    if (entry.rank !== index + 1) {
+      refuse("catalog_rank", entry.id, "rank",
+        `the entries array must be in rank order; position ${index + 1} declares rank ${entry.rank}`,
+        String(entry.rank));
     }
   }
 
@@ -561,25 +607,29 @@ export function searchCatalog(manifest: CatalogManifest, query: string): Catalog
  * Check a fixed entry's field mapping against the slot names discovered in its
  * blank, and refuse the first way the two disagree.
  *
- * Three refusals, each naming what to fix: a name discovered twice (the engine
- * would fill one cell twice), a manifest field with no slot in the blank (the
- * mapping describes a form that is not this file), and a discovered slot with
- * no manifest field (the file gained a slot the mapping does not address).
- * Comparison is set equality on slot names, so the order the engine reports
- * them in does not matter — the mapping's own order is the host's layout.
+ * Three refusals, each naming the disagreement and what to reload or edit: a
+ * name discovered twice (the engine would fill one cell twice), a manifest
+ * field with no slot in the blank (the mapping describes a form that is not
+ * this file), and a discovered slot with no manifest field (the file gained a
+ * slot the mapping does not address). Comparison is set equality on slot
+ * names, so the order the engine reports them in does not matter — the
+ * mapping's own order is the host's layout.
  */
 export function checkCatalogFields(entry: CatalogEntry, slotNames: readonly string[]): void {
   if (entry.variant !== "fixed" || entry.fields === undefined || entry.fields.length === 0) {
-    refuse("catalog_fields", entry.id, "variant", "a designed kind has no field mapping");
+    refuse("catalog_fields", entry.id, "variant",
+      "a designed kind has no field mapping; check a fixed entry, which ships a blank and its mapping");
   }
+  const reload = `reload ${entry.id} revision ${entry.revision} and re-read its slots with ahwp slots`;
   const discovered = new Set<string>();
   for (const name of slotNames) {
     if (name === "") {
-      refuse("catalog_fields", entry.id, "fields", "the blank reports a slot with no name");
+      refuse("catalog_fields", entry.id, "fields",
+        "the blank reports a slot with no name; give that cell a slot marker, then re-read the blank with ahwp slots");
     }
     if (discovered.has(name)) {
       refuse("catalog_fields", entry.id, "fields",
-        `the blank reports this slot name twice: ${name}`, name);
+        `the blank reports this slot name twice: ${name}; give the repeated cell its own slot name, then ${reload}`, name);
     }
     discovered.add(name);
   }
@@ -588,12 +638,13 @@ export function checkCatalogFields(entry: CatalogEntry, slotNames: readonly stri
   const missing = entry.fields.map(field => field.slot).filter(slot => !discovered.has(slot));
   if (missing.length > 0) {
     refuse("catalog_fields", entry.id, "fields",
-      `the mapping names slots this blank does not carry: ${missing.join(", ")}`, missing.join(", "));
+      `the mapping names slots this blank does not carry: ${missing.join(", ")}; ${reload}`, missing.join(", "));
   }
   const extra = [...discovered].filter(slot => !mapped.has(slot));
   if (extra.length > 0) {
     refuse("catalog_fields", entry.id, "fields",
-      `the blank carries slots this mapping does not address: ${extra.join(", ")}`, extra.join(", "));
+      `the blank carries slots this mapping does not address: ${extra.join(", ")}; map them in revision ${entry.revision}, or ${reload}`,
+      extra.join(", "));
   }
 }
 

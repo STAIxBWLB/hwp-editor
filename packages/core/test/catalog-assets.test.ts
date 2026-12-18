@@ -112,26 +112,104 @@ function meta(hpf: string, name: string): string | null {
   return new RegExp(`<opf:meta name="${name}" content="text"\\s*/>`, "u").test(hpf) ? "" : null;
 }
 
-/** `ahwp --version`'s `2.7.0`, or null when no released engine is on PATH. */
-function engineVersion(): string | null {
+/** What `ahwp --version` answered, or "" when no engine answered. */
+function engineReport(): string {
   try {
-    const reported = /ahwp (\d+\.\d+\.\d+)/u.exec(execFileSync("ahwp", ["--version"], { encoding: "utf8" }));
-    return reported?.[1] ?? null;
+    return execFileSync("ahwp", ["--version"], { encoding: "utf8" });
   } catch {
-    return null;
+    return "";
   }
 }
 
-const VERSION = engineVersion();
-/** The release the manifest's slot keys were read from; a build from source is not one. */
-const RELEASE = VERSION === null ? null : (() => {
-  const [major, minor] = VERSION.split(".").map(part => Number(part));
-  return (major ?? 0) > 2 || ((major ?? 0) === 2 && (minor ?? 0) >= 7) ? VERSION : null;
-})();
-const SKIP = RELEASE === null
-  ? `no released ahwp (>= 2.7.0) on PATH: found ${VERSION === null ? "none" : VERSION}`
-  : false;
-if (SKIP !== false) console.warn(`catalog-assets: skipping the engine cases, ${SKIP}`);
+interface EngineGate {
+  /** The released engine the manifest's slot keys were read from, or null. */
+  version: string | null;
+  /** Why the engine cases are skipped; false when they run. */
+  skip: string | false;
+  /** Why a required run cannot proceed; null when it can. */
+  fatal: string | null;
+}
+
+/**
+ * Read a probe result into the gate the engine cases run behind.
+ *
+ * The version token is matched whole and bounded, because the manifest's slot
+ * keys were read from one release: a truncated `/(\d+\.\d+\.\d+)/` accepts
+ * `2.7.0-rc.1`, which is a build of the source tree, and `3.0.0`, which is past
+ * the window `packages/server/src/cli-engine.ts` closes before major 3, so both
+ * would run these cases against a scan this manifest was never read against.
+ *
+ * `HWP_EDITOR_REQUIRE_BIN=1`, which `.github/workflows/e2e.yml` exports for the
+ * real-binary step, turns a missing or out-of-window engine into a failure: #199
+ * made a vacuous green impossible for the compose suite, and this gate must not
+ * pass by truncating either.
+ */
+function engineGate(report: string, required: boolean): EngineGate {
+  const reported = /^ahwp (\S+)\s*$/mu.exec(report);
+  const token = reported?.[1] ?? "";
+  const read = /^(\d+)\.(\d+)\.(\d+)$/u.exec(token);
+  if (read !== null && Number(read[1]) === 2 && Number(read[2]) >= 7) {
+    return { version: token, skip: false, fatal: null };
+  }
+  const first = report.trim().split("\n")[0]?.trim() ?? "";
+  const why = first === "" ? "no engine answered `ahwp --version`" : "`ahwp --version` answered " + first;
+  const skip = `no released ahwp 2.7.0 or later 2.x: ${why}`;
+  const fatal = required
+    ? `HWP_EDITOR_REQUIRE_BIN=1 but ${skip}. Install agent-hwp so \`ahwp\` is on PATH, ` +
+      "or provide a released 2.7.x engine, then rerun."
+    : null;
+  return { version: null, skip, fatal };
+}
+
+const REQUIRE_BIN = process.env.HWP_EDITOR_REQUIRE_BIN === "1";
+const GATE = engineGate(engineReport(), REQUIRE_BIN);
+
+/**
+ * The gate, as a suite: run the cases, skip them with the probe's cause, or fail
+ * the suite once when an engine was required. The failing and skipping arms are
+ * copies of `components.test.ts`'s, which this package cannot import.
+ */
+const describeEngine: (name: string, fn: () => void) => void = GATE.version !== null
+  ? describe
+  : GATE.fatal !== null
+    ? (name: string, _fn: () => void) => describe(name, () => {
+      it("requires a released engine (HWP_EDITOR_REQUIRE_BIN=1)", () => {
+        throw new Error(GATE.fatal!);
+      });
+    })
+    : (name: string, fn: () => void) => describe.skip(`${name} [skipped: ${GATE.skip}]`, fn);
+if (GATE.version === null && GATE.fatal === null) {
+  console.warn(`catalog-assets: skipping the engine cases, ${GATE.skip}`);
+}
+
+describe("engine gate", () => {
+  const runs = (report: string): boolean => engineGate(report, false).version !== null;
+
+  it("admits a released 2.x engine and nothing a truncating match would", () => {
+    expect(engineGate("ahwp 2.7.0\n", false)).toEqual({ version: "2.7.0", skip: false, fatal: null });
+    expect(runs("ahwp 2.12.3\n")).toBe(true);
+    expect(runs("ahwp 2.6.9\n")).toBe(false);
+    expect(runs("ahwp 2.7.0-rc.1\n")).toBe(false);
+    expect(runs("ahwp 2.7.0+build.5\n")).toBe(false);
+    expect(runs("ahwp 3.0.0\n")).toBe(false);
+    expect(runs("")).toBe(false);
+    expect(runs("hwp 2.7.0\n")).toBe(false);
+  });
+
+  it("fails instead of skipping when the engine is required", () => {
+    const missing = engineGate("", true);
+    expect(missing.skip).not.toBe(false);
+    expect(missing.fatal).toContain("HWP_EDITOR_REQUIRE_BIN=1");
+    expect(engineGate("ahwp 2.6.0\n", true).fatal).toContain("ahwp 2.6.0");
+    expect(engineGate("ahwp 2.7.0\n", true).fatal).toBeNull();
+  });
+
+  it("skips with the probe's own line when the engine is optional", () => {
+    const old = engineGate("ahwp 2.6.0\n", false);
+    expect(old.fatal).toBeNull();
+    expect(old.skip).toBe("no released ahwp 2.7.0 or later 2.x: `ahwp --version` answered ahwp 2.6.0");
+  });
+});
 
 describe("catalogue assets", () => {
   it("ships exactly the 58 named files and the manifest under catalog/", () => {
@@ -183,9 +261,44 @@ describe("catalogue assets", () => {
     }
     expect([...seen].sort()).toEqual(ORGANIZATIONS);
   });
+
+  it("puts every cell field on the physical cell the blank's own address names", () => {
+    // The manifest counts 1-based data rows from the first row BELOW a table's
+    // title row, while the blank's `<hp:cellAddr>` is 0-based and counts the
+    // title row itself, so the two agree only as `rowAddr === row` and
+    // `colAddr === column - 1`. Nothing but the file can confirm that a host
+    // which reads the mapping as physical coordinates lands on the right cell,
+    // so this reads each blank's own addresses.
+    let cells = 0;
+    let paragraphs = 0;
+    for (const item of fixed()) {
+      const parts = readZip(readFileSync(at(item.assets!.blank.path)));
+      const xml = text(parts.find(part => part.name === "Contents/section0.xml")!);
+      const place = new Map<string, { rowAddr: number; colAddr: number } | null>();
+      for (const [, cell = ""] of xml.matchAll(/<hp:tc\b[^>]*>([\s\S]*?)<\/hp:tc>/gu)) {
+        const address = /<hp:cellAddr colAddr="(\d+)" rowAddr="(\d+)"\s*\/>/u.exec(cell);
+        const placed = address === null ? null : { rowAddr: Number(address[2]), colAddr: Number(address[1]) };
+        for (const [, name = ""] of cell.matchAll(/\{\{([^{}]+)\}\}/gu)) place.set(name, placed);
+      }
+      // A slot outside every table is a paragraph slot, and carries no address.
+      const prose = xml.replace(/<hp:tc\b[^>]*>[\s\S]*?<\/hp:tc>/gu, "");
+      for (const [, name = ""] of prose.matchAll(/\{\{([^{}]+)\}\}/gu)) place.set(name, null);
+      for (const field of item.fields!) {
+        const found = place.get(field.slot);
+        if (field.row === null) {
+          expect(found, `${item.id}: ${field.slot} is a paragraph field`).toBeNull();
+          paragraphs++;
+        } else {
+          expect(found, `${item.id}: ${field.slot}`).toEqual({ rowAddr: field.row, colAddr: field.column! - 1 });
+          cells++;
+        }
+      }
+    }
+    expect({ cells, paragraphs }).toEqual({ cells: 366, paragraphs: 119 });
+  });
 });
 
-describe.skipIf(SKIP !== false)("catalogue blanks against the released engine", () => {
+describeEngine("catalogue blanks against the released engine", () => {
   it("discovers in each blank exactly the slots its entry maps", () => {
     for (const item of fixed()) {
       const reported = JSON.parse(execFileSync(
@@ -195,6 +308,10 @@ describe.skipIf(SKIP !== false)("catalogue blanks against the released engine", 
       )) as { placeholders: { name: string; occurrences: number }[] };
       const names = reported.placeholders.map(found => found.name);
       expect(names).toHaveLength(item.fields!.length);
+      // A name reported twice is one string in `names` and two cells in the
+      // file, because the engine only raises `occurrences`; the length check
+      // alone cannot see a duplicated slot. Every shipped slot is a single cell.
+      expect(reported.placeholders.filter(found => found.occurrences !== 1), `${item.id}: a slot name occurs more than once in its blank`).toEqual([]);
       expect([...names].sort()).toEqual(item.fields!.map(field => field.slot).sort());
       expect(() => checkCatalogFields(item, names)).not.toThrow();
     }
