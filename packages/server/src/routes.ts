@@ -36,6 +36,13 @@ import {
   sniffDocumentFormat,
   validateImageAssets,
   imageAssetsMismatch,
+  composeAssetPlacements,
+  composeAssetsVersionSupported,
+  requireComposeAssets,
+  renderDiagnosticsFrom,
+  renderDiagnosticsVersionSupported,
+  RENDER_DIAGNOSTICS_MIN_VERSION,
+  HwpEngineError,
   sanitizeEditReport,
   reportRefusalFields,
   withoutPaths,
@@ -70,7 +77,9 @@ import type {
   EditOptions,
   HwpEngine,
   HwpErrorCode,
+  PageImage,
   PageImageFormat,
+  RenderDiagnostics,
   RenderOptions,
 } from "@hwp-editor/core";
 import type {
@@ -544,10 +553,42 @@ export function createHwpEditorHandler(opts: RoutesOptions = {}): HwpEditorHandl
     if (pagesField !== undefined) options.pages = pagesField;
     if (dpi !== undefined) options.dpi = dpi;
     if (format !== undefined) options.format = format;
-    const pages =
-      cli !== null
-        ? await cli.render(document, options, { signal: req.signal, scope })
-        : await engine.render(document, options);
+    // Opt-in: the report costs an extra artifact read per render, and a legacy
+    // host answers a request that never asked for it exactly as it always did.
+    const wantsDiagnostics = formFlag(form, "diagnostics") === true;
+    let pages: PageImage[];
+    let diagnostics: NonNullable<RenderResponse["diagnostics"]> | undefined;
+    if (!wantsDiagnostics) {
+      pages =
+        cli !== null
+          ? await cli.render(document, options, { signal: req.signal, scope })
+          : await engine.render(document, options);
+    } else {
+      let answer: RenderDiagnostics;
+      if (cli !== null) {
+        answer = await cli.renderDiagnostics(document, options, { signal: req.signal, scope });
+      } else {
+        if (typeof engine.renderDiagnostics !== "function") {
+          throw new HwpCliError("unavailable", `the configured engine does not support render diagnostics v1; upgrade agent-hwp to ${RENDER_DIAGNOSTICS_MIN_VERSION} or newer, or configure a host that implements renderDiagnostics, then retry`);
+        }
+        // A host engine's answer is checked at this boundary as the CLI
+        // engine's is: `renderDiagnosticsFrom` is the one rule both transports
+        // obey, so neither can publish a report it did not validate.
+        const returned = await engine.renderDiagnostics(document, options);
+        try {
+          answer = renderDiagnosticsFrom(returned.pages, { version: returned.version, report: returned.report });
+        } catch (err) {
+          // The two codes this reader emits: `unavailable` for an answer this
+          // client cannot read, `failed` for a report that will not validate.
+          if (err instanceof HwpEngineError && (err.code === "unavailable" || err.code === "failed")) {
+            throw new HwpCliError(err.code, err.message);
+          }
+          throw err;
+        }
+      }
+      pages = answer.pages;
+      diagnostics = { version: answer.version, report: answer.report };
+    }
     const body: RenderResponse = {
       pages: pages.map(
         (p): RenderPageWire => ({
@@ -560,6 +601,7 @@ export function createHwpEditorHandler(opts: RoutesOptions = {}): HwpEditorHandl
           ...(p.layout === undefined ? {} : { layout: p.layout }),
         }),
       ),
+      ...(diagnostics === undefined ? {} : { diagnostics }),
     };
     return json(body);
   }
@@ -662,6 +704,68 @@ export function createHwpEditorHandler(opts: RoutesOptions = {}): HwpEditorHandl
   }
 
   async function handleCompose(req: Request, scope: string): Promise<Response> {
+    // Two shapes on one route, as protocol.ts documents: a request without
+    // image assets keeps the JSON body byte for byte, and only a request that
+    // carries images pays for a form parse and a capability read.
+    if ((req.headers.get("content-type") ?? "").toLowerCase().includes("multipart/form-data")) {
+      let form: FormData;
+      try {
+        form = await req.formData();
+      } catch {
+        throw new HwpCliError("bad_request", 'expected multipart/form-data with a "spec" JSON field, a "name" field and one asset part per image');
+      }
+      // Only these fields are accepted. Every staged path is derived here from
+      // the spec, never from a caller-supplied field.
+      form.forEach((_value, key) => {
+        if (!["spec", "name", "asset"].includes(key)) {
+          throw new HwpCliError("bad_request", `unexpected compose field "${key}"; send spec, name and asset parts only, then retry`);
+        }
+      });
+      let spec: ComposeRequest["spec"] | undefined;
+      const specField = formString(form, "spec");
+      if (specField !== undefined) {
+        try { spec = JSON.parse(specField) as ComposeRequest["spec"]; }
+        catch { spec = undefined; }
+      }
+      // An array is not a spec, and the form shapes below refuse one the same
+      // way. The JSON branch keeps its own check untouched for old callers.
+      if (typeof spec !== "object" || spec === null || Array.isArray(spec)) {
+        throw new HwpCliError("bad_request", 'multipart field "spec" must be a DocumentSpec v2 JSON object; send it as a string field and retry');
+      }
+      const name = formString(form, "name");
+      if (name === undefined) {
+        throw new HwpCliError("bad_request", 'multipart field "name" must be a non-empty string; send the output file name and retry');
+      }
+      const assets = await formImageAssets(form, MAX_IMAGE_ASSETS);
+      if (assets.length > 0) {
+        // Paired before the capability read: a caller's own mistake is answered
+        // by name rather than by a version, exactly as the CLI engine does.
+        try { composeAssetPlacements(spec, assets); }
+        catch (err) {
+          if (err instanceof HwpEngineError && err.code === "bad_request") throw new HwpCliError("bad_request", err.message);
+          throw err;
+        }
+        // `requireComposeAssets` is the one sentence every transport uses, and
+        // it is skipped when nothing is uploaded, so a compose without assets
+        // keeps working on a host that cannot stage them.
+        try { requireComposeAssets(await engine.capabilities()); }
+        catch (err) {
+          if (err instanceof HwpEngineError && err.code === "unavailable") throw new HwpCliError("unavailable", err.message);
+          throw err;
+        }
+      }
+      const options = assets.length === 0 ? {} : { assets };
+      const result =
+        cli !== null
+          ? await cli.compose(spec, name, options, { signal: req.signal, scope })
+          : await engine.compose(spec, name, options);
+      const responseBody: ComposeResponse = {
+        name: result.document.name,
+        dataBase64: toBase64(result.document.data),
+      };
+      if (result.report !== undefined) responseBody.report = result.report;
+      return json(responseBody);
+    }
     let body: ComposeRequest;
     try {
       body = (await req.json()) as ComposeRequest;
@@ -676,7 +780,7 @@ export function createHwpEditorHandler(opts: RoutesOptions = {}): HwpEditorHandl
     }
     const result =
       cli !== null
-        ? await cli.compose(body.spec, body.name, { signal: req.signal, scope })
+        ? await cli.compose(body.spec, body.name, {}, { signal: req.signal, scope })
         : await engine.compose(body.spec, body.name);
     const responseBody: ComposeResponse = {
       name: result.document.name,
@@ -807,6 +911,12 @@ export function createHwpEditorHandler(opts: RoutesOptions = {}): HwpEditorHandl
     // the method. A host claiming `styles` without the method would leave the
     // Styles tab enabled and every click refused.
     if (!stylesVersionSupported(caps.version) || typeof engine.styles !== "function") delete body.styles;
+    // Each new feature keeps its own floor and its own method check: an editor
+    // must be able to disable only the path its host lacks, so one absent
+    // capability never withdraws the other. `compose` always exists on the
+    // interface, so only the floor decides there.
+    if (!composeAssetsVersionSupported(caps.version)) delete body.composeAssets;
+    if (!renderDiagnosticsVersionSupported(caps.version) || typeof engine.renderDiagnostics !== "function") delete body.renderDiagnostics;
     if (!body.paperMethods!.includes("build")) delete body.paperImages;
     const paperFeatures = supportedPaperFeatures(caps.paperFeatures, caps.version)
       .filter(feature => feature === "venue-lint" ? body.templateMethods!.includes("lint") : body.paperMethods!.includes("build"));
