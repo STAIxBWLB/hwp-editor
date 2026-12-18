@@ -362,6 +362,24 @@ export interface CliCallOptions {
   scope?: string;
 }
 
+/**
+ * Whether a compose third argument is the trailing `CliCallOptions` callers
+ * passed there before compose carried options of its own.
+ *
+ * Both shapes are all-optional objects, so the value is read as call options
+ * only when it names `signal` or `scope` and does not name `assets`. A caller
+ * that uploads assets and passes a signal keeps the two apart by using the
+ * fourth argument, which never reaches this test.
+ */
+function composeCallOptions(
+  third: ComposeOptions | CliCallOptions | undefined,
+): CliCallOptions | undefined {
+  if (third === null || typeof third !== "object") return undefined;
+  const record = third as Record<string, unknown>;
+  if ("assets" in record) return undefined;
+  return "signal" in record || "scope" in record ? (third as CliCallOptions) : undefined;
+}
+
 export interface CliEngine extends HwpEngine {
   discoverForms(document: DocumentHandle, call?: CliCallOptions): Promise<FormDiscovery>;
   applyFormBindings(document: DocumentHandle, plan: FormBindingPlan, values: Record<string, string>, options?: FormApplyOptions, call?: CliCallOptions): Promise<FormApplyResult>;
@@ -409,10 +427,20 @@ export interface CliEngine extends HwpEngine {
     options?: EditOptions,
     call?: CliCallOptions,
   ): Promise<EditResult>;
+  /**
+   * Compose a spec, uploading image assets for it when `options.assets` names
+   * any (agent-hwp >= 2.7.0).
+   *
+   * The third argument also accepts the trailing `CliCallOptions` this method
+   * took there before compose carried options: a third argument with `signal`
+   * or `scope` and no `assets` is read as call options, so a caller compiled
+   * against the old signature keeps aborting its compose instead of losing
+   * the signal. Pass `assets` and call options together as four arguments.
+   */
   compose(
     spec: DocumentSpecV2,
     name: string,
-    options?: ComposeOptions,
+    options?: ComposeOptions | CliCallOptions,
     call?: CliCallOptions,
   ): Promise<ComposeResult>;
   validate(document: DocumentHandle, call?: CliCallOptions): Promise<ValidationReport>;
@@ -2052,11 +2080,22 @@ export function createCliEngine(opts: CliEngineOptions = {}): CliEngine {
       return snapshot;
     },
 
-    async compose(spec: DocumentSpecV2, name: string, options: ComposeOptions = {}, call?: CliCallOptions) {
+    async compose(
+      spec: DocumentSpecV2,
+      name: string,
+      third?: ComposeOptions | CliCallOptions,
+      call?: CliCallOptions,
+    ) {
       const version = await ensureVersion();
       const bin = resolveBin();
       const outName = safeOutputName(name, ".hwpx");
-      const assets = options.assets ?? [];
+      // Read before anything else looks at `third`: a signal passed where
+      // compose used to take call options must abort this run, not be
+      // discarded as an unknown field of the compose options.
+      const legacy = call === undefined ? composeCallOptions(third) : undefined;
+      const callOptions = call ?? legacy;
+      const options = (legacy === undefined ? third : undefined) as ComposeOptions | undefined;
+      const assets = options?.assets ?? [];
       // Paired before the host is asked anything, and before the version
       // floor: a caller's own mistake is answered by name, not by a version.
       // No assets is the old call exactly, so it is never gated.
@@ -2085,7 +2124,7 @@ export function createCliEngine(opts: CliEngineOptions = {}): CliEngine {
           ["compose", specPath, "-o", outPath, "--report"],
           timeoutMs,
           opts.locale,
-          call?.signal,
+          callOptions?.signal,
         ).catch(rethrowProtected);
         let report: unknown;
         try {

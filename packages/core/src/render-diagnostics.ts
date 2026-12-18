@@ -227,5 +227,27 @@ export function renderDiagnosticsFrom(
       `the configured host answered render diagnostics version ${String(version)}, which this client cannot read; upgrade the client to one that reads version ${String(version)}, then retry.`,
     );
   }
-  return { version: 1, pages, report: parseRenderReport(report) };
+  const parsed = parseRenderReport(report);
+  // A report is this render's diagnostics only if it describes these pages:
+  // one that names other pages, another format or another resolution belongs
+  // to a different render, and publishing it beside these images would
+  // attribute another document's findings to them.
+  const returned = new Set(pages.map(page => page.page));
+  const unreturned = parsed.selected_pages.find(page => !returned.has(page));
+  if (unreturned !== undefined) {
+    invalid(`report.selected_pages names page ${unreturned}, which the host returned no image for`);
+  }
+  const unnamed = pages.find(page => !parsed.selected_pages.includes(page.page));
+  if (unnamed !== undefined) {
+    invalid(`the host returned page ${unnamed.page}, which report.selected_pages does not name`);
+  }
+  for (const page of pages) {
+    if (page.format !== parsed.format) {
+      invalid(`report.format is "${parsed.format}", but the returned page ${page.page} has format "${page.format}"`);
+    }
+    if (page.dpi !== parsed.dpi) {
+      invalid(`report.dpi is ${parsed.dpi}, but the returned page ${page.page} is ${page.dpi} dpi`);
+    }
+  }
+  return { version: 1, pages, report: parsed };
 }

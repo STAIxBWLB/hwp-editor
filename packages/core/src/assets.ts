@@ -13,6 +13,20 @@ export const MAX_IMAGE_ASSET_BYTES = 10 * 1024 * 1024;
  */
 export const MAX_IMAGE_ASSET_MIB = MAX_IMAGE_ASSET_BYTES / (1024 * 1024);
 export const MAX_IMAGE_ASSETS_TOTAL_BYTES = 40 * 1024 * 1024;
+/**
+ * How many image paths one document may name, and how many bytes staging may
+ * copy for them.
+ *
+ * The upload bounds above limit what a caller sends, not what is written: one
+ * upload may be referenced from any number of spec paths (a logo in every
+ * header), and each reference is staged as its own file. Without these two
+ * bounds a bounded request could ask a host to write unbounded bytes to disk.
+ * 64 placements leave room for repeated figures beside the 8 uploads, and
+ * 80 MiB allow the full 40 MiB upload set to be staged twice before the
+ * second reference of a large image is refused.
+ */
+export const MAX_COMPOSE_ASSET_PLACEMENTS = 64;
+export const MAX_COMPOSE_STAGED_BYTES = 80 * 1024 * 1024;
 
 const SAFE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 const IMAGE_EXTENSION = /[.](png|jpe?g)$/i;
@@ -230,6 +244,21 @@ function unsafeAssetPath(path: string): never {
 }
 
 /**
+ * The spec file the caller writes beside the staged images. A path that
+ * reaches it as a directory would be created first and then block that write,
+ * which the route answers as an internal failure rather than as the caller's
+ * mistake.
+ */
+const RESERVED_STAGED_NAME = "spec.json";
+
+function collidingAssetPath(path: string, cause: string): never {
+  throw new HwpEngineError(
+    "bad_request",
+    `compose image path "${path}" collides with ${cause} in the staged directory; rename the image or move it to another directory, then retry.`,
+  );
+}
+
+/**
  * Check a spec's image paths against the uploaded assets and pair them one to
  * one, ready for staging.
  *
@@ -239,6 +268,11 @@ function unsafeAssetPath(path: string): never {
  * resolves. Every reference must name exactly one upload and every upload must
  * be named. An `.svg` visual content is refused: an upload cannot be an SVG,
  * and the engine would read that path from the spec directory instead.
+ *
+ * The placements are also bounded and free of collisions: `MAX_COMPOSE_ASSET_PLACEMENTS`
+ * paths and `MAX_COMPOSE_STAGED_BYTES` copied bytes, no two paths that differ
+ * only by letter case, no path that is both a file and a directory of another,
+ * and nothing that reaches the spec file's own name.
  *
  * Throws `HwpEngineError("bad_request")`; asset problems are reported before
  * path problems, matching the order the server checks them in.
@@ -267,6 +301,35 @@ export function composeAssetPlacements(
       path.split("/").some(part => part === "" || part === "." || part === "..");
     if (unsafe) unsafeAssetPath(path);
   }
+  if (paths.length > MAX_COMPOSE_ASSET_PLACEMENTS) {
+    throw new HwpEngineError(
+      "bad_request",
+      `compose names ${paths.length} image paths, more than the ${MAX_COMPOSE_ASSET_PLACEMENTS} allowed; reference each image from fewer places, or compose the document in parts, then retry.`,
+    );
+  }
+  // Staged paths are compared case-folded because the private directory may
+  // sit on a case-insensitive filesystem, where two spellings are one file:
+  // `Photo.png` and `photo.png` from two uploads would otherwise be written
+  // over each other, and the second silently wins.
+  const byPath = new Map<string, string>();
+  for (const path of paths) {
+    const key = path.toLowerCase();
+    const separator = key.indexOf("/");
+    const root = separator === -1 ? key : key.slice(0, separator);
+    if (root === RESERVED_STAGED_NAME) collidingAssetPath(path, `the staged spec file "${RESERVED_STAGED_NAME}"`);
+    const earlier = byPath.get(key);
+    if (earlier !== undefined) collidingAssetPath(path, `"${earlier}", which differs only by letter case`);
+    byPath.set(key, path);
+  }
+  const directories = new Set<string>();
+  for (const key of byPath.keys()) {
+    for (let index = key.indexOf("/"); index !== -1; index = key.indexOf("/", index + 1)) {
+      directories.add(key.slice(0, index));
+    }
+  }
+  for (const [key, path] of byPath) {
+    if (directories.has(key)) collidingAssetPath(path, `another image path staged below "${path}"`);
+  }
   const byName = new Map(assets.map(asset => [asset.name, asset]));
   const placements: ComposeAssetPlacement[] = [];
   const used = new Set<string>();
@@ -287,6 +350,16 @@ export function composeAssetPlacements(
     throw new HwpEngineError(
       "bad_request",
       `uploaded image "${unreferenced[0]}" is not referenced by the spec; remove the upload, or add the image that uses it, then retry.`,
+    );
+  }
+  // Every placement copies its upload's bytes, so the byte bound above is not
+  // what staging writes: one 10 MiB upload referenced from many paths stages
+  // 10 MiB each time.
+  const staged = placements.reduce((total, placement) => total + placement.asset.data.length, 0);
+  if (staged > MAX_COMPOSE_STAGED_BYTES) {
+    throw new HwpEngineError(
+      "bad_request",
+      `compose would stage ${staged} bytes of images, more than the ${MAX_COMPOSE_STAGED_BYTES} allowed; reference large images from fewer places, or upload smaller files, then retry.`,
     );
   }
   return placements;

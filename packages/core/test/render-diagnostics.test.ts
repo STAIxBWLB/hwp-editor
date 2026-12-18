@@ -181,4 +181,30 @@ describe("renderDiagnosticsFrom", () => {
     expect(() => renderDiagnosticsFrom([PAGE], { version: 1, report: { contract: "other" } }))
       .toThrow(/contract must be hwp-render-report-v1/);
   });
+
+  it("refuses a report that describes another render than the pages returned", () => {
+    // A well-formed report of a two-page render, handed to a caller that asked
+    // for one page: publishing its findings beside this image would attribute
+    // another render's substitutions to it.
+    const twoPages = clone();
+    twoPages.total_pages = 2;
+    twoPages.selected_pages = [1, 2];
+    expect(() => renderDiagnosticsFrom([PAGE], { version: 1, report: twoPages }))
+      .toThrow(/report\.selected_pages names page 2, which the host returned no image for/);
+
+    const firstOfTwo = clone();
+    firstOfTwo.total_pages = 2;
+    expect(() => renderDiagnosticsFrom([PAGE, { ...PAGE, page: 2 }], { version: 1, report: firstOfTwo }))
+      .toThrow(/the host returned page 2, which report\.selected_pages does not name/);
+
+    const jpeg = clone();
+    jpeg.format = "jpeg";
+    expect(() => renderDiagnosticsFrom([PAGE], { version: 1, report: jpeg }))
+      .toThrow(/report\.format is "jpeg", but the returned page 1 has format "png"/);
+
+    const dpi = clone();
+    dpi.dpi = 300;
+    expect(() => renderDiagnosticsFrom([PAGE], { version: 1, report: dpi }))
+      .toThrow(/report\.dpi is 300, but the returned page 1 is 96 dpi/);
+  });
 });

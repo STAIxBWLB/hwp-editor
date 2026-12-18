@@ -632,14 +632,23 @@ export function createTauriEngine(
 
     async compose(spec: DocumentSpecV2, name: string, options: ComposeOptions = {}): Promise<ComposeResult> {
       const assets = options.assets ?? [];
-      let args: Record<string, unknown> = { spec, name };
+      // The configured workspace travels on both shapes: a host that resolves
+      // images below its own root needs it for the uploads, and the same host
+      // refuses a path outside it, so dropping it here would resolve the spec
+      // against a different root than every other command uses.
+      let args: Record<string, unknown> = { spec, name, ...scope() };
       if (assets.length > 0) {
         // The bridge has no staging rules of its own, so the pairing is
         // checked here, exactly as the HTTP client checks it. The host then
         // writes each asset under the path the spec names.
         composeAssetPlacements(spec, assets);
         requireComposeAssets(await capabilities());
-        args = { spec, name, assets: assets.map(asset => ({ name: asset.name, dataBase64: base64.encode(asset.data) })) };
+        args = {
+          spec,
+          name,
+          ...scope(),
+          assets: assets.map(asset => ({ name: asset.name, dataBase64: base64.encode(asset.data) })),
+        };
       }
       const res = await call<ComposeResponse>("hwped_compose", args);
       return {

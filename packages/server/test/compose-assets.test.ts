@@ -102,12 +102,19 @@ function imageSpec(imagePath = "assets/photo.png") {
   };
 }
 
+/**
+ * One page of a stub render. Its page number, format and dpi are the ones in
+ * `REPORT` above, because the route hands a host's diagnostics back through
+ * `renderDiagnosticsFrom`, which refuses a report describing another render
+ * than the pages returned: a stub with its own numbers would only ever test
+ * that refusal.
+ */
 const page = (): PageImage => ({
   page: 1,
   width: 100,
   height: 200,
   dpi: 96,
-  format: "svg",
+  format: "png",
   data: new Uint8Array([60]),
 });
 
@@ -457,6 +464,29 @@ describe("render diagnostics (stub engine)", () => {
     expect(body.error.message).toMatch(/^invalid render report: /);
   });
 
+  it("refuses a well-formed report that describes another render than the pages it came with", async () => {
+    // Nothing here is malformed: the report is core's own 2.7.0 artifact with
+    // a two-page selection, and the host returned one image. Publishing its
+    // findings above that image would attribute another render's substitutions
+    // to it, so the boundary that re-checks a host's answer is the refusal.
+    const twoPages = { ...REPORT, total_pages: 2, selected_pages: [1, 2] };
+    const engine = stubEngine({
+      async renderDiagnostics() {
+        return { version: 1, pages: [page()], report: twoPages };
+      },
+    });
+    const handler = createHwpEditorHandler({ engine, sessions: false });
+
+    const res = await handler(multipartRequest(`${BASE}/render`, { file: DOC, pages: "1", diagnostics: "true" }));
+
+    expect(res.status).toBe(422);
+    const body = await res.json();
+    expect(body.error.code).toBe("failed");
+    expect(body.error.message).toMatch(
+      /^invalid render report: report\.selected_pages names page 2, which the host returned no image for/,
+    );
+  });
+
   it("advertises each capability on its own line, so one can be absent alone", async () => {
     // The version admits both, but this host implements no renderDiagnostics:
     // the version alone must not advertise a method that is not there.
@@ -716,6 +746,40 @@ describe("compose staging cleanup (fake binary)", () => {
         message: expect.stringContaining(`${COMPOSE_ASSETS_MIN_VERSION} or newer`),
       });
     expect(log().split("\n").some((line) => line.startsWith("compose"))).toBe(false);
+    expect(newWorkDirs(root, before)).toEqual([]);
+  }, 30_000);
+
+  it("cancels a compose whose signal arrives in the third argument, as it did before compose took options", async () => {
+    // `compose` took call options as its third argument until this change. A
+    // caller compiled against that signature passes `{ signal }` in the place
+    // the compose options now occupy; reading it as options would drop the
+    // signal and let the run outlive the caller that gave up on it.
+    const { bin, log } = createFakeBin({ version: "2.7.0", mode: "hang" });
+    const root = ownRoot();
+    const cli = createCliEngine({ bin, timeoutMs: 30_000, workRoot: root });
+    const before = workDirs(root);
+    const controller = new AbortController();
+
+    const pending = cli.compose(imageSpec() as unknown as DocumentSpecV2, "stale.hwpx", { signal: controller.signal });
+    await waitForSpawn(log, "compose");
+    controller.abort();
+
+    // A dropped signal shows up as a run that never ends, so the outcome is
+    // read against a deadline of its own rather than the engine's timeout: a
+    // case that only fails by timing out says nothing about the signal.
+    let deadline: ReturnType<typeof setTimeout> | undefined;
+    const outcome = await Promise.race([
+      pending.then(
+        () => "resolved",
+        (cause: unknown) => String((cause as { reason?: string }).reason),
+      ),
+      new Promise<string>(resolve => {
+        deadline = setTimeout(() => resolve("still running after abort"), 5_000);
+      }),
+    ]);
+    clearTimeout(deadline);
+
+    expect(outcome).toBe("cancelled");
     expect(newWorkDirs(root, before)).toEqual([]);
   }, 30_000);
 });

@@ -8,6 +8,7 @@ import {
   composeAssetsVersionSupported,
   composeImagePaths,
   composeSvgPaths,
+  MAX_COMPOSE_ASSET_PLACEMENTS,
   MAX_IMAGE_ASSETS,
   requireComposeAssets,
 } from "../src/assets.js";
@@ -156,6 +157,43 @@ describe("compose asset pairing", () => {
     expect(placements.map(placement => placement.path)).toEqual(["a/photo.png", "b/photo.png"]);
     expect(placements.every(placement => placement.asset.name === "photo.png")).toBe(true);
   });
+
+  it("refuses two staged paths that differ only by letter case, in a file or a directory", () => {
+    expect(() => composeAssetPlacements(specWith("Photo.png", "photo.png"), [upload("Photo.png"), upload("photo.png")]))
+      .toThrow(/"Photo\.png", which differs only by letter case/);
+    expect(() => composeAssetPlacements(specWith("A/photo.png", "a/photo.png"), [upload("photo.png")]))
+      .toThrow(/"A\/photo\.png", which differs only by letter case/);
+  });
+
+  it("refuses a path that would land on the staged spec file, or both a file and a directory", () => {
+    expect(() => composeAssetPlacements(specWith("spec.json/photo.png"), [upload("photo.png")]))
+      .toThrow(/staged spec file "spec\.json"/);
+    expect(() => composeAssetPlacements(specWith("assets/photo.png", "assets/photo.png/nested.png"), [upload("photo.png"), upload("nested.png")]))
+      .toThrow(/staged below "assets\/photo\.png"/);
+  });
+
+  it("bounds how many paths one document may name", () => {
+    // The fixture is written against the number, not against the constant: a
+    // case that built `MAX_COMPOSE_ASSET_PLACEMENTS + 1` paths would move with
+    // the bound and pass whatever it became.
+    expect(MAX_COMPOSE_ASSET_PLACEMENTS).toBe(64);
+    const paths = Array.from({ length: 65 }, (_, index) => `d${index}/photo.png`);
+    expect(() => composeAssetPlacements(specWith(...paths), [upload("photo.png")]))
+      .toThrow(/more than the 64 allowed/);
+    expect(composeAssetPlacements(specWith(...paths.slice(0, 64)), [upload("photo.png")])).toHaveLength(64);
+  });
+
+  it("bounds the bytes staging copies, which one bounded upload can repeat at every path", () => {
+    const big = new Uint8Array(10 * 1024 * 1024);
+    big.set(PNG);
+    const nine = Array.from({ length: 9 }, (_, index) => `d${index}/big.png`);
+    // Nine placements are inside the count bound and the upload is inside its
+    // own byte bound, so only the staged-byte budget can refuse this.
+    expect(() => composeAssetPlacements(specWith(...nine), [{ name: "big.png", data: big }]))
+      .toThrow(new RegExp(`would stage ${9 * 10 * 1024 * 1024} bytes of images, more than the`));
+    expect(composeAssetPlacements(specWith("d0/big.png", "d1/big.png"), [{ name: "big.png", data: big }]))
+      .toHaveLength(2);
+  });
 });
 
 describe("the compose assets version floor", () => {
@@ -302,7 +340,7 @@ describe("the Tauri compose transport", () => {
     args?: Record<string, unknown>;
   }
 
-  function bridge(capabilities: unknown) {
+  function bridge(capabilities: unknown, options?: { workspaceRoot?: string }) {
     const calls: Call[] = [];
     const invoke: TauriInvoke = <T>(cmd: string, args?: Record<string, unknown>): Promise<T> => {
       calls.push(args === undefined ? { cmd } : { cmd, args });
@@ -312,7 +350,7 @@ describe("the Tauri compose transport", () => {
       }
       return Promise.reject(new Error(`unexpected command: ${cmd}`));
     };
-    return { engine: createTauriEngine(invoke), calls };
+    return { engine: createTauriEngine(invoke, options), calls };
   }
 
   const modern = { version: "2.7.0", editable: true, formats: ["hwpx"], composeAssets: "v1" };
@@ -352,6 +390,21 @@ describe("the Tauri compose transport", () => {
     expect((await bridge(modern).engine.capabilities()).composeAssets).toBe("v1");
     expect((await bridge({ version: "2.7.0", editable: true, formats: ["hwpx"] }).engine.capabilities()))
       .not.toHaveProperty("composeAssets");
+  });
+
+  it("sends the configured workspace root on both compose shapes, uploads included", async () => {
+    const { engine, calls } = bridge(modern, { workspaceRoot: "/workspace" });
+    await engine.compose(SPEC as unknown as DocumentSpecV2, "composed.hwpx");
+    await engine.compose(SPEC as unknown as DocumentSpecV2, "composed.hwpx", { assets: [upload("photo.png")] });
+    expect(calls[0]!.args).toEqual({ spec: SPEC, name: "composed.hwpx", workspaceRoot: "/workspace" });
+    // The same host resolves the uploads below the root it resolved the spec
+    // against, so the capability branch must not build its arguments afresh.
+    expect(calls[2]!.args).toEqual({
+      spec: SPEC,
+      name: "composed.hwpx",
+      workspaceRoot: "/workspace",
+      assets: [{ name: "photo.png", dataBase64: base64.encode(PNG) }],
+    });
   });
 });
 
