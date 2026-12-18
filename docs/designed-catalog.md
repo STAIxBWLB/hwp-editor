@@ -116,10 +116,80 @@ faces and no issues. Its SHA-256 was
 `15945b87c895c263af8c6bbe39da85a57c13a427375b10454a881e4b9d125967`.
 The full matching-font run remains outstanding.
 
-Native Hangul open, cell edit, save and reopen remain unverified, as do
-a packaged desktop application and a physical Korean input method. For
-application evidence, record the version, fonts, original hash, edited
-cell, saved copy hash, reopened value and page count separately.
+A packaged desktop application and a physical Korean input method remain
+unverified. Native Hangul open, cell edit, save and reopen are recorded
+below for 25 of the 29 blanks. For further application evidence, record
+the version, fonts, original hash, edited cell, saved copy hash, reopened
+value and page count separately.
+
+### Native Hangul evidence
+
+The run used Hancom Office HWP for Mac 12.30.0, build 6589, on macOS
+27.2.1. Each blank was copied out of the repository, and the copy matched
+its manifest hash before the application opened it. Four blanks declare
+함초롬돋움 and 맑은 고딕 (`dispatch`, `notice`, `request`, `response`). The
+others declare 함초롬돋움 and 함초롬바탕. The application showed the
+declared face name at the edited cell. The run did not check which font
+file drew the glyphs.
+
+In each copy, one slot cell of the first table received the text
+`한글 확인 2026-12-19`. In `minutes` the text was
+`2026-12-19 14:00, 3층 회의실`. The application's own save command then
+wrote the copy. On readback with released `ahwp` 2.7.0, every saved copy
+passed validation with no errors or warnings. Exactly one cell differed
+from the original, and it held the entered text. In `payment` the text
+wrapped onto two lines inside its narrow cell.
+
+After a quit, a new application process opened each saved copy. A
+screenshot of every reopened document showed the entered text in the
+edited cell. The status bar reported that cell's address and one page.
+Reopening left the file hash unchanged.
+
+| Form | Edited cell | Saved copy SHA-256 |
+| --- | --- | --- |
+| `agenda` | B2 | `1da31803968a3338fe8023bb7eb239fcb4dde97592bea65c289a515343a64168` |
+| `agreement` | B2 | `87a349e8c409fb8dc84aeddf04da26eb62873fd9f281e0c3961f56f20d081370` |
+| `approval` | B2 | `e81c1c926a22b7d86c6f78074a7386ba7ff5fc5dfb4c89580e275bca59a30709` |
+| `change` | B2 | `c58337c4c130fba380abc6aee319739696072fabdb1fe7f6758ebd96f65e9205` |
+| `dispatch` | B2 | `c8193fe5e871413ef4b67354b9b5c30811d2f38eafbc58de8c8156838a132634` |
+| `evaluation` | B3 | `ca920f04caad0aa8a191d9bef8829aa666662ae1258591fb941c560bfd6a641a` |
+| `eventplan` | B3 | `f8eb68421211c7d1dfb0e735ffba3ca3a749b8efbc255cfd7c2e61db2ebc5a9c` |
+| `eventreport` | B3 | `328c012e22dde423854796212d05d41736233f205c39f4e3a5c76b5586b7373f` |
+| `interim` | B2 | `97fc9e8efaa8dc650d147ea2be2bd2094fbb3b9152bfd89e72cbdf3c79cfa268` |
+| `internal` | B2 | `7eee3e3fca0e051ede79b72e51599d73dcced597823f5fea510130a732347a15` |
+| `labnote` | B2 | `e7c4b4435e231c95bb8fadae072092df78bc2457118759e27f722e55e2b7585b` |
+| `minutes` | B2 | `898bf695f14e2165420ee98cf1190f2d50412d819eaf89023239a715203f6b5a` |
+| `monthly` | B2 | `b7165f24e2dc35ecd86de9a2172421d4569a8d75f5a10042c53c75e4c917c3c4` |
+| `mouproposal` | B2 | `3d13a70478768f9769b5637986eef4e64f367316675359796655f6eb3fb02198` |
+| `notice` | B2 | `c4c0ba6ab0ab22ce7428cf012e81c53b27f889fad5d5ab3eb2fcfb6680fa3fdf` |
+| `operation` | B2 | `7f6066a8a04879992e37ef8e516648da104fa40a59ca9cd4d17951508d3bf235` |
+| `payment` | B2 | `6842e99cd53da3058d6ef99b2878ccae797a7f931aacadcea203da19ca6b86f3` |
+| `press` | B2 | `ff8e5df750c441678075df9905346ff25a2a4b08c891c7199da22ed4965def8c` |
+| `proposal` | B2 | `c12d8e6cec25ea806f02ef6e8d9e660c5018cf454b86e35dabaaf6f3c8282946` |
+| `purchase` | B2 | `a16c94acda9a6491d7016c68ec270b114c90c2f258a775e8fe329e5fc4b8bf03` |
+| `quarterly` | B2 | `2e393a8f993f6e824c3a0d2bb82fc19d401de3d611ac8c3ba62d5debe1c89105` |
+| `request` | B2 | `040a6360c00de6277581b30b3843bd1ff620553e2fc70dff7a26bd0ebffe2ca2` |
+| `response` | B2 | `0ea7bde8af6691989f64259744317747a346fc1a3c4ad772f36494769af9efd1` |
+| `review` | B2 | `e6f0895304090527a3639757c2486c9b613373f2b127396467b858424fa176d1` |
+| `specification` | B2 | `331d519b5586f09b8a237ea3fecf4e872b5a53c9ab5ffcff8b3032a157bfab48` |
+
+These limits apply:
+
+- **Input**. Keyboard events and one clipboard paste (`minutes`) went to
+  a background window. No physical Korean input method took part.
+- **Save**. The plain save command overwrote the working copy. The Save
+  As dialog was not exercised.
+- **Coverage**. `travel` was edited, saved and read back the same way but
+  not reopened. `tripreport`, `weekly` and `worknote` were not run. The
+  29 samples and the designed files were not run.
+- **Saved copies**. Hangul writes the author's name into each saved file,
+  so the saved copies and screenshots stay out of the repository. The
+  hashes above identify the copies from this run only, because they
+  depend on that metadata and on the save time.
+- **Temporary folder**. During this run, each quit of the application
+  coincided with the removal of other programs' entries from the user's
+  temporary folder. The cause was not isolated. Repeat the run only while
+  no other job depends on that folder.
 
 ## Repeat the checks
 
