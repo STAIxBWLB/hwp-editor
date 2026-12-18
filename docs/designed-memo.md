@@ -106,7 +106,10 @@ After `pnpm build`, use Node 24 from the repository root in a disposable
 checkout. Point `HWP_FONT_DIR` at the matching licensed fonts for the
 file checks. Put released 2.7.0 on PATH.
 
+The following block stops at the first failed command and returns a nonzero exit status.
+
 ```sh
+sh -eu <<'CHECK'
 node --input-type=module <<EOF
 import { writeFileSync } from "node:fs";
 import { memoDraft, resolveDraft } from "./packages/react/src/memo-draft.ts";
@@ -128,6 +131,7 @@ for sample in 60 55 0 chart; do
   ahwp cat "$file" --format json > "readback-$sample.json"
   ahwp render "$file" --dpi 96 -o "page-$sample.png" --report "report-$sample.json" --layout-json "layout-$sample.json"
 done
+CHECK
 ```
 
 Run the host and browser tests separately, with Chromium installed.
