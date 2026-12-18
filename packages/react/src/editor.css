@@ -796,7 +796,7 @@
 .hwped-memo-pair-buttons button { padding: 3px 8px; font-size: 16px; }
 .hwped-memo-status { margin-left: auto; color: var(--hwped-muted); }
 .hwped-memo-status[data-status="ready"] { color: var(--hwped-success); }
-.hwped-memo-status:is([data-status="failure"],[data-status="fix"]),
+.hwped-memo-status:is([data-status="failure"],[data-status="previewFailed"],[data-status="fix"]),
 .hwped-memo-field small { color: var(--hwped-error); }
 .hwped-memo-notice {
   justify-content: center;
