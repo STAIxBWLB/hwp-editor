@@ -692,7 +692,11 @@ describeReal("compose assets and render diagnostics (released binary)", () => {
       dpi: 96.000001,
     });
 
+    // A single selected page keeps the -o name, so this is the branch where
+    // the page number comes from the request; 2.7.0 writes `page.png` here and
+    // its report names page 1, so the check still passes on released output.
     expect(diagnostics.pages).toHaveLength(1);
+    expect(diagnostics.pages[0]?.page).toBe(1);
     expect(diagnostics.pages[0]?.dpi).toBe(96.000001);
     expect(diagnostics.report.dpi).toBe(96);
   }, 60_000);
@@ -950,6 +954,27 @@ describe("render diagnostics consistency (fake binary)", () => {
       png: { files: ["page-1.png"], report: { ...REPORT, selected_pages: [1, 2], total_pages: 2 } },
     });
     await expect(createCliEngine({ bin }).renderDiagnostics(DOC, { format: "png" }))
+      .rejects.toMatchObject({
+        reason: "failed",
+        message: expect.stringMatching(/names page 2, which the host returned no image for; .*render-report-v1/),
+      });
+  }, 20_000);
+
+  it("reads the page of an unnumbered output from the request, not from the report", async () => {
+    // 2.7.0 keeps the -o name for a single selected page, so `page.png` has no
+    // number of its own. Taken from the report, that number agreed with the
+    // report by construction and the agreement check had nothing to compare;
+    // the request's page is the independent number.
+    const agreeing = renderBin({
+      png: { files: ["page.png"], report: { ...REPORT, selected_pages: [1], total_pages: 1 } },
+    });
+    const diagnostics = await createCliEngine({ bin: agreeing }).renderDiagnostics(DOC, { format: "png", pages: "1" });
+    expect(diagnostics.pages.map((image) => image.page)).toEqual([1]);
+
+    const disagreeing = renderBin({
+      png: { files: ["page.png"], report: { ...REPORT, selected_pages: [2], total_pages: 2 } },
+    });
+    await expect(createCliEngine({ bin: disagreeing }).renderDiagnostics(DOC, { format: "png", pages: "1" }))
       .rejects.toMatchObject({
         reason: "failed",
         message: expect.stringMatching(/names page 2, which the host returned no image for; .*render-report-v1/),

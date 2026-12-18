@@ -1551,7 +1551,8 @@ export function createCliEngine(opts: CliEngineOptions = {}): CliEngine {
           "--report", reportPath, "--layout-json", layoutPath,
         ], timeoutMs, opts.locale, call?.signal);
         // Multi-page renders land as page-<n>.<ext>; a single selected page
-        // keeps the exact -o name. The report's selected_pages pins numbers.
+        // keeps the exact -o name, so its number comes from the request.
+        // The report's selected_pages pins numbers only for the rest.
         const filePattern = new RegExp(`^page-(\\d+)\\.${format}$`);
         const files = (await readdir(dir))
           .filter((f) => f === `page.${format}` || filePattern.test(f))
@@ -1571,10 +1572,15 @@ export function createCliEngine(opts: CliEngineOptions = {}): CliEngine {
           const file = files[i]!;
           const data = new Uint8Array(await readFile(path.join(dir, file)));
           const suffix = file.match(/^page-(\d+)\./);
+          // A numbered file carries its own page. An unnumbered one belongs to
+          // the page the request selected, read before the report on purpose:
+          // `renderDiagnosticsFrom` compares the report against these numbers,
+          // so a number taken from the report would leave it checking the
+          // report against itself.
           const page =
             suffix !== null
               ? Number(suffix[1])
-              : (selected?.[i] ?? parseSinglePage(options.pages) ?? i + 1);
+              : (parseSinglePage(options.pages) ?? selected?.[i] ?? i + 1);
           const size =
             format === "png"
               ? pngSize(data)

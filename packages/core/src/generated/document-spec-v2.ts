@@ -7,7 +7,7 @@
 export type Blocks = (Paragraph | Table | BlockImage | BlockEquation | BlockField | Break)[]
 export type VisualDimension = number
 /**
- * Relative path containing only normal path components, at most 4096 Unicode scalars and 4096 UTF-8 bytes. Absolute paths, dot components, and over-byte-limit paths are rejected by the runtime containment gate.
+ * Relative path containing only normal path components, at most 4096 Unicode scalars and 4096 UTF-8 bytes, and no component over 255 UTF-8 bytes. The per-component bound is the portable one: NTFS counts a name in 255 UTF-16 code units, so a non-ASCII component it accepts can exceed 255 UTF-8 bytes and is refused here, which keeps one path valid on every supported host. Absolute paths, dot components, and over-limit paths are rejected by the runtime containment gate.
  */
 export type AssetPath = string
 

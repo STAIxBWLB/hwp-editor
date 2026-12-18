@@ -159,6 +159,11 @@ const MAX_ASSET_PATH_BYTES = 4096;
  * bytes. A whole path inside the bound above can still hold one component the
  * filesystem refuses, and staging then fails with ENAMETOOLONG: an internal
  * failure instead of a refusal the caller can act on.
+ *
+ * The byte unit is the portable one, and the resulting narrowing is deliberate:
+ * NTFS counts a name in 255 UTF-16 code units, so a non-ASCII component it
+ * accepts can exceed 255 UTF-8 bytes. A spec is host-independent, so the bound
+ * is the strictest host's and is stated in the asset-path schema.
  */
 const MAX_ASSET_COMPONENT_BYTES = 255;
 
