@@ -52,7 +52,7 @@ export function resolveRecipe(
   input: Recipe, data: MemoData, palette: DocumentPalette, availableFonts?: readonly string[],
 ): ResolvedRecipe {
   const theme = deriveTheme(palette);
-  const { recipe, declarations } = readRecipe(input, theme);
+  const { recipe, declarations, warnings: recipeWarnings } = readRecipe(input, theme);
   const derived = deriveMemo(data, theme);
   const { sections, targets, objectIds, unavailable } = expand(recipe, data, derived);
   const visuals = recipe.visuals?.map((visual, index): Visual => {
@@ -81,6 +81,9 @@ export function resolveRecipe(
   }
   return {
     spec, derived, objectIds, unavailable,
-    warnings: [...derived.warnings, ...theme.warnings, ...styleWarnings(declarations.styles ?? {}, availableFonts)],
+    warnings: [
+      ...recipeWarnings, ...derived.warnings, ...theme.warnings,
+      ...styleWarnings(declarations.styles ?? {}, availableFonts),
+    ],
   };
 }

@@ -33,15 +33,21 @@ export interface MemoData extends Partial<Record<typeof proseFields[number], str
 
 export type MemoWarning =
   | { code: "zero_total"; field: "budget" }
-  | { code: "total_mismatch"; field: "suppliedTotal"; supplied: number; computed: number };
+  | { code: "total_mismatch"; field: "suppliedTotal"; supplied: number; computed: number }
+  | { code: "visual_on_strip_heading"; field: string };
 
 export const MAX_REPETITIONS = 256;
 
 /** Compare totals at the same precision used to print them. Keep the underlying amounts unrounded. */
 export const memoDecimal = new Intl.NumberFormat("en-US", { maximumFractionDigits: 12 });
 
-function number(value: unknown, field: string, min = 0, max = Number.MAX_VALUE): asserts value is number {
+/**
+ * A checked data number, returned normalised: a `-0` read from JSON is not below
+ * zero, so the bound passes it while every formatter prints "-0".
+ */
+function number(value: unknown, field: string, min = 0, max = Number.MAX_VALUE): number {
   bounded(value, field, min, max, "recipe_data");
+  return value === 0 ? 0 : value;
 }
 
 function checkItem(item: BudgetItem | MemoTask, field: string, seen: Set<string>, keys: string[]) {
@@ -66,19 +72,18 @@ export function deriveMemo(data: MemoData, theme: DocumentTheme) {
     const field = `budget[${i}]`;
     checkItem(item, field, ids, ["quantity", "unitPrice", "unit"]);
     label(item.unit, field + ".unit", "recipe_data");
-    number(item.quantity, field + ".quantity");
-    number(item.unitPrice, field + ".unitPrice");
-    const amount = item.quantity * item.unitPrice;
-    number(amount, field + ".amount");
+    const quantity = number(item.quantity, field + ".quantity");
+    const unitPrice = number(item.unitPrice, field + ".unitPrice");
+    const amount = number(quantity * unitPrice, field + ".amount");
     total += amount;
     number(total, "budget.total");
-    return { ...item, amount, color: categoryColor(theme, item.category) };
+    return { ...item, quantity, unitPrice, amount, color: categoryColor(theme, item.category) };
   });
   if (total === 0) warnings.push({ code: "zero_total", field: "budget" });
   if (data.suppliedTotal !== undefined) {
-    number(data.suppliedTotal, "suppliedTotal");
-    if (data.suppliedTotal !== total && memoDecimal.format(data.suppliedTotal) !== memoDecimal.format(total)) {
-      warnings.push({ code: "total_mismatch", field: "suppliedTotal", supplied: data.suppliedTotal, computed: total });
+    const supplied = number(data.suppliedTotal, "suppliedTotal");
+    if (supplied !== total && memoDecimal.format(supplied) !== memoDecimal.format(total)) {
+      warnings.push({ code: "total_mismatch", field: "suppliedTotal", supplied, computed: total });
     }
   }
   const budget = amounts.map(item => ({ ...item, share: total === 0 ? null : item.amount / total }));
@@ -105,11 +110,15 @@ export function deriveMemo(data: MemoData, theme: DocumentTheme) {
   const c = data.comparison;
   if (c !== undefined) {
     record(c, "comparison", ["before", "after", "beforePercent", "afterPercent"], "recipe_data");
-    for (const key of ["before", "after"] as const) number(c[key], "comparison." + key, -Number.MAX_VALUE);
-    for (const key of ["beforePercent", "afterPercent"] as const) number(c[key], "comparison." + key, 0, 100);
-    const absoluteChange = c.after - c.before;
-    number(absoluteChange, "comparison.absoluteChange", -Number.MAX_VALUE);
-    comparison = { ...c, absoluteChange, percentagePointChange: c.afterPercent - c.beforePercent };
+    const before = number(c.before, "comparison.before", -Number.MAX_VALUE);
+    const after = number(c.after, "comparison.after", -Number.MAX_VALUE);
+    const beforePercent = number(c.beforePercent, "comparison.beforePercent", 0, 100);
+    const afterPercent = number(c.afterPercent, "comparison.afterPercent", 0, 100);
+    const absoluteChange = number(after - before, "comparison.absoluteChange", -Number.MAX_VALUE);
+    comparison = {
+      before, after, beforePercent, afterPercent, absoluteChange,
+      percentagePointChange: afterPercent - beforePercent,
+    };
   }
   return { budget, total, series, tasks, comparison, warnings };
 }

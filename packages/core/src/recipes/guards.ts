@@ -35,11 +35,18 @@ export function record(
   }
 }
 
+/**
+ * An array of at most `max` entries, refused with the caller's `code`.
+ *
+ * The code is the caller's on every branch, including the limit: a recipe
+ * definition over its allowance is `recipe_limit`, while a memo whose budget
+ * runs past 256 rows is a data mistake and has to route to the data form.
+ */
 export function array(
   value: unknown, field: string, max: number, code: RecipeErrorCode = "recipe_invalid",
 ): asserts value is unknown[] {
   if (!Array.isArray(value)) refuse(code, field, "expected an array", "Supply an ordered JSON array");
-  if (value.length > max) refuse("recipe_limit", field, `${value.length} entries exceed the limit of ${max}`, "Remove excess entries");
+  if (value.length > max) refuse(code, field, `${value.length} entries exceed the limit of ${max}`, "Remove excess entries");
   for (let i = 0; i < value.length; i++) {
     if (!Object.hasOwn(value, i)) refuse(code, `${field}[${i}]`, "missing array element", "Fill the gap or remove the empty slot");
   }
@@ -74,7 +81,12 @@ export function identifier(
     refuse(code, field, "invalid identifier",
       "Use 1 to 64 ASCII letters, digits, underscores or hyphens, starting with a letter");
   }
-  if (seen?.has(value)) refuse("recipe_duplicate", field, `duplicate id ${value}`, "Choose an unused id");
+  if (seen?.has(value)) {
+    // A collision between ids the memo carries is a data mistake; one between
+    // ids the definition itself declares keeps `recipe_duplicate`.
+    refuse(code === "recipe_data" ? "recipe_data" : "recipe_duplicate", field,
+      `duplicate id ${value}`, "Choose an unused id");
+  }
   seen?.add(value);
 }
 

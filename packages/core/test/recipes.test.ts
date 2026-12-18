@@ -153,6 +153,36 @@ describe("actionable recipe errors", () => {
     expect(matchesSpec(resolveRecipe(recipe, sample(), navy).spec)).toBe(true);
   });
 
+  it("warns instead of refusing when a visual lands on a numbered section strip heading", () => {
+    const recipe = minimal();
+    recipe.sectionStrips = true;
+    recipe.sections[0]!.parts = [{ id: "strip", type: "paragraph", content: { text: "1. Overview", style: "개요 3" } }];
+    recipe.assets = ["photo.png"];
+    recipe.visuals = [{ id: "photo", target: "strip", asset: "photo.png", alt: "Team", width_mm: 12, height_mm: 9 }];
+    const warned = { code: "visual_on_strip_heading", field: "visuals[0].target" };
+    expect(resolveRecipe(recipe, sample(), navy).warnings).toContainEqual(warned);
+    // Without section strips the engine draws no strip, so the same visual is silent.
+    delete recipe.sectionStrips;
+    expect(resolveRecipe(recipe, sample(), navy).warnings).not.toContainEqual(warned);
+    // A repeated heading is addressed as partId:itemId, and the part is what carries the strip.
+    recipe.sectionStrips = true;
+    recipe.sections[0]!.parts = [{ id: "strip", type: "paragraph", repeat: "tasks", content: { field: "label", style: "개요 3" } }];
+    recipe.visuals[0]!.target = "strip:setup";
+    expect(resolveRecipe(recipe, sample(), navy).warnings).toContainEqual(warned);
+  });
+
+  it("normalises a negative zero read from JSON before any formatter prints it", () => {
+    const data: MemoData = JSON.parse(JSON.stringify(sample()));
+    data.budget[0]!.quantity = JSON.parse("-0");
+    data.budget[0]!.unitPrice = JSON.parse("-0");
+    const derived = deriveMemo(data, theme);
+    // `toBe` compares with Object.is, so a surviving -0 fails here.
+    expect(derived.budget[0]!.quantity).toBe(0);
+    expect(derived.budget[0]!.unitPrice).toBe(0);
+    expect(derived.budget[0]!.amount).toBe(0);
+    expect(JSON.stringify(resolveRecipe(MEMO_RECIPE, data, navy).spec)).not.toContain("-0");
+  });
+
   it("ignores rounding noise but flags a difference visible in the memo", () => {
     const data = sample();
     for (const item of data.budget) {
@@ -272,9 +302,17 @@ describe("declarative recipe validation", () => {
     const style = { name: "Highlight", bold: true, color: "$accent" };
     expect(validateRecipe({ ...minimal(), styles: [style, { color: "$accent", bold: true, name: "Highlight" }] }).styles).toHaveLength(2);
     refuses(() => validateRecipe({ ...minimal(), styles: [style, { ...style, bold: false }] }), "recipe_duplicate");
-    const data = sample();
-    data.budget[1]!.id = data.budget[0]!.id;
-    refuses(() => deriveMemo(data, theme), "recipe_duplicate");
+  });
+
+  it("routes a duplicated data id to the data form, across both item arrays", () => {
+    const budget = sample();
+    budget.budget[1]!.id = budget.budget[0]!.id;
+    refuses(() => deriveMemo(budget, theme), "recipe_data", "budget[1].id");
+    // One id set spans both arrays, and either collision is the caller's data.
+    const tasks = sample();
+    tasks.tasks[0]!.id = tasks.budget[0]!.id;
+    refuses(() => deriveMemo(tasks, theme), "recipe_data", "tasks[0].id");
+    refuses(() => resolveRecipe(MEMO_RECIPE, tasks, navy), "recipe_data", "tasks[0].id");
   });
 
   it("refuses unknown colour tokens, inherited properties and dangling style references", () => {
@@ -349,7 +387,8 @@ describe("expanded document", () => {
   it("bounds repetition, declarations and uploaded image count", () => {
     const data = sample();
     data.tasks = Array(MAX_REPETITIONS + 1).fill(data.tasks[0]);
-    refuses(() => deriveMemo(data, theme), "recipe_limit", "tasks");
+    // A memo that runs past the repetition bound is a data mistake, not a recipe one.
+    refuses(() => deriveMemo(data, theme), "recipe_data", "tasks");
     refuses(() => validateRecipe({ ...minimal(), styles: Array(RECIPE_LIMITS.styles + 1).fill({}) }), "recipe_limit", "styles");
     refuses(() => validateRecipe({ ...minimal(), assets: Array(RECIPE_LIMITS.assets + 1).fill("a.png") }), "recipe_limit", "assets");
   });

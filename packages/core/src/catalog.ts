@@ -267,6 +267,18 @@ const SHA256 = /^[0-9a-f]{64}$/u;
  */
 const ASSET_PATH = /^catalog\/forms\/([a-z][a-z0-9]*(?:-[a-z0-9]+)*)-(sample|blank)\.hwpx$/u;
 
+/**
+ * The cell addresses an HWPX table can hold, which is the engine's own bound:
+ * `components.ts` caps each axis of one table at `MAX_ITEMS` (65535) and counts
+ * table rows physically, header row included. A manifest data row is 1-based
+ * and sits one below its own 0-based `rowAddr` (which counts the header), so
+ * the last data row is 65534, while the last column is 65535 itself, its
+ * `colAddr` being one less. This module imports nothing, so the numbers are
+ * restated here rather than read from `components.ts`.
+ */
+const MAX_ROW = 65534;
+const MAX_COLUMN = 65535;
+
 function asObject(raw: unknown, source: string, field: string): Record<string, unknown> {
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
     refuse("catalog_invalid", source, field, "expected an object", typeof raw);
@@ -301,7 +313,8 @@ function showValue(raw: unknown): string {
 
 /**
  * A positive integer: what rank, page count, revision, order and coordinates
- * are.
+ * are. `max` is the largest value the field can carry, named in the refusal so
+ * an operator reading it knows which address the engine cannot hold.
  *
  * `Number.isSafeInteger` rather than `Number.isInteger`, because the value
  * came through `JSON.parse`: from 2^53 up, two distinct literals parse to one
@@ -310,16 +323,17 @@ function showValue(raw: unknown): string {
  * count of `1e25` reads as an integer too. Both are refused rather than
  * carried into a comparison that silently holds for a neighbour.
  */
-function asPositiveInt(raw: unknown, source: string, field: string): number {
-  if (typeof raw !== "number" || !Number.isSafeInteger(raw) || raw < 1) {
-    refuse("catalog_invalid", source, field, "expected a positive integer", showValue(raw));
+function asPositiveInt(raw: unknown, source: string, field: string, max = Number.MAX_SAFE_INTEGER): number {
+  if (typeof raw !== "number" || !Number.isSafeInteger(raw) || raw < 1 || raw > max) {
+    const range = max === Number.MAX_SAFE_INTEGER ? "expected a positive integer" : `expected a positive integer of at most ${max}`;
+    refuse("catalog_invalid", source, field, range, showValue(raw));
   }
   return raw;
 }
 
-function asIndex(raw: unknown, source: string, field: string): number | null {
+function asIndex(raw: unknown, source: string, field: string, max: number): number | null {
   if (raw === null) return null;
-  return asPositiveInt(raw, source, field);
+  return asPositiveInt(raw, source, field, max);
 }
 
 /**
@@ -354,8 +368,8 @@ function readField(raw: unknown, entry: string, index: number): CatalogField {
   }
   const section = asString(item["section"], entry, `${field}.section`);
   const slot = asString(item["slot"], entry, `${field}.slot`);
-  const row = asIndex(item["row"], entry, `${field}.row`);
-  const column = asIndex(item["column"], entry, `${field}.column`);
+  const row = asIndex(item["row"], entry, `${field}.row`, MAX_ROW);
+  const column = asIndex(item["column"], entry, `${field}.column`, MAX_COLUMN);
   if ((row === null) !== (column === null)) {
     // A cell has both coordinates; a paragraph has neither. Half a pair would
     // send a host looking for a table it cannot name.
@@ -442,6 +456,12 @@ function readEntry(raw: unknown, index: number, groupIds: ReadonlySet<string>): 
     };
     if (entry.assets.sample.path === entry.assets.blank.path) {
       refuse("catalog_invalid", id, "assets", "sample and blank must be different files");
+    }
+    // The two roles serve different purposes: one is a filled example and the
+    // other the blank a host fills. One file cannot be both.
+    if (entry.assets.sample.sha256 === entry.assets.blank.sha256) {
+      refuse("catalog_invalid", id, "assets", "sample and blank must carry different bytes",
+        entry.assets.sample.sha256);
     }
     const raw = asArray(item["fields"], id, "fields");
     if (raw.length === 0) {
@@ -713,15 +733,24 @@ export function checkCatalogFields(entry: CatalogEntry, slotNames: readonly stri
  * The lowercase hex SHA-256 of a file's bytes.
  *
  * Web Crypto on purpose: the same call works in a browser (`crypto.subtle`)
- * and in Node 18+, so a host verifies a downloaded asset against the manifest
- * without pulling in `node:crypto` or a bundler shim.
+ * and in the Node this repository supports (`>=22`, where `globalThis.crypto`
+ * is a plain global), so a host verifies a downloaded asset against the
+ * manifest without pulling in `node:crypto` or a bundler shim.
  */
 export async function catalogAssetSha256(bytes: ArrayBuffer | Uint8Array): Promise<string> {
+  // `crypto.subtle` is absent on a page served from an insecure context and on
+  // a runtime without Web Crypto, where the call below would throw a TypeError
+  // that names neither the cause nor a way out.
+  const subtle = globalThis.crypto?.subtle;
+  if (!subtle) {
+    throw new Error("catalog: assets: sha256: Web Crypto is unavailable, so no digest can be computed; " +
+      "serve the page from a secure context (HTTPS or localhost), or run Node 22 or later, then retry");
+  }
   // `digest` takes an `ArrayBuffer`-backed view only, and a caller's
   // `Uint8Array` may sit on a `SharedArrayBuffer`; one copy settles both.
   const copy = new Uint8Array(bytes.byteLength);
   copy.set(bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes));
-  const digest = await crypto.subtle.digest("SHA-256", copy);
+  const digest = await subtle.digest("SHA-256", copy);
   return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
 }
 

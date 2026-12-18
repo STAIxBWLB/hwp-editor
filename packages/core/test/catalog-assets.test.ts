@@ -1,8 +1,8 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, type ExecFileSyncOptionsWithStringEncoding } from "node:child_process";
 import { readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { inflateRawSync } from "node:zlib";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   type CatalogEntry,
   type CatalogManifest,
@@ -114,6 +114,37 @@ function meta(hpf: string, name: string): string | null {
 }
 
 /**
+ * A budget for one engine call. A version probe answers in milliseconds, so a
+ * slow one is a broken one; the scanning cases get the same bound their own
+ * `it` carries, so the child dies before the case does and the failure names the
+ * command instead of "test timed out".
+ */
+const PROBE_TIMEOUT = 10_000;
+const SLOTS_TIMEOUT = 120_000;
+const SCAN_TIMEOUT = 180_000;
+
+/**
+ * One engine invocation, under a timer that names what hung.
+ *
+ * `execFileSync` without a `timeout` waits forever, and two of these calls run
+ * at module load: a wedged engine would stall the whole file before a single
+ * case was collected, with nothing in the output saying which command was
+ * stuck. `SIGKILL` is explicit because a timeout on its own sends a signal the
+ * child may trap, and an engine that traps it would outlive the bound. The
+ * timeout is in the parameter type, so no call can be added without one.
+ */
+function run(bin: string, args: readonly string[], options: ExecFileSyncOptionsWithStringEncoding & { timeout: number }): string {
+  try {
+    return execFileSync(bin, args, { ...options, killSignal: "SIGKILL" });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ETIMEDOUT") {
+      throw new Error(`\`${bin} ${args.join(" ")}\` was killed after ${options.timeout} ms without finishing`);
+    }
+    throw error;
+  }
+}
+
+/**
  * Which binary the engine cases run against. The rule is `components.test.ts`'s
  * and `packages/server/test/helpers.ts`'s, restated because a package cannot
  * import another package's test helpers: `HWP_EDITOR_BIN` then `HWP_CLI`, each
@@ -138,7 +169,7 @@ function resolveTestBin(): string {
  */
 function probe(bin: string): { runs: boolean; absent: boolean } {
   try {
-    execFileSync(bin, ["--version"], { stdio: "ignore" });
+    run(bin, ["--version"], { stdio: "ignore", encoding: "utf8", timeout: PROBE_TIMEOUT });
     return { runs: true, absent: false };
   } catch (error) {
     return { runs: false, absent: (error as NodeJS.ErrnoException).code === "ENOENT" };
@@ -150,7 +181,7 @@ const BIN = resolveTestBin();
 /** What the engine answered to `--version`, or "" when no engine answered. */
 function engineReport(): string {
   try {
-    return execFileSync(BIN, ["--version"], { encoding: "utf8" });
+    return run(BIN, ["--version"], { encoding: "utf8", timeout: PROBE_TIMEOUT });
   } catch {
     return "";
   }
@@ -221,6 +252,29 @@ if (GATE.version === null && GATE.fatal === null) {
   console.warn(`catalog-assets: skipping the engine cases, ${GATE.skip}`);
 }
 
+/**
+ * The runner's bound, proved with this process's own child: an engine that
+ * never answers must cost 500 ms and a sentence, not the suite's whole run.
+ */
+describe("engine runner", () => {
+  it("kills a command that outlives its bound and names the binary and the command", () => {
+    const hang = ["-e", "setTimeout(() => {}, 60_000)"];
+    let error: Error | undefined;
+    try {
+      run(process.execPath, hang, { encoding: "utf8", timeout: 500 });
+    } catch (thrown) {
+      error = thrown as Error;
+    }
+    expect(error).toBeInstanceOf(Error);
+    expect(error!.message).toContain(`\`${process.execPath} ${hang.join(" ")}\``);
+    expect(error!.message).toContain("500 ms");
+  });
+
+  it("returns what a command finished with inside its bound", () => {
+    expect(run(process.execPath, ["-e", "process.stdout.write('ok')"], { encoding: "utf8", timeout: PROBE_TIMEOUT })).toBe("ok");
+  });
+});
+
 describe("engine gate", () => {
   const runs = (report: string): boolean => engineGate(report, false).version !== null;
 
@@ -277,6 +331,24 @@ describe("engine gate", () => {
         if (value === undefined) delete process.env[name];
         else process.env[name] = value;
       }
+    }
+  });
+});
+
+/**
+ * A host without Web Crypto is a real deployment: a page served over plain HTTP
+ * in a LAN drops `crypto.subtle`, and the digest call then fails with a
+ * TypeError that names neither the cause nor a way out.
+ */
+describe("asset digest", () => {
+  it("names the cause and the remedy when Web Crypto is unavailable", async () => {
+    vi.stubGlobal("crypto", undefined);
+    try {
+      await expect(catalogAssetSha256(new Uint8Array([0]))).rejects.toThrow(
+        /Web Crypto is unavailable.*secure context.*Node 22 or later/u,
+      );
+    } finally {
+      vi.unstubAllGlobals();
     }
   });
 });
@@ -371,10 +443,10 @@ describe("catalogue assets", () => {
 describeEngine("catalogue blanks against the released engine", () => {
   it("discovers in each blank exactly the slots its entry maps", () => {
     for (const item of fixed()) {
-      const reported = JSON.parse(execFileSync(
+      const reported = JSON.parse(run(
         BIN,
         ["slots", file(item, "blank"), "--json"],
-        { encoding: "utf8" },
+        { encoding: "utf8", timeout: SLOTS_TIMEOUT },
       )) as { placeholders: { name: string; occurrences: number }[] };
       const names = reported.placeholders.map(found => found.name);
       expect(names).toHaveLength(item.fields!.length);
@@ -385,16 +457,20 @@ describeEngine("catalogue blanks against the released engine", () => {
       expect([...names].sort()).toEqual(item.fields!.map(field => field.slot).sort());
       expect(() => checkCatalogFields(item, names)).not.toThrow();
     }
-  }, 120_000);
+  }, SLOTS_TIMEOUT);
 
   it("passes validate and lint --strict on all 58 files", () => {
     let checked = 0;
     for (const item of fixed()) {
       for (const asset of ["sample", "blank"] as const) {
         const path = file(item, asset);
-        const validated = JSON.parse(execFileSync(BIN, ["validate", path, "--json"], { encoding: "utf8" })) as { errors: unknown[] };
+        const validated = JSON.parse(run(BIN, ["validate", path, "--json"], {
+          encoding: "utf8", timeout: SCAN_TIMEOUT,
+        })) as { errors: unknown[] };
         expect(validated.errors).toEqual([]);
-        const linted = JSON.parse(execFileSync(BIN, ["lint", path, "--strict", "--json"], { encoding: "utf8" })) as {
+        const linted = JSON.parse(run(BIN, ["lint", path, "--strict", "--json"], {
+          encoding: "utf8", timeout: SCAN_TIMEOUT,
+        })) as {
           contract: string;
           schema_version: string;
           summary: { error_count: number; warning_count: number };
@@ -411,5 +487,5 @@ describeEngine("catalogue blanks against the released engine", () => {
       }
     }
     expect(checked).toBe(58);
-  }, 180_000);
+  }, SCAN_TIMEOUT);
 });
