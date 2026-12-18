@@ -129,6 +129,7 @@ function Workspace(props: MemoEditorProps & { example: boolean }) {
   const resuming = useRef(false);
   const group = useRef<string | undefined>(undefined);
   const restore = useRef<Caret | null>(null);
+  const pressed = useRef<Caret | null>(null);
   const [restoring, setRestoring] = useState(0);
   const [focus, setFocus] = useState<Selection | Caret>({ part: "title" });
   const saved = useRef<Caret | null>(null);
@@ -181,14 +182,17 @@ function Workspace(props: MemoEditorProps & { example: boolean }) {
   // name, so an undo that changes the index remounts the focused control. The field names
   // its row by position, so the row is identified by the id the active frame holds there
   // and found again in the restored one; a frame without that row hands focus to the picker.
-  function restoredField(frame: Frame): Caret | null {
-    const el = document.activeElement;
+  function fieldCaret(el: Element | null = document.activeElement): Caret | null {
     if (!(el instanceof HTMLElement) || !fields.current?.contains(el)) return null;
     const field = el.dataset.field;
     if (!field) return null;
-    const start = el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement ? el.selectionStart ?? 0 : 0;
-    const end = el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement ? el.selectionEnd ?? 0 : 0;
-    if (part !== "tasks" && part !== "budget") return { field, start, end };
+    const control = el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement ? el : null;
+    return { field, start: control?.selectionStart ?? 0, end: control?.selectionEnd ?? 0 };
+  }
+  function restoredField(frame: Frame, from: Caret | null): Caret | null {
+    if (!from) return null;
+    const { field, start, end } = from;
+    if (part !== "tasks" && part !== "budget") return from;
     const id = draft[part][Number(field.slice(part.length + 1, field.indexOf("]")))]?.id;
     const index = id ? frame.draft[part].findIndex(item => item.id === id) : -1;
     return index < 0 ? null : { field: `${part}[${index}].${field.split(".").at(-1)}`, start, end };
@@ -197,7 +201,11 @@ function Workspace(props: MemoEditorProps & { example: boolean }) {
     group.current = undefined;
     const to = redo ? history.future[0] : history.past.at(-1);
     if (!to) return;
-    restore.current = restoredField(to);
+    // Chromium moves focus to the toolbar button on pointerdown, so the caret is read
+    // there; the keyboard path still reads the focused field at travel time.
+    const from = pressed.current ?? fieldCaret();
+    pressed.current = null;
+    restore.current = restoredField(to, from);
     setRestoring(n => n + 1);
     setHistory(redo ? { past: [...history.past, history.active], active: to, future: history.future.slice(1) } :
       { past: history.past.slice(0, -1), active: to, future: [history.active, ...history.future] });
@@ -305,8 +313,10 @@ function Workspace(props: MemoEditorProps & { example: boolean }) {
           ref={switcher} onClick={props.onChoose} disabled={accepting || ime}>{draft.data.title || t("memo.kind")} ▾</button>
         {props.example && <span className="hwped-memo-tag">{t("memo.example")}</span>}
         <div className="hwped-memo-pair-buttons">
-          <button type="button" className="hwped-btn" aria-label={t("memo.undo")} disabled={!history.past.length || ime} onClick={() => travel(false)}>↶</button>
-          <button type="button" className="hwped-btn" aria-label={t("memo.redo")} disabled={!history.future.length || ime} onClick={() => travel(true)}>↷</button>
+          <button type="button" className="hwped-btn" aria-label={t("memo.undo")} disabled={!history.past.length || ime}
+            onPointerDown={() => { pressed.current = fieldCaret(); }} onClick={() => travel(false)}>↶</button>
+          <button type="button" className="hwped-btn" aria-label={t("memo.redo")} disabled={!history.future.length || ime}
+            onPointerDown={() => { pressed.current = fieldCaret(); }} onClick={() => travel(true)}>↷</button>
         </div>
         <span className="hwped-memo-mode">{t("memo.edit")}</span>
         <span role="status" className="hwped-memo-status" data-status={status}>{t(`memo.${status}`)}</span>

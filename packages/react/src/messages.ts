@@ -525,7 +525,7 @@ export const en = {
   "memo.sections1": "Overview and targets",
   "memo.sections2": "Schedule and budget",
   "memo.failed": (p: { message: string }) => `Preview failed. Check the document and retry. ${p.message}`,
-  "memo.createFailed": (p: { message: string }) => `The document was not created. ${p.message} Fix that problem, then create it again.`,
+  "memo.createFailed": (p: { message: string }) => `The document was not created. ${p.message} Fix that problem, then retry the preview and create it again.`,
   "memo.renderIssue": (p: { issue: string; count: number }) => `Check the rendered pages for ${p.issue} (${p.count}).`,
 
   "compose.title": "Create a new document",
@@ -1494,7 +1494,7 @@ export const ko: MessageTable = {
   "memo.sections1": "보고 요지와 목표",
   "memo.sections2": "일정과 예산",
   "memo.failed": (p: { message: string }) => `미리보기에 실패했습니다. 문서를 확인하고 다시 시도하세요. ${p.message}`,
-  "memo.createFailed": (p: { message: string }) => `문서를 만들지 못했습니다. ${p.message} 문제를 해결한 뒤 다시 만드세요.`,
+  "memo.createFailed": (p: { message: string }) => `문서를 만들지 못했습니다. ${p.message} 문제를 해결한 뒤 미리보기를 다시 시도하고, 다시 만드세요.`,
   "memo.renderIssue": (p: { issue: string; count: number }) => `렌더 결과에서 ${p.issue} 항목 ${p.count}건을 확인하세요.`,
 
   "compose.title": "새 문서 만들기",
