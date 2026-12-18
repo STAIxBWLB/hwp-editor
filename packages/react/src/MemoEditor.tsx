@@ -129,7 +129,7 @@ function Workspace(props: MemoEditorProps & { example: boolean }) {
   const resuming = useRef(false);
   const group = useRef<string | undefined>(undefined);
   const restore = useRef<Caret | null>(null);
-  const pressed = useRef<Caret | null>(null);
+  const caret = useRef<Caret | null>(null);
   const [restoring, setRestoring] = useState(0);
   const [focus, setFocus] = useState<Selection | Caret>({ part: "title" });
   const saved = useRef<Caret | null>(null);
@@ -192,7 +192,10 @@ function Workspace(props: MemoEditorProps & { example: boolean }) {
   function restoredField(frame: Frame, from: Caret | null): Caret | null {
     if (!from) return null;
     const { field, start, end } = from;
+    // A caret taken in another part reads its index against the rows shown here, which
+    // can name a different row; only the part it came from remaps.
     if (part !== "tasks" && part !== "budget") return from;
+    if (!field.startsWith(part + "[")) return from;
     const id = draft[part][Number(field.slice(part.length + 1, field.indexOf("]")))]?.id;
     const index = id ? frame.draft[part].findIndex(item => item.id === id) : -1;
     return index < 0 ? null : { field: `${part}[${index}].${field.split(".").at(-1)}`, start, end };
@@ -200,11 +203,12 @@ function Workspace(props: MemoEditorProps & { example: boolean }) {
   function travel(redo: boolean) {
     group.current = undefined;
     const to = redo ? history.future[0] : history.past.at(-1);
+    // The caret is read from the focused field, or else from the one focus left behind:
+    // the toolbar button takes focus before its click, and a keyboard activation moves
+    // focus to it with no pointer event at all.
+    const from = fieldCaret() ?? caret.current;
+    caret.current = null;
     if (!to) return;
-    // Chromium moves focus to the toolbar button on pointerdown, so the caret is read
-    // there; the keyboard path still reads the focused field at travel time.
-    const from = pressed.current ?? fieldCaret();
-    pressed.current = null;
     restore.current = restoredField(to, from);
     setRestoring(n => n + 1);
     setHistory(redo ? { past: [...history.past, history.active], active: to, future: history.future.slice(1) } :
@@ -270,6 +274,9 @@ function Workspace(props: MemoEditorProps & { example: boolean }) {
   }, [focus, props.paused]);
   useLayoutEffect(() => {
     if (!restoring || props.paused) return;
+    // A control the restore removed may report its caret as focus falls to the body,
+    // and that caret indexes the frame that no longer exists.
+    caret.current = null;
     const target = restore.current;
     const control = target && Array.from(fields.current?.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("[data-field]") ?? [])
       .find(el => el.dataset.field === target.field);
@@ -314,9 +321,9 @@ function Workspace(props: MemoEditorProps & { example: boolean }) {
         {props.example && <span className="hwped-memo-tag">{t("memo.example")}</span>}
         <div className="hwped-memo-pair-buttons">
           <button type="button" className="hwped-btn" aria-label={t("memo.undo")} disabled={!history.past.length || ime}
-            onPointerDown={() => { pressed.current = fieldCaret(); }} onClick={() => travel(false)}>↶</button>
+            onClick={() => travel(false)}>↶</button>
           <button type="button" className="hwped-btn" aria-label={t("memo.redo")} disabled={!history.future.length || ime}
-            onPointerDown={() => { pressed.current = fieldCaret(); }} onClick={() => travel(true)}>↷</button>
+            onClick={() => travel(true)}>↷</button>
         </div>
         <span className="hwped-memo-mode">{t("memo.edit")}</span>
         <span role="status" className="hwped-memo-status" data-status={status}>{t(`memo.${status}`)}</span>
@@ -390,6 +397,10 @@ function Workspace(props: MemoEditorProps & { example: boolean }) {
                 onBlur={event => {
                   group.current = undefined;
                   const el = event.target;
+                  if (!(el instanceof HTMLElement) || !el.isConnected) return;
+                  const next = event.relatedTarget;
+                  if (!(next instanceof Node && fields.current?.contains(next)))
+                    caret.current = fieldCaret(el) ?? caret.current;
                   if (part === "budget" && el instanceof HTMLInputElement && el.dataset.field) {
                     saved.current = { field: el.dataset.field, start: el.selectionStart ?? 0, end: el.selectionEnd ?? 0 };
                   }
