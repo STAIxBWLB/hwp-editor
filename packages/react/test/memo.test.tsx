@@ -172,9 +172,8 @@ describe("isolated new document flow", () => {
     expect(moved).toHaveProperty("value", "55");
     moved.focus();
     moved.setSelectionRange(1, 1);
-    // Chromium focuses the button on pointerdown, before onClick calls travel.
+    // A click moves focus to the button before it dispatches click.
     const undo = button(en["memo.undo"]);
-    fireEvent.pointerDown(undo);
     undo.focus();
     fireEvent.click(undo);
     const restored = screen.getByLabelText(en["memo.quantity"]) as HTMLInputElement;
@@ -182,13 +181,34 @@ describe("isolated new document flow", () => {
     expect(restored.selectionStart).toBe(1);
     restored.setSelectionRange(1, 1);
     const redo = button(en["memo.redo"]);
-    fireEvent.pointerDown(redo);
     redo.focus();
     fireEvent.click(redo);
     const again = screen.getByLabelText(en["memo.quantity"]) as HTMLInputElement;
     expect(document.activeElement).toBe(again);
     expect(again).toHaveProperty("value", "55");
     expect(again.selectionStart).toBe(1);
+  });
+
+  it("keeps the caret when the keyboard activates the toolbar undo", async () => {
+    const { engine } = host();
+    render(<HwpEditor file={null} engine={engine} />);
+    await start();
+    pick("budget");
+    change(screen.getByLabelText(en["memo.quantity"]), "55");
+    fireEvent.click(button(en["memo.down"]));
+    const moved = screen.getByLabelText(en["memo.quantity"]) as HTMLInputElement;
+    expect(moved).toHaveProperty("value", "55");
+    moved.focus();
+    moved.setSelectionRange(1, 1);
+    // Tab moves focus to the button and Enter or Space activates it; no pointer event runs.
+    const undo = button(en["memo.undo"]);
+    undo.focus();
+    fireEvent.keyDown(undo, { key: "Enter" });
+    fireEvent.click(undo);
+    const restored = screen.getByLabelText(en["memo.quantity"]) as HTMLInputElement;
+    expect(restored).toHaveProperty("value", "55");
+    expect(document.activeElement).toBe(restored);
+    expect(restored.selectionStart).toBe(1);
   });
 
   it("returns to the part picker when the undone change removed the focused row", async () => {
@@ -201,6 +221,27 @@ describe("isolated new document flow", () => {
     expect(added).toHaveProperty("value", "");
     added.focus();
     fireEvent.keyDown(added, { key: "z", ctrlKey: true });
+    expect(document.activeElement).toBe(screen.getByLabelText(en["memo.part"]));
+  });
+
+  it("keeps a caret taken in another part out of the part now shown", async () => {
+    const { engine } = host();
+    render(<HwpEditor file={null} engine={engine} />);
+    await start();
+    pick("tasks");
+    change(screen.getByLabelText(en["memo.label"]), "Write");
+    const label = screen.getByLabelText(en["memo.label"]) as HTMLInputElement;
+    label.focus();
+    label.setSelectionRange(1, 1);
+    // Choosing a part takes the caret of the field focus left behind, and the part chosen
+    // then gets the first field of its own.
+    screen.getByLabelText(en["memo.part"]).focus();
+    pick("budget");
+    // The row picker carries no field of its own, so the caret taken in tasks is the one
+    // an undo restores, and tasks[0].label read as a budget index names a row that exists.
+    const row = screen.getByLabelText(en["memo.row"]);
+    row.focus();
+    fireEvent.keyDown(row, { key: "z", ctrlKey: true });
     expect(document.activeElement).toBe(screen.getByLabelText(en["memo.part"]));
   });
 
