@@ -177,10 +177,10 @@ const nextConfig: NextConfig = {
 ```
 
 The routes implement the `packages/core/src/protocol.ts` contract
-(`POST read/render/edit/validate`, `POST compose` as JSON,
-`GET capabilities`). Sessions (undo snapshots + cached inspections) default
-to an in-memory store with a private temp root; pass
-`sessions: false` to disable, or a custom `SessionStore`.
+(`POST read/render/edit/validate`, `POST compose` as JSON or as multipart when
+the spec carries uploaded images, `GET capabilities`). Sessions (undo snapshots
++ cached inspections) default to an in-memory store with a private temp root;
+pass `sessions: false` to disable, or a custom `SessionStore`.
 
 Errors are `ErrorResponse` JSON with mapped statuses: 400 bad request,
 422 edit failed, 503 binary unavailable, 504 timeout. A missing binary
