@@ -1,7 +1,7 @@
 import { useEffect, useInsertionEffect, useMemo, useRef, useState } from "react";
 import {
   renderDiagnosticsFrom, renderDiagnosticsVersionSupported,
-  type Capabilities, type DocumentHandle, type HwpEngine, type PageImage, type ResolvedRecipe,
+  type Capabilities, type ComposeResult, type DocumentHandle, type HwpEngine, type PageImage, type ResolvedRecipe,
 } from "@hwp-editor/core";
 import { useHwpEditorContext } from "./context.js";
 import type { TFunction } from "./messages.js";
@@ -29,10 +29,10 @@ async function checksum(data: Uint8Array, t: TFunction) {
   return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
 }
 
-// Also usable by the future catalogue entry. The engine gets independent byte copies so a
+// Shared by fixed forms and the memo. The engine gets independent byte copies so a
 // reference retained by a check cannot mutate the document after review.
 export async function reviewCandidate(
-  engine: HwpEngine, input: DocumentHandle, current: () => boolean, t: TFunction,
+  engine: HwpEngine, input: DocumentHandle, current: () => boolean, t: TFunction, expectedPages = 2,
 ): Promise<Candidate | null> {
   if (!engine.lint || !engine.renderDiagnostics) throw new Error(t("memo.requirements"));
   if (!input?.data?.length || !/\.hwpx$/i.test(input.name)) throw new Error(t("memo.invalidOutput"));
@@ -68,7 +68,7 @@ export async function reviewCandidate(
     }
   }
   if (!report.issue_log_complete) warnings.push(t("memo.logIncomplete"));
-  if (pages.length !== 2) warnings.push(t("memo.flow"));
+  if (pages.length !== expectedPages) warnings.push(t("memo.flow"));
   return { document, pages: ordered, warnings, hash };
 }
 
@@ -91,7 +91,21 @@ interface PreviewState {
   accept: () => void;
 }
 
-export function useMemoPreview({ resolved, name, version, paused, onComposed }: PreviewOptions): PreviewState {
+export function useMemoPreview({ resolved, name, ...options }: PreviewOptions): PreviewState {
+  const { engine } = useHwpEditorContext();
+  const produce = useMemo(() => resolved && (() => engine.compose(resolved.spec, name)), [engine, resolved, name]);
+  return useDocumentPreview({ ...options, produce, expectedPages: 2, support: memoSupport });
+}
+
+interface DocumentPreviewOptions extends Omit<PreviewOptions, "resolved" | "name"> {
+  produce: ((active: () => boolean) => Promise<ComposeResult>) | null;
+  expectedPages: number;
+  support: typeof memoSupport;
+}
+
+export function useDocumentPreview({
+  produce, expectedPages, support, version, paused, onComposed,
+}: DocumentPreviewOptions): PreviewState {
   const { engine, t, store, state, loadEpoch, loadSettled, onError } = useHwpEditorContext();
   const mounted = useMounted();
   const [attempt, setAttempt] = useState(0);
@@ -99,8 +113,8 @@ export function useMemoPreview({ resolved, name, version, paused, onComposed }: 
   const source = state.document;
   // P0 has no assets and only HWPX. Every change, including undo and leaving the unsupported
   // format, gets a fresh ticket even if the previous document data is again identical.
-  const ticket = useMemo(() => ({ resolved, engine, source, epoch, version, name, paused, attempt }),
-    [resolved, engine, source, epoch, version, name, paused, attempt]);
+  const ticket = useMemo(() => ({ produce, engine, source, epoch, version, expectedPages, support, paused, attempt }),
+    [produce, engine, source, epoch, version, expectedPages, support, paused, attempt]);
   const live = useRef(ticket);
   useInsertionEffect(() => { live.current = ticket; }, [ticket]);
   const [preview, setPreview] = useState<{ ticket: typeof ticket; value: Candidate } | null>(null);
@@ -117,7 +131,7 @@ export function useMemoPreview({ resolved, name, version, paused, onComposed }: 
   };
   const verifyHost = async () => {
     const caps = await engine.capabilities();
-    if (caps.version !== version || memoSupport(engine, caps, t)) throw new Error(t("memo.hostChanged"));
+    if (caps.version !== version || support(engine, caps, t)) throw new Error(t("memo.hostChanged"));
   };
   function fail(cause: unknown) {
     const message = cause instanceof Error ? cause.message : String(cause);
@@ -126,16 +140,16 @@ export function useMemoPreview({ resolved, name, version, paused, onComposed }: 
   }
 
   useEffect(() => {
-    if (!resolved || paused) return;
+    if (!produce || paused) return;
     let cancelled = false;
     const active = () => !cancelled && current();
     const run = async () => {
       if (!active()) return;
       await verifyHost();
       if (!active()) return;
-      const { document, report } = await engine.compose(resolved.spec, name);
+      const { document, report } = await produce(active);
       if (!active()) return;
-      const value = await reviewCandidate(engine, document, active, t);
+      const value = await reviewCandidate(engine, document, active, t, expectedPages);
       if (!active() || !value) return;
       if (report && typeof report === "object" && "warnings" in report &&
           Array.isArray(report.warnings) && report.warnings.length) value.warnings.push(t("memo.composeWarning"));

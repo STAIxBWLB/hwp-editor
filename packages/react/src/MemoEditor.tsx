@@ -16,9 +16,14 @@ interface MemoEditorProps {
   onClose: () => void;
   onBack: () => void;
   onComposed: (document: DocumentHandle) => string | void;
+  onStart?: (example: boolean) => void;
+  onChoose?: () => void;
+  directMemo?: boolean;
+  example?: boolean;
+  paused?: boolean;
 }
 
-function trap(event: KeyboardEvent<HTMLElement>) {
+export function trap(event: KeyboardEvent<HTMLElement>) {
   if (event.key !== "Tab") return;
   const controls = Array.from(event.currentTarget.querySelectorAll<HTMLElement>(
     "button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex='0']",
@@ -33,10 +38,10 @@ function trap(event: KeyboardEvent<HTMLElement>) {
 
 export function MemoEditor(props: MemoEditorProps): JSX.Element {
   const { t } = useHwpEditorContext();
-  const [example, start] = useState<boolean | null>(null);
+  const { example, onStart } = props;
   const blank = useRef<HTMLButtonElement>(null);
-  useLayoutEffect(() => { if (example === null) blank.current?.focus(); }, [example]);
-  if (example !== null) return <Workspace {...props} example={example} />;
+  useLayoutEffect(() => { if (example === undefined) blank.current?.focus(); }, [example]);
+  if (example !== undefined) return <Workspace {...props} example={example} />;
   return (
     <div className="hwped-overlay">
       <section role="dialog" aria-modal="true" aria-label={t("memo.entry")} className="hwped-dialog hwped-memo-start"
@@ -57,11 +62,11 @@ export function MemoEditor(props: MemoEditorProps): JSX.Element {
           </svg>
           <div><strong>{t("memo.kind")}</strong><p>{t("memo.intro")}</p><small>A4 · HWPX · agent-hwp 2.7.0+</small></div>
         </div>
-        <button type="button" className="hwped-btn hwped-btn-primary" ref={blank} onClick={() => start(false)}>{t("memo.blank")}</button>
+        <button type="button" className="hwped-btn hwped-btn-primary" ref={blank} onClick={() => onStart?.(false)}>{t("memo.blank")}</button>
         <section className="hwped-memo-practice">
           <strong>{t("memo.plan")} · {t("memo.example")}</strong>
           <p>{t("memo.exampleHint")}</p>
-          <button type="button" className="hwped-btn" onClick={() => start(true)}>{t("memo.practice")}</button>
+          <button type="button" className="hwped-btn" onClick={() => onStart?.(true)}>{t("memo.practice")}</button>
         </section>
       </section>
     </div>
@@ -119,6 +124,9 @@ function Workspace(props: MemoEditorProps & { example: boolean }) {
   const [toolOpen, setToolOpen] = useState(true);
   const fields = useRef<HTMLDivElement>(null);
   const entry = useRef<HTMLSelectElement>(null);
+  const switcher = useRef<HTMLButtonElement>(null);
+  const lastControl = useRef<HTMLElement | null>(null);
+  const resuming = useRef(false);
   const group = useRef<string | undefined>(undefined);
   const [focus, setFocus] = useState<Selection | Caret>({ part: "title" });
   const saved = useRef<Caret | null>(null);
@@ -143,7 +151,7 @@ function Workspace(props: MemoEditorProps & { example: boolean }) {
     !props.canCreate ? t("memo.readOnly") : memoSupport(engine, props.capabilities, t);
   const preview = useMemoPreview({
     resolved, version: props.capabilities?.version ?? "", name: "memo.hwpx",
-    paused: !!blocked || format !== "hwpx" || ime, onComposed: props.onComposed,
+    paused: !!props.paused || !!blocked || format !== "hwpx" || ime, onComposed: props.onComposed,
   });
   const { candidate, previous, sent, accepting, failure } = preview;
   const warnings = candidate ? [...candidate.warnings, ...(resolved?.warnings ?? []).map(w =>
@@ -212,6 +220,16 @@ function Workspace(props: MemoEditorProps & { example: boolean }) {
     }
   }
   useLayoutEffect(() => {
+    if (props.paused) { resuming.current = true; return; }
+    if (resuming.current) {
+      resuming.current = false;
+      // The last manual selection may differ from the programmatic jump in
+      // focus. Preserve its native selection, also when returning from a form.
+      const control = lastControl.current;
+      if (control?.isConnected) control.focus();
+      if (!control || document.activeElement !== control) switcher.current?.focus();
+      return;
+    }
     const target = focus;
     if (!fields.current) return;
     const inputs = Array.from(fields.current.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("[data-field]"));
@@ -222,7 +240,7 @@ function Workspace(props: MemoEditorProps & { example: boolean }) {
       control.focus();
       if ("field" in target) control.setSelectionRange(target.start, target.end);
     } else fields.current.querySelector("button")?.focus();
-  }, [focus]);
+  }, [focus, props.paused]);
   function keyDown(event: KeyboardEvent<HTMLElement>) {
     event.stopPropagation();
     if (ime || event.nativeEvent.isComposing || event.keyCode === 229) return;
@@ -233,7 +251,8 @@ function Workspace(props: MemoEditorProps & { example: boolean }) {
         setToolOpen(false);
         setMobile("input");
         entry.current?.focus();
-      } else props.onClose();
+      } else if (props.onChoose && !props.directMemo) props.onChoose();
+      else props.onClose();
     } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z") {
       event.preventDefault();
       travel(event.shiftKey);
@@ -249,10 +268,12 @@ function Workspace(props: MemoEditorProps & { example: boolean }) {
   const notification = blocked || (format !== "hwpx" && t("memo.hwp")) || failure || (error && !problemTarget && error.reason);
   return (
     <section role="dialog" aria-label={t("memo.edit")} aria-modal="true" className="hwped-memo"
+      onFocusCapture={event => { if (event.target !== switcher.current) lastControl.current = event.target; }}
       onKeyDown={keyDown} onCompositionStart={() => setIme(true)} onCompositionEnd={() => setIme(false)}>
       <div className="hwped-memo-bar">
         <button type="button" className="hwped-btn" onClick={props.onClose}>{t("compose.cancel")}</button>
-        <strong title={draft.data.title}>{draft.data.title || t("memo.kind")}</strong>
+        <button type="button" className="hwped-btn hwped-catalog-title" aria-label={t("catalog.choose")}
+          ref={switcher} onClick={props.onChoose} disabled={accepting || ime}>{draft.data.title || t("memo.kind")} ▾</button>
         {props.example && <span className="hwped-memo-tag">{t("memo.example")}</span>}
         <div className="hwped-memo-pair-buttons">
           <button type="button" className="hwped-btn" aria-label={t("memo.undo")} disabled={!history.past.length || ime} onClick={() => travel(false)}>↶</button>

@@ -26,7 +26,7 @@ import { fileURLToPath } from "node:url";
 /** Keep the full file multiset; only tsup's eight-character hash may vary. */
 function normalizeTarballFiles(files) {
   return files.map((file) => file.replace(
-    /^(package\/dist\/chunk-)[A-Z0-9]{8}(\.js(?:\.map)?)$/,
+    /^(package\/dist\/[a-z0-9-]+-)[A-Z0-9]{8}(\.c?js(?:\.map)?)$/,
     "$1<hash>$2",
   )).sort();
 }
@@ -43,7 +43,10 @@ function assertTarballSurface(pkg, files, expected) {
 }
 
 // Exercise the actual comparison, including multiplicity after normalization.
-const surfaceFixture = ["package/dist/chunk-AAAAAAAA.js", "package/dist/chunk-AAAAAAAA.js.map", "package/dist/index.js"];
+const surfaceFixture = [
+  "package/dist/chunk-AAAAAAAA.js", "package/dist/chunk-AAAAAAAA.js.map", "package/dist/index.js",
+  "package/dist/minutes-blank-AAAAAAAA.cjs", "package/dist/plan-1-AAAAAAAA.cjs.map",
+];
 const renamedFixture = surfaceFixture.map((file) => file.replace("AAAAAAAA", "B1234567"));
 assert.doesNotThrow(() => assertTarballSurface("self-check", renamedFixture.toReversed(), surfaceFixture));
 for (const changed of [
@@ -51,6 +54,8 @@ for (const changed of [
   [...renamedFixture, "package/dist/chunk-CCCCCCCC.js"],
   [...renamedFixture, renamedFixture[0]],
   renamedFixture.map((file) => file.replace("index.js", "other.js")),
+  renamedFixture.map((file) => file.replace("minutes-blank", "minutes-sample")),
+  renamedFixture.map((file) => file.replace("plan-1", "plan-2")),
   renamedFixture.map((file) => file.replace("B1234567", "unexpected-name")),
 ]) {
   assert.throws(() => assertTarballSurface("self-check", changed, surfaceFixture), /file surface changed/);
@@ -235,6 +240,30 @@ write(
     `}`,
     `console.log("  ESM resolve ok: @hwp-editor/react/style.css");`,
     ``,
+    `import { createRequire } from "node:module";`,
+    `import { fileURLToPath } from "node:url";`,
+    `import { readdirSync, readFileSync } from "node:fs";`,
+    `import { base64, validateCatalog, verifyCatalogAsset } from "@hwp-editor/core";`,
+    `const require = createRequire(import.meta.url);`,
+    `const dist = new URL(".", css);`,
+    `const chunks = readdirSync(dist);`,
+    `const catalog = validateCatalog(require("@hwp-editor/core/catalog/manifest.json"));`,
+    `for (const entry of catalog.entries) {`,
+    `  if (!entry.assets) continue;`,
+    `  for (const role of ["blank", "sample"]) {`,
+    `    const asset = entry.assets[role];`,
+    `    const original = readFileSync(require.resolve("@hwp-editor/core/" + asset.path));`,
+    `    if (!await verifyCatalogAsset(asset, original)) throw new Error(asset.path);`,
+    `    for (const ext of [".js", ".cjs"]) {`,
+    `      const file = chunks.find(n => n.startsWith(entry.id + "-" + role + "-") && n.endsWith(ext));`,
+    `      if (!file) throw new Error("Missing " + asset.path + " chunk " + ext);`,
+    `      const url = new URL(file, dist);`,
+    `      const mod = ext === ".js" ? await import(url) : require(fileURLToPath(url));`,
+    `      if (!original.equals(base64.decode(mod.default))) throw new Error("Wrong bytes in " + file);`,
+    `    }`,
+    `  }`,
+    `}`,
+    `console.log("  Installed catalogue originals match both module formats");`,
   ].join("\n"),
 );
 
@@ -365,10 +394,27 @@ const packedManifest = (tgz) =>
 const packedFiles = (tgz) =>
   capture("tar", ["-tzf", tgz], packDir).split("\n").filter(Boolean);
 
-// This is the public 1.0.0 file surface, not just a minimum-presence list.
+// Keep the asset list independent of the source manifest and build output.
+const fixedForms = [
+  "agenda", "agreement", "approval", "change", "dispatch", "evaluation", "eventplan", "eventreport",
+  "interim", "internal", "labnote", "minutes", "monthly", "mouproposal", "notice", "operation",
+  "payment", "press", "proposal", "purchase", "quarterly", "request", "response", "review",
+  "specification", "travel", "tripreport", "weekly", "worknote",
+];
+// Only the 11 cleared pages ship. Source page numbers are stable across omissions.
+const designedPages = [
+  "plan-2", "plan-3", "plan-4", "plan-5", "plan-6", "research-1", "research-2",
+  "memo-1", "memo-2", "guide-2", "letter-1",
+];
+const catalogChunks = [
+  ...fixedForms.flatMap(id => [id, id + "-blank", id + "-sample"]),
+  ...designedPages,
+];
+
+// This is the public file surface, not just a minimum-presence list.
 // Exact listings make a widened `files` allowlist or an unexpected build
-// artifact fail before the immutable tarball is published. The server chunk
-// hash is normalized: content changes do not change the package surface.
+// artifact fail before the immutable tarball is published. Only the server
+// and catalogue chunk hashes can vary with their contents.
 // Chunk counts, extensions and all non-hashed filenames remain exact.
 const EXPECTED_TARBALL_FILES = {
   core: [
@@ -448,6 +494,7 @@ const EXPECTED_TARBALL_FILES = {
   react: [
     "package/LICENSE",
     "package/README.md",
+    ...catalogChunks.flatMap(stem => ["js", "js.map", "cjs", "cjs.map"].map(ext => `package/dist/${stem}-<hash>.${ext}`)),
     "package/dist/index.cjs",
     "package/dist/index.cjs.map",
     "package/dist/index.css",
