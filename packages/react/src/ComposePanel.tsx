@@ -3,6 +3,8 @@ import type { JSX } from "react";
 import type { Capabilities, Component, DocumentHandle, EditorError, EmbeddedTemplate } from "@hwp-editor/core";
 import { STARTER_COMPONENTS, documentSpecFromComponents } from "@hwp-editor/core";
 import { ErrorLine } from "./ErrorLine.js";
+import { MemoEditor } from "./MemoEditor.js";
+import { memoSupport } from "./memo-preview.js";
 import { toEditorError } from "./errors.js";
 import { COMPOSE_PRESETS, buildDocumentSpec } from "./presets.js";
 import { componentFailure } from "./components-support.js";
@@ -96,6 +98,15 @@ export function ComposePanel(props: ComposePanelProps): JSX.Element {
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const [capabilities, setCapabilities] = useState<Capabilities | null>(null);
+  const [designed, setDesigned] = useState(false);
+  const designTrigger = useRef<HTMLButtonElement>(null);
+  const restoreFocus = useRef(false);
+  useEffect(() => {
+    if (!designed && restoreFocus.current) {
+      restoreFocus.current = false;
+      designTrigger.current?.focus();
+    }
+  }, [designed]);
   const [templates, setTemplates] = useState<EmbeddedTemplate[]>([]);
   const [templateId, setTemplateId] = useState("");
   const embeddedStatus = templateMethodStatus(engine, capabilities, "listTemplates");
@@ -123,6 +134,7 @@ export function ComposePanel(props: ComposePanelProps): JSX.Element {
   // compose is in flight, the same state that disables Cancel.
   const { onClose } = props;
   useEffect(() => {
+    if (designed) return;
     const onKeyDown = (event: KeyboardEvent): void => {
       if (event.key !== "Escape" || event.isComposing || event.defaultPrevented) return;
       if (busy) return;
@@ -131,7 +143,7 @@ export function ComposePanel(props: ComposePanelProps): JSX.Element {
     };
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, [busy, onClose]);
+  }, [busy, onClose, designed]);
 
   // A host that swaps its library must not leave the picker on a component it
   // no longer offers.
@@ -294,6 +306,12 @@ export function ComposePanel(props: ComposePanelProps): JSX.Element {
     } finally { if (mounted.current) setBusy(false); }
   };
 
+  const reason = memoSupport(engine, capabilities, t);
+  if (designed) return (
+    <MemoEditor capabilities={capabilities} canCreate={canCreate} onClose={onClose} onComposed={props.onComposed}
+      onBack={() => { restoreFocus.current = true; setDesigned(false); }} />
+  );
+
   return (
     <div className="hwped-overlay" role="presentation" onClick={props.onClose}>
       <div
@@ -311,6 +329,13 @@ export function ComposePanel(props: ComposePanelProps): JSX.Element {
         }}
       >
         <h2 className="hwped-dialog-title">{t("compose.title")}</h2>
+        <div className="hwped-field">
+          <button type="button" ref={designTrigger} className="hwped-btn hwped-memo-entry"
+            disabled={locked || !!reason} onClick={() => setDesigned(true)}>
+            {t("memo.entry")}
+          </button>
+          {reason && <span className="hwped-hint">{reason}</span>}
+        </div>
 
         <section className="hwped-field" aria-label={t("templates.embeddedPicker")}>
           <span className="hwped-label">{t("templates.embeddedPicker")}</span>
