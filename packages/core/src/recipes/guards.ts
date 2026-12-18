@@ -68,10 +68,10 @@ export function label(
 }
 
 export function identifier(
-  value: unknown, field: string, seen?: Set<string>,
+  value: unknown, field: string, seen?: Set<string>, code: RecipeErrorCode = "recipe_invalid",
 ): asserts value is string {
   if (typeof value !== "string" || !/^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(value)) {
-    refuse("recipe_invalid", field, "invalid identifier",
+    refuse(code, field, "invalid identifier",
       "Use 1 to 64 ASCII letters, digits, underscores or hyphens, starting with a letter");
   }
   if (seen?.has(value)) refuse("recipe_duplicate", field, `duplicate id ${value}`, "Choose an unused id");

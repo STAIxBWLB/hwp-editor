@@ -46,7 +46,7 @@ function number(value: unknown, field: string, min = 0, max = Number.MAX_VALUE):
 
 function checkItem(item: BudgetItem | MemoTask, field: string, seen: Set<string>, keys: string[]) {
   record(item, field, ["id", "category", "label", ...keys], "recipe_data");
-  identifier(item.id, field + ".id", seen);
+  identifier(item.id, field + ".id", seen, "recipe_data");
   label(item.category, field + ".category", "recipe_data");
   label(item.label, field + ".label", "recipe_data");
 }

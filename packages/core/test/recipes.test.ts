@@ -119,6 +119,30 @@ describe("actionable recipe errors", () => {
     refuses(() => validateRecipe(recipe), "recipe_component", "sections[0].parts[1].list");
   });
 
+  it.each(["font_size_pt", "color"])("reports the recipe index for style property %s even with dotted names", key => {
+    const styles = [{ name: "note" }, { name: "note.body", [key]: key === "color" ? "red" : 0 }];
+    refuses(() => validateRecipe({ ...minimal(), styles }), "recipe_component", "styles[1]." + key);
+  });
+
+  it.each(["budget", "tasks"] as const)("routes invalid %s ids to the data form", collection => {
+    const data = sample();
+    data[collection][1]!.id = collection === "budget" ? "" : "1bad";
+    refuses(() => deriveMemo(data, theme), "recipe_data", collection + "[1].id");
+    refuses(() => resolveRecipe(MEMO_RECIPE, data, navy), "recipe_data", collection + "[1].id");
+  });
+
+  it("keeps malformed recipe ids separate from data errors", () => {
+    refuses(() => validateRecipe({ ...minimal(), id: "1bad" }), "recipe_invalid", "id");
+  });
+
+  it("reports the table position when an empty repetition shares its id with a data field", () => {
+    const recipe = minimal();
+    recipe.sections[0]!.parts.push({
+      id: "budget", type: "table", columns: [15], rows: [{ id: "row", repeat: "budget", cells: [{ field: "label" }] }],
+    });
+    refuses(() => resolveRecipe(recipe, { ...sample(), budget: [] }, navy), "recipe_data", "sections[0].parts[1]");
+  });
+
   it.each(["￾", "￿"])("rejects a schema-forbidden noncharacter in visual alt text %#", bad => {
     const recipe = minimal();
     recipe.assets = ["image.png"];
@@ -231,7 +255,8 @@ describe("declarative recipe validation", () => {
 
   it("reserves lists for numbering and respects the component guard for unsupported styles", () => {
     refuses(() => validateRecipe({ ...minimal(), lists: { tasks: sample().tasks } }), "recipe_component");
-    refuses(() => validateRecipe({ ...minimal(), styles: [{ name: "a", keep_with_next: true }] }), "recipe_component");
+    refuses(() => validateRecipe({ ...minimal(), styles: [{ name: "a", keep_with_next: true }] }),
+      "recipe_component", "styles[0].keep_with_next");
   });
 
   it("checks repeat bindings even when the eventual item array is empty", () => {
@@ -256,7 +281,8 @@ describe("declarative recipe validation", () => {
     for (const color of ["$bogus", "$constructor", "$__proto__"]) {
       refuses(() => validateRecipe({ ...minimal(), styles: [{ name: "s", color }] }), "recipe_theme");
     }
-    refuses(() => validateRecipe({ ...minimal(), styles: [{ name: "s", based_on: "missing" }] }), "recipe_component");
+    refuses(() => validateRecipe({ ...minimal(), styles: [{ name: "s", based_on: "missing" }] }),
+      "recipe_component", "styles[0].based_on");
   });
 
   it("uses only declared colour positions, never user text, font names or numbers", () => {
@@ -306,7 +332,7 @@ describe("expanded document", () => {
     data.tasks.reverse();
     expect(resolveRecipe(recipe, data, navy).spec.visuals?.[0]?.location.paragraph).toBe(4);
     data.tasks = [];
-    refuses(() => resolveRecipe(recipe, data, navy), "recipe_data", "grid");
+    refuses(() => resolveRecipe(recipe, data, navy), "recipe_data", "sections[1].parts[0]");
     data.tasks = sample().tasks.slice(2);
     refuses(() => resolveRecipe(recipe, data, navy), "recipe_reference", "visuals[0].target");
   });

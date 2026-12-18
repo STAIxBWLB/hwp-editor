@@ -98,7 +98,7 @@ function pageSettings(page: unknown, field: string) {
   }
 }
 
-function definitions(styles: unknown, theme: DocumentTheme): Record<string, Style> {
+function definitions(styles: unknown, theme: DocumentTheme, sources: Map<string, string>): Record<string, Style> {
   array(styles, "styles", RECIPE_LIMITS.styles);
   const declarations = new Map<string, Record<string, unknown>>();
   const resolved = new Map<string, Style>();
@@ -113,7 +113,12 @@ function definitions(styles: unknown, theme: DocumentTheme): Record<string, Styl
       refuse("recipe_duplicate", field + ".name", `conflicting definitions for ${name}`,
         "Use one definition or rename the second style");
     }
+    if (previous) continue;
     declarations.set(name, { ...style });
+    // Register exact fields before converting the array to a style table. Names can contain dots.
+    const source = "styles." + name;
+    if (!sources.has(source)) sources.set(source, field);
+    for (const key of Object.keys(style)) sources.set(source + "." + key, field + "." + key);
     for (const key of ["color", "background"] as const) {
       const value = style[key];
       if (typeof value !== "string" || !value.startsWith("$")) continue;
@@ -173,9 +178,9 @@ export function readRecipe(raw: unknown, theme: DocumentTheme) {
   if (raw.sectionStrips !== undefined && typeof raw.sectionStrips !== "boolean") {
     refuse("recipe_invalid", "sectionStrips", "expected a boolean", "Set sectionStrips to true or false");
   }
-  const styles = definitions(raw.styles, theme);
-  const references: Blocks = [];
   const sources = new Map<string, string>();
+  const styles = definitions(raw.styles, theme, sources);
+  const references: Blocks = [];
   const paragraphs = new Map<string, Repeat | undefined>();
   function reference(content: unknown, field: string, repeat?: Repeat, list?: string) {
     const style = checkContent(content, field, repeat);

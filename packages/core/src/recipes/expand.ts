@@ -78,7 +78,7 @@ export function expand(recipe: Recipe, data: MemoData, memo: DerivedMemo) {
         ...(style && { style }), ...(list && { list: { name: list } }),
       };
     }
-    for (const part of parts) {
+    for (const [index, part] of parts.entries()) {
       if (part.type === "unavailable") {
         unavailable.push({ ...part });
         continue;
@@ -107,7 +107,7 @@ export function expand(recipe: Recipe, data: MemoData, memo: DerivedMemo) {
           rows.push({ cells: row.cells.map(cell => ({ blocks: [paragraph(cell, item)] })) });
         }
       }
-      if (!rows.length) refuse("recipe_data", part.id, "table has no expanded rows",
+      if (!rows.length) refuse("recipe_data", `${field}[${index}]`, "table has no expanded rows",
         "Add an item to the repeated array or include a fixed row");
       tableIds.set(blocks.length, part.id);
       blocks.push({
