@@ -20,7 +20,7 @@
  */
 
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { chmodSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -850,4 +850,92 @@ describe("compose staging cleanup (fake binary)", () => {
     expect(outcome).toBe("cancelled");
     expect(newWorkDirs(root, before)).toEqual([]);
   }, 30_000);
+});
+
+// ---------------------------------------------------------------------------
+// The CLI render path's own report. The released engine writes a report that
+// describes the pages it wrote, so a report that disagrees with them, or one
+// left behind by an attempt that failed, needs a producer of its own.
+// ---------------------------------------------------------------------------
+
+/** What one format's attempt writes: its page files and its report, if any. */
+type RenderAttemptPlan = {
+  files: string[];
+  /** The report this attempt writes, or null to write no report at all. */
+  report: RenderDiagnostics["report"] | null;
+  /** `<svg>` root for the .svg file this attempt writes. */
+  svg?: string;
+};
+
+/**
+ * A render producer that writes the pages and the report a case names, in the
+ * directory `-o` points at. Real 2.7.0 output is consistent by construction,
+ * so this is the only way to stand a report beside pages it does not describe.
+ */
+function renderBin(plans: { svg?: RenderAttemptPlan; png?: RenderAttemptPlan }): string {
+  const dir = mkdtempSync(path.join(tmpdir(), "hwp-report-render-"));
+  roots.push(dir);
+  const bin = path.join(dir, "hwp");
+  const help = readFileSync(new URL("./fixtures/edit-help.txt", import.meta.url), "utf8");
+  writeFileSync(bin, `#!${process.execPath}
+const fs = require("node:fs");
+const path = require("node:path");
+const args = process.argv.slice(2);
+if (args[0] === "--version") { console.log("ahwp 2.7.0"); process.exit(0); }
+if (args[0] === "edit" && args[1] === "--help") { console.log(${JSON.stringify(help.trim())}); process.exit(0); }
+if (args[0] !== "render") process.exit(1);
+const field = flag => args[args.indexOf(flag) + 1];
+const plan = ${JSON.stringify(plans)}[field("--format")];
+const png = Buffer.alloc(24);
+Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]).copy(png);
+png.write("IHDR", 12); png.writeUInt32BE(200, 16); png.writeUInt32BE(300, 20);
+const out = field("-o");
+for (const file of plan.files) fs.writeFileSync(path.join(path.dirname(out), file), file.endsWith(".png") ? png : plan.svg);
+if (plan.report !== null) fs.writeFileSync(field("--report"), JSON.stringify(plan.report));
+`);
+  chmodSync(bin, 0o700);
+  return bin;
+}
+
+describe("render diagnostics consistency (fake binary)", () => {
+  it("returns the report of a render that wrote the pages it names", async () => {
+    // Control: the same producer with a consistent report, so the refusals
+    // below are the disagreement itself and not this fake's own shape.
+    const bin = renderBin({
+      png: { files: ["page-1.png"], report: { ...REPORT, selected_pages: [1], total_pages: 1 } },
+    });
+    const diagnostics = await createCliEngine({ bin }).renderDiagnostics(DOC, { format: "png" });
+    expect(diagnostics.pages.map((image) => image.page)).toEqual([1]);
+    expect(diagnostics.report.selected_pages).toEqual([1]);
+  }, 20_000);
+
+  it("refuses a report whose pages disagree with the images it came with", async () => {
+    // The route has always checked this through `renderDiagnosticsFrom`, and
+    // the CLI path skipped it: a report naming a page no image was returned
+    // for would be published as these images' diagnostics.
+    const bin = renderBin({
+      png: { files: ["page-1.png"], report: { ...REPORT, selected_pages: [1, 2], total_pages: 2 } },
+    });
+    await expect(createCliEngine({ bin }).renderDiagnostics(DOC, { format: "png" }))
+      .rejects.toMatchObject({
+        reason: "failed",
+        message: expect.stringMatching(/names page 2, which the host returned no image for; .*render-report-v1/),
+      });
+  }, 20_000);
+
+  it("reads no report from a retry that wrote none, rather than the failed attempt's", async () => {
+    // The SVG attempt leaves a complete report behind and then fails on an
+    // SVG whose dimensions cannot be read, which is what advances to PNG. The
+    // retry writes its page and no report, so the report beside these pages
+    // can only be the previous attempt's.
+    const bin = renderBin({
+      svg: { files: ["page.svg"], report: REPORT, svg: "<svg></svg>" },
+      png: { files: ["page.png"], report: null },
+    });
+    await expect(createCliEngine({ bin }).renderDiagnostics(DOC))
+      .rejects.toMatchObject({
+        reason: "failed",
+        message: expect.stringContaining("wrote no readable render report"),
+      });
+  }, 20_000);
 });
