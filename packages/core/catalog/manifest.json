@@ -1,0 +1,5029 @@
+{
+  "contract": "hwp-form-catalog",
+  "version": 1,
+  "groups": [
+    {
+      "id": "meetings",
+      "name": "회의·노트",
+      "order": 1
+    },
+    {
+      "id": "planning",
+      "name": "기획·제안",
+      "order": 2
+    },
+    {
+      "id": "reports",
+      "name": "보고·평가",
+      "order": 3
+    },
+    {
+      "id": "official",
+      "name": "공문·회신",
+      "order": 4
+    },
+    {
+      "id": "notices",
+      "name": "안내·홍보",
+      "order": 5
+    },
+    {
+      "id": "travel",
+      "name": "출장",
+      "order": 6
+    },
+    {
+      "id": "approvals",
+      "name": "결재·품의",
+      "order": 7
+    }
+  ],
+  "entries": [
+    {
+      "id": "minutes",
+      "groupId": "meetings",
+      "rank": 1,
+      "name": "회의록",
+      "aliases": [
+        "회의록",
+        "회의",
+        "회의 기록",
+        "minutes",
+        "meeting minutes"
+      ],
+      "exampleTitle": "제주 시민 AI 교실 운영 협의",
+      "variant": "fixed",
+      "revision": 1,
+      "actions": [
+        "preview",
+        "download-sample",
+        "download-blank",
+        "fill"
+      ],
+      "assets": {
+        "sample": {
+          "path": "catalog/forms/minutes-sample.hwpx",
+          "sha256": "422c1b91f79ec7da3dc93f04dec6b70260be3b0f08789974744300e3f779f61f"
+        },
+        "blank": {
+          "path": "catalog/forms/minutes-blank.hwpx",
+          "sha256": "42556271966baf056002b2b0d51b9f33a9c7946f21c6cf6c51f24b2939287560"
+        }
+      },
+      "fields": [
+        {
+          "id": "title",
+          "section": "제목",
+          "row": null,
+          "column": null,
+          "slot": "문서제목",
+          "required": true
+        },
+        {
+          "id": "info-1",
+          "section": "문서 정보",
+          "row": 1,
+          "column": 2,
+          "slot": "정보1",
+          "required": true
+        },
+        {
+          "id": "info-2",
+          "section": "문서 정보",
+          "row": 2,
+          "column": 2,
+          "slot": "정보2",
+          "required": true
+        },
+        {
+          "id": "info-3",
+          "section": "문서 정보",
+          "row": 3,
+          "column": 2,
+          "slot": "정보3",
+          "required": true
+        },
+        {
+          "id": "body-1",
+          "section": "논의 안건",
+          "row": null,
+          "column": null,
+          "slot": "본문1",
+          "required": false
+        },
+        {
+          "id": "body-2",
+          "section": "주요 의견",
+          "row": null,
+          "column": null,
+          "slot": "본문2",
+          "required": false
+        },
+        {
+          "id": "body-3",
+          "section": "결정 사항",
+          "row": null,
+          "column": null,
+          "slot": "본문3",
+          "required": false
+        },
+        {
+          "id": "t4-r1c1",
+          "section": "후속 조치",
+          "row": 1,
+          "column": 1,
+          "slot": "표4-11",
+          "required": false
+        },
+        {
+          "id": "t4-r1c2",
+          "section": "후속 조치",
+          "row": 1,
+          "column": 2,
+          "slot": "표4-12",
+          "required": false
+        },
+        {
+          "id": "t4-r1c3",
+          "section": "후속 조치",
+          "row": 1,
+          "column": 3,
+          "slot": "표4-13",
+          "required": false
+        },
+        {
+          "id": "t4-r2c1",
+          "section": "후속 조치",
+          "row": 2,
+          "column": 1,
+          "slot": "표4-21",
+          "required": false
+        },
+        {
+          "id": "t4-r2c2",
+          "section": "후속 조치",
+          "row": 2,
+          "column": 2,
+          "slot": "표4-22",
+          "required": false
+        },
+        {
+          "id": "t4-r2c3",
+          "section": "후속 조치",
+          "row": 2,
+          "column": 3,
+          "slot": "표4-23",
+          "required": false
+        },
+        {
+          "id": "t4-r3c1",
+          "section": "후속 조치",
+          "row": 3,
+          "column": 1,
+          "slot": "표4-31",
+          "required": false
+        },
+        {
+          "id": "t4-r3c2",
+          "section": "후속 조치",
+          "row": 3,
+          "column": 2,
+          "slot": "표4-32",
+          "required": false
+        },
+        {
+          "id": "t4-r3c3",
+          "section": "후속 조치",
+          "row": 3,
+          "column": 3,
+          "slot": "표4-33",
+          "required": false
+        },
+        {
+          "id": "body-5",
+          "section": "다음 회의",
+          "row": null,
+          "column": null,
+          "slot": "본문5",
+          "required": false
+        }
+      ]
+    },
+    {
+      "id": "operation",
+      "groupId": "planning",
+      "rank": 2,
+      "name": "추진계획서",
+      "aliases": [
+        "추진계획서",
+        "추진 계획",
+        "운영계획",
+        "operating plan"
+      ],
+      "exampleTitle": "제주 시민 AI 교실 시범 운영 계획",
+      "variant": "fixed",
+      "revision": 1,
+      "actions": [
+        "preview",
+        "download-sample",
+        "download-blank",
+        "fill"
+      ],
+      "assets": {
+        "sample": {
+          "path": "catalog/forms/operation-sample.hwpx",
+          "sha256": "ade1f637892e81b0a60b5ab49144588916883bd951670128c05eb8fb564663eb"
+        },
+        "blank": {
+          "path": "catalog/forms/operation-blank.hwpx",
+          "sha256": "f94a25be13bcdd4ff158f20c092bc640aff2596b0f8aaf2d3169951a570b5131"
+        }
+      },
+      "fields": [
+        {
+          "id": "title",
+          "section": "제목",
+          "row": null,
+          "column": null,
+          "slot": "문서제목",
+          "required": true
+        },
+        {
+          "id": "info-1",
+          "section": "문서 정보",
+          "row": 1,
+          "column": 2,
+          "slot": "정보1",
+          "required": true
+        },
+        {
+          "id": "info-2",
+          "section": "문서 정보",
+          "row": 2,
+          "column": 2,
+          "slot": "정보2",
+          "required": true
+        },
+        {
+          "id": "info-3",
+          "section": "문서 정보",
+          "row": 3,
+          "column": 2,
+          "slot": "정보3",
+          "required": true
+        },
+        {
+          "id": "body-1",
+          "section": "추진 목적",
+          "row": null,
+          "column": null,
+          "slot": "본문1",
+          "required": false
+        },
+        {
+          "id": "t2-r1c1",
+          "section": "단계별 추진 일정",
+          "row": 1,
+          "column": 1,
+          "slot": "표2-11",
+          "required": false
+        },
+        {
+          "id": "t2-r1c2",
+          "section": "단계별 추진 일정",
+          "row": 1,
+          "column": 2,
+          "slot": "표2-12",
+          "required": false
+        },
+        {
+          "id": "t2-r1c3",
+          "section": "단계별 추진 일정",
+          "row": 1,
+          "column": 3,
+          "slot": "표2-13",
+          "required": false
+        },
+        {
+          "id": "t2-r2c1",
+          "section": "단계별 추진 일정",
+          "row": 2,
+          "column": 1,
+          "slot": "표2-21",
+          "required": false
+        },
+        {
+          "id": "t2-r2c2",
+          "section": "단계별 추진 일정",
+          "row": 2,
+          "column": 2,
+          "slot": "표2-22",
+          "required": false
+        },
+        {
+          "id": "t2-r2c3",
+          "section": "단계별 추진 일정",
+          "row": 2,
+          "column": 3,
+          "slot": "표2-23",
+          "required": false
+        },
+        {
+          "id": "t2-r3c1",
+          "section": "단계별 추진 일정",
+          "row": 3,
+          "column": 1,
+          "slot": "표2-31",
+          "required": false
+        },
+        {
+          "id": "t2-r3c2",
+          "section": "단계별 추진 일정",
+          "row": 3,
+          "column": 2,
+          "slot": "표2-32",
+          "required": false
+        },
+        {
+          "id": "t2-r3c3",
+          "section": "단계별 추진 일정",
+          "row": 3,
+          "column": 3,
+          "slot": "표2-33",
+          "required": false
+        },
+        {
+          "id": "t2-r4c1",
+          "section": "단계별 추진 일정",
+          "row": 4,
+          "column": 1,
+          "slot": "표2-41",
+          "required": false
+        },
+        {
+          "id": "t2-r4c2",
+          "section": "단계별 추진 일정",
+          "row": 4,
+          "column": 2,
+          "slot": "표2-42",
+          "required": false
+        },
+        {
+          "id": "t2-r4c3",
+          "section": "단계별 추진 일정",
+          "row": 4,
+          "column": 3,
+          "slot": "표2-43",
+          "required": false
+        },
+        {
+          "id": "body-3",
+          "section": "소요 예산",
+          "row": null,
+          "column": null,
+          "slot": "본문3",
+          "required": false
+        },
+        {
+          "id": "body-4",
+          "section": "성과 확인",
+          "row": null,
+          "column": null,
+          "slot": "본문4",
+          "required": false
+        }
+      ]
+    },
+    {
+      "id": "memo",
+      "groupId": "reports",
+      "rank": 3,
+      "name": "기관 보고서",
+      "aliases": [
+        "기관 보고서",
+        "기관보고",
+        "보고 문서",
+        "memo"
+      ],
+      "exampleTitle": "2027년 상반기 시민 AI 교육 운영 현황 보고",
+      "pageCount": 2,
+      "variant": "designed",
+      "revision": 1,
+      "actions": [
+        "preview"
+      ]
+    },
+    {
+      "id": "worknote",
+      "groupId": "meetings",
+      "rank": 4,
+      "name": "업무 노트",
+      "aliases": [
+        "업무 노트",
+        "업무노트",
+        "노트",
+        "인수인계",
+        "인계인수",
+        "handover"
+      ],
+      "exampleTitle": "공동 실습실 대여 업무 인수인계",
+      "variant": "fixed",
+      "revision": 1,
+      "actions": [
+        "preview",
+        "download-sample",
+        "download-blank",
+        "fill"
+      ],
+      "assets": {
+        "sample": {
+          "path": "catalog/forms/worknote-sample.hwpx",
+          "sha256": "a530c34bf0aecee3d32f7d93f04752760b912b17978b9c67d467e567a371830a"
+        },
+        "blank": {
+          "path": "catalog/forms/worknote-blank.hwpx",
+          "sha256": "24f9f9ea9890e5fa21651c18d064ca5094454673010d447d309f753882700959"
+        }
+      },
+      "fields": [
+        {
+          "id": "title",
+          "section": "제목",
+          "row": null,
+          "column": null,
+          "slot": "문서제목",
+          "required": true
+        },
+        {
+          "id": "info-1",
+          "section": "문서 정보",
+          "row": 1,
+          "column": 2,
+          "slot": "정보1",
+          "required": true
+        },
+        {
+          "id": "info-2",
+          "section": "문서 정보",
+          "row": 2,
+          "column": 2,
+          "slot": "정보2",
+          "required": true
+        },
+        {
+          "id": "info-3",
+          "section": "문서 정보",
+          "row": 3,
+          "column": 2,
+          "slot": "정보3",
+          "required": true
+        },
+        {
+          "id": "body-1",
+          "section": "현재 상태",
+          "row": null,
+          "column": null,
+          "slot": "본문1",
+          "required": false
+        },
+        {
+          "id": "t2-r1c1",
+          "section": "인수 항목",
+          "row": 1,
+          "column": 1,
+          "slot": "표2-11",
+          "required": false
+        },
+        {
+          "id": "t2-r1c2",
+          "section": "인수 항목",
+          "row": 1,
+          "column": 2,
+          "slot": "표2-12",
+          "required": false
+        },
+        {
+          "id": "t2-r1c3",
+          "section": "인수 항목",
+          "row": 1,
+          "column": 3,
+          "slot": "표2-13",
+          "required": false
+        },
+        {
+          "id": "t2-r2c1",
+          "section": "인수 항목",
+          "row": 2,
+          "column": 1,
+          "slot": "표2-21",
+          "required": false
+        },
+        {
+          "id": "t2-r2c2",
+          "section": "인수 항목",
+          "row": 2,
+          "column": 2,
+          "slot": "표2-22",
+          "required": false
+        },
+        {
+          "id": "t2-r2c3",
+          "section": "인수 항목",
+          "row": 2,
+          "column": 3,
+          "slot": "표2-23",
+          "required": false
+        },
+        {
+          "id": "t2-r3c1",
+          "section": "인수 항목",
+          "row": 3,
+          "column": 1,
+          "slot": "표2-31",
+          "required": false
+        },
+        {
+          "id": "t2-r3c2",
+          "section": "인수 항목",
+          "row": 3,
+          "column": 2,
+          "slot": "표2-32",
+          "required": false
+        },
+        {
+          "id": "t2-r3c3",
+          "section": "인수 항목",
+          "row": 3,
+          "column": 3,
+          "slot": "표2-33",
+          "required": false
+        },
+        {
+          "id": "body-3",
+          "section": "운영 순서",
+          "row": null,
+          "column": null,
+          "slot": "본문3",
+          "required": false
+        },
+        {
+          "id": "body-4",
+          "section": "미결 사항",
+          "row": null,
+          "column": null,
+          "slot": "본문4",
+          "required": false
+        }
+      ]
+    },
+    {
+      "id": "plan",
+      "groupId": "planning",
+      "rank": 5,
+      "name": "사업 계획서",
+      "aliases": [
+        "사업 계획서",
+        "사업계획",
+        "사업 계획",
+        "plan"
+      ],
+      "exampleTitle": "2027년 제주 시민 AI 교실 사업 계획",
+      "pageCount": 7,
+      "variant": "designed",
+      "revision": 1,
+      "actions": [
+        "preview"
+      ]
+    },
+    {
+      "id": "review",
+      "groupId": "reports",
+      "rank": 6,
+      "name": "검토보고서",
+      "aliases": [
+        "검토보고서",
+        "검토 보고",
+        "검토",
+        "review"
+      ],
+      "exampleTitle": "마을 구술 기록 활용 협약 검토",
+      "variant": "fixed",
+      "revision": 1,
+      "actions": [
+        "preview",
+        "download-sample",
+        "download-blank",
+        "fill"
+      ],
+      "assets": {
+        "sample": {
+          "path": "catalog/forms/review-sample.hwpx",
+          "sha256": "0c2da64881bb12df6ba043cd8485f54888233950b69d79496c45a4b1a558686d"
+        },
+        "blank": {
+          "path": "catalog/forms/review-blank.hwpx",
+          "sha256": "251f28396a2fa7b2962bb631fc4d0a08cea6ab8e45e55381875a568a6a21dd60"
+        }
+      },
+      "fields": [
+        {
+          "id": "title",
+          "section": "제목",
+          "row": null,
+          "column": null,
+          "slot": "문서제목",
+          "required": true
+        },
+        {
+          "id": "info-1",
+          "section": "문서 정보",
+          "row": 1,
+          "column": 2,
+          "slot": "정보1",
+          "required": true
+        },
+        {
+          "id": "info-2",
+          "section": "문서 정보",
+          "row": 2,
+          "column": 2,
+          "slot": "정보2",
+          "required": true
+        },
+        {
+          "id": "info-3",
+          "section": "문서 정보",
+          "row": 3,
+          "column": 2,
+          "slot": "정보3",
+          "required": true
+        },
+        {
+          "id": "body-1",
+          "section": "검토 의견",
+          "row": null,
+          "column": null,
+          "slot": "본문1",
+          "required": false
+        },
+        {
+          "id": "t2-r1c1",
+          "section": "조항별 검토",
+          "row": 1,
+          "column": 1,
+          "slot": "표2-11",
+          "required": false
+        },
+        {
+          "id": "t2-r1c2",
+          "section": "조항별 검토",
+          "row": 1,
+          "column": 2,
+          "slot": "표2-12",
+          "required": false
+        },
+        {
+          "id": "t2-r1c3",
+          "section": "조항별 검토",
+          "row": 1,
+          "column": 3,
+          "slot": "표2-13",
+          "required": false
+        },
+        {
+          "id": "t2-r2c1",
+          "section": "조항별 검토",
+          "row": 2,
+          "column": 1,
+          "slot": "표2-21",
+          "required": false
+        },
+        {
+          "id": "t2-r2c2",
+          "section": "조항별 검토",
+          "row": 2,
+          "column": 2,
+          "slot": "표2-22",
+          "required": false
+        },
+        {
+          "id": "t2-r2c3",
+          "section": "조항별 검토",
+          "row": 2,
+          "column": 3,
+          "slot": "표2-23",
+          "required": false
+        },
+        {
+          "id": "t2-r3c1",
+          "section": "조항별 검토",
+          "row": 3,
+          "column": 1,
+          "slot": "표2-31",
+          "required": false
+        },
+        {
+          "id": "t2-r3c2",
+          "section": "조항별 검토",
+          "row": 3,
+          "column": 2,
+          "slot": "표2-32",
+          "required": false
+        },
+        {
+          "id": "t2-r3c3",
+          "section": "조항별 검토",
+          "row": 3,
+          "column": 3,
+          "slot": "표2-33",
+          "required": false
+        },
+        {
+          "id": "body-3",
+          "section": "남은 쟁점",
+          "row": null,
+          "column": null,
+          "slot": "본문3",
+          "required": false
+        },
+        {
+          "id": "body-4",
+          "section": "후속 일정",
+          "row": null,
+          "column": null,
+          "slot": "본문4",
+          "required": false
+        }
+      ]
+    },
+    {
+      "id": "proposal",
+      "groupId": "planning",
+      "rank": 7,
+      "name": "사업제안서",
+      "aliases": [
+        "사업제안서",
+        "사업 제안",
+        "제안서",
+        "proposal"
+      ],
+      "exampleTitle": "제주 골목길 접근성 지도 제작 제안",
+      "variant": "fixed",
+      "revision": 1,
+      "actions": [
+        "preview",
+        "download-sample",
+        "download-blank",
+        "fill"
+      ],
+      "assets": {
+        "sample": {
+          "path": "catalog/forms/proposal-sample.hwpx",
+          "sha256": "92d62c4b556f5ccd0d412bc8f3de30967a134ee0b83c1aa24e2f048a7bd0573b"
+        },
+        "blank": {
+          "path": "catalog/forms/proposal-blank.hwpx",
+          "sha256": "799bc1c948dad945d63506812f81b1d45d3265aee64419fee79bcdf02c9bccbf"
+        }
+      },
+      "fields": [
+        {
+          "id": "title",
+          "section": "제목",
+          "row": null,
+          "column": null,
+          "slot": "문서제목",
+          "required": true
+        },
+        {
+          "id": "info-1",
+          "section": "문서 정보",
+          "row": 1,
+          "column": 2,
+          "slot": "정보1",
+          "required": true
+        },
+        {
+          "id": "info-2",
+          "section": "문서 정보",
+          "row": 2,
+          "column": 2,
+          "slot": "정보2",
+          "required": true
+        },
+        {
+          "id": "info-3",
+          "section": "문서 정보",
+          "row": 3,
+          "column": 2,
+          "slot": "정보3",
+          "required": true
+        },
+        {
+          "id": "body-1",
+          "section": "제안 배경",
+          "row": null,
+          "column": null,
+          "slot": "본문1",
+          "required": false
+        },
+        {
+          "id": "body-2",
+          "section": "수행 방법",
+          "row": null,
+          "column": null,
+          "slot": "본문2",
+          "required": false
+        },
+        {
+          "id": "t3-r1c1",
+          "section": "과업과 제안 금액",
+          "row": 1,
+          "column": 1,
+          "slot": "표3-11",
+          "required": false
+        },
+        {
+          "id": "t3-r1c2",
+          "section": "과업과 제안 금액",
+          "row": 1,
+          "column": 2,
+          "slot": "표3-12",
+          "required": false
+        },
+        {
+          "id": "t3-r1c3",
+          "section": "과업과 제안 금액",
+          "row": 1,
+          "column": 3,
+          "slot": "표3-13",
+          "required": false
+        },
+        {
+          "id": "t3-r2c1",
+          "section": "과업과 제안 금액",
+          "row": 2,
+          "column": 1,
+          "slot": "표3-21",
+          "required": false
+        },
+        {
+          "id": "t3-r2c2",
+          "section": "과업과 제안 금액",
+          "row": 2,
+          "column": 2,
+          "slot": "표3-22",
+          "required": false
+        },
+        {
+          "id": "t3-r2c3",
+          "section": "과업과 제안 금액",
+          "row": 2,
+          "column": 3,
+          "slot": "표3-23",
+          "required": false
+        },
+        {
+          "id": "t3-r3c1",
+          "section": "과업과 제안 금액",
+          "row": 3,
+          "column": 1,
+          "slot": "표3-31",
+          "required": false
+        },
+        {
+          "id": "t3-r3c2",
+          "section": "과업과 제안 금액",
+          "row": 3,
+          "column": 2,
+          "slot": "표3-32",
+          "required": false
+        },
+        {
+          "id": "t3-r3c3",
+          "section": "과업과 제안 금액",
+          "row": 3,
+          "column": 3,
+          "slot": "표3-33",
+          "required": false
+        },
+        {
+          "id": "t3-r4c2",
+          "section": "과업과 제안 금액",
+          "row": 4,
+          "column": 2,
+          "slot": "표3-42",
+          "required": false
+        },
+        {
+          "id": "t3-r4c3",
+          "section": "과업과 제안 금액",
+          "row": 4,
+          "column": 3,
+          "slot": "표3-43",
+          "required": false
+        },
+        {
+          "id": "body-4",
+          "section": "협조 요청과 검수",
+          "row": null,
+          "column": null,
+          "slot": "본문4",
+          "required": false
+        }
+      ]
+    },
+    {
+      "id": "eventplan",
+      "groupId": "planning",
+      "rank": 8,
+      "name": "행사계획서",
+      "aliases": [
+        "행사계획서",
+        "행사 계획",
+        "event plan"
+      ],
+      "exampleTitle": "제주 마을 기록 공개 낭독회 운영안",
+      "variant": "fixed",
+      "revision": 1,
+      "actions": [
+        "preview",
+        "download-sample",
+        "download-blank",
+        "fill"
+      ],
+      "assets": {
+        "sample": {
+          "path": "catalog/forms/eventplan-sample.hwpx",
+          "sha256": "3661d0b23f0f7288a81d539c8b18a2bd6b819106a72bcd81cd1a5ac137481923"
+        },
+        "blank": {
+          "path": "catalog/forms/eventplan-blank.hwpx",
+          "sha256": "d3787baaf160bbba646550e3eeda79e51346cba90ed1b8442cbccf22050f2a80"
+        }
+      },
+      "fields": [
+        {
+          "id": "title",
+          "section": "제목",
+          "row": null,
+          "column": null,
+          "slot": "문서제목",
+          "required": true
+        },
+        {
+          "id": "info-1",
+          "section": "문서 정보",
+          "row": 1,
+          "column": 2,
+          "slot": "정보1",
+          "required": true
+        },
+        {
+          "id": "info-2",
+          "section": "문서 정보",
+          "row": 2,
+          "column": 2,
+          "slot": "정보2",
+          "required": true
+        },
+        {
+          "id": "info-3",
+          "section": "문서 정보",
+          "row": 3,
+          "column": 2,
+          "slot": "정보3",
+          "required": true
+        },
+        {
+          "id": "body-1",
+          "section": "목적",
+          "row": null,
+          "column": null,
+          "slot": "본문1",
+          "required": false
+        },
+        {
+          "id": "t2-r1c1",
+          "section": "당일 진행",
+          "row": 1,
+          "column": 1,
+          "slot": "표2-11",
+          "required": false
+        },
+        {
+          "id": "t2-r1c2",
+          "section": "당일 진행",
+          "row": 1,
+          "column": 2,
+          "slot": "표2-12",
+          "required": false
+        },
+        {
+          "id": "t2-r1c3",
+          "section": "당일 진행",
+          "row": 1,
+          "column": 3,
+          "slot": "표2-13",
+          "required": false
+        },
+        {
+          "id": "t2-r2c1",
+          "section": "당일 진행",
+          "row": 2,
+          "column": 1,
+          "slot": "표2-21",
+          "required": false
+        },
+        {
+          "id": "t2-r2c2",
+          "section": "당일 진행",
+          "row": 2,
+          "column": 2,
+          "slot": "표2-22",
+          "required": false
+        },
+        {
+          "id": "t2-r2c3",
+          "section": "당일 진행",
+          "row": 2,
+          "column": 3,
+          "slot": "표2-23",
+          "required": false
+        },
+        {
+          "id": "t2-r3c1",
+          "section": "당일 진행",
+          "row": 3,
+          "column": 1,
+          "slot": "표2-31",
+          "required": false
+        },
+        {
+          "id": "t2-r3c2",
+          "section": "당일 진행",
+          "row": 3,
+          "column": 2,
+          "slot": "표2-32",
+          "required": false
+        },
+        {
+          "id": "t2-r3c3",
+          "section": "당일 진행",
+          "row": 3,
+          "column": 3,
+          "slot": "표2-33",
+          "required": false
+        },
+        {
+          "id": "t2-r4c1",
+          "section": "당일 진행",
+          "row": 4,
+          "column": 1,
+          "slot": "표2-41",
+          "required": false
+        },
+        {
+          "id": "t2-r4c2",
+          "section": "당일 진행",
+          "row": 4,
+          "column": 2,
+          "slot": "표2-42",
+          "required": false
+        },
+        {
+          "id": "t2-r4c3",
+          "section": "당일 진행",
+          "row": 4,
+          "column": 3,
+          "slot": "표2-43",
+          "required": false
+        },
+        {
+          "id": "body-3",
+          "section": "운영 준비",
+          "row": null,
+          "column": null,
+          "slot": "본문3",
+          "required": false
+        },
+        {
+          "id": "body-4",
+          "section": "예산과 사후 조치",
+          "row": null,
+          "column": null,
+          "slot": "본문4",
+          "required": false
+        }
+      ]
+    },
+    {
+      "id": "request",
+      "groupId": "official",
+      "rank": 9,
+      "name": "협조 요청 공문",
+      "aliases": [
+        "협조 요청 공문",
+        "협조 요청",
+        "요청 공문",
+        "공문",
+        "official request"
+      ],
+      "exampleTitle": "제주 시민 AI 교실 참여자 모집 협조 요청",
+      "variant": "fixed",
+      "revision": 1,
+      "actions": [
+        "preview",
+        "download-sample",
+        "download-blank",
+        "fill"
+      ],
+      "assets": {
+        "sample": {
+          "path": "catalog/forms/request-sample.hwpx",
+          "sha256": "33b57496f00263f2bc867a7cbd9e5adcfd453bce33b16c6553eb7eb493b8064c"
+        },
+        "blank": {
+          "path": "catalog/forms/request-blank.hwpx",
+          "sha256": "dd3d6079a12eb1e3d6492ad5047f18315e62f92cd474430b4e86b7209ce663df"
+        }
+      },
+      "fields": [
+        {
+          "id": "title",
+          "section": "제목",
+          "row": null,
+          "column": null,
+          "slot": "문서제목",
+          "required": true
+        },
+        {
+          "id": "info-1",
+          "section": "문서 정보",
+          "row": 1,
+          "column": 2,
+          "slot": "정보1",
+          "required": true
+        },
+        {
+          "id": "info-2",
+          "section": "문서 정보",
+          "row": 2,
+          "column": 2,
+          "slot": "정보2",
+          "required": true
+        },
+        {
+          "id": "info-3",
+          "section": "문서 정보",
+          "row": 3,
+          "column": 2,
+          "slot": "정보3",
+          "required": true
+        },
+        {
+          "id": "info-4",
+          "section": "문서 정보",
+          "row": 4,
+          "column": 2,
+          "slot": "정보4",
+          "required": true
+        },
+        {
+          "id": "body-1",
+          "section": "요청 사항",
+          "row": null,
+          "column": null,
+          "slot": "본문1",
+          "required": false
+        },
+        {
+          "id": "t2-r1c1",
+          "section": "협조 내용",
+          "row": 1,
+          "column": 1,
+          "slot": "표2-11",
+          "required": false
+        },
+        {
+          "id": "t2-r1c2",
+          "section": "협조 내용",
+          "row": 1,
+          "column": 2,
+          "slot": "표2-12",
+          "required": false
+        },
+        {
+          "id": "t2-r2c1",
+          "section": "협조 내용",
+          "row": 2,
+          "column": 1,
+          "slot": "표2-21",
+          "required": false
+        },
+        {
+          "id": "t2-r2c2",
+          "section": "협조 내용",
+          "row": 2,
+          "column": 2,
+          "slot": "표2-22",
+          "required": false
+        },
+        {
+          "id": "t2-r3c1",
+          "section": "협조 내용",
+          "row": 3,
+          "column": 1,
+          "slot": "표2-31",
+          "required": false
+        },
+        {
+          "id": "t2-r3c2",
+          "section": "협조 내용",
+          "row": 3,
+          "column": 2,
+          "slot": "표2-32",
+          "required": false
+        },
+        {
+          "id": "body-3",
+          "section": "붙임",
+          "row": null,
+          "column": null,
+          "slot": "본문3",
+          "required": false
+        },
+        {
+          "id": "body-4",
+          "section": "발신 명의·시행",
+          "row": null,
+          "column": null,
+          "slot": "본문4",
+          "required": false
+        }
+      ]
+    },
+    {
+      "id": "research",
+      "groupId": "planning",
+      "rank": 10,
+      "name": "연구 계획서",
+      "aliases": [
+        "연구 계획서",
+        "연구계획",
+        "research plan"
+      ],
+      "exampleTitle": "서식 자동 채움 정확도 측정 연구 계획",
+      "pageCount": 2,
+      "variant": "designed",
+      "revision": 1,
+      "actions": [
+        "preview"
+      ]
+    },
+    {
+      "id": "specification",
+      "groupId": "planning",
+      "rank": 11,
+      "name": "과업지시서",
+      "aliases": [
+        "과업지시서",
+        "과업 지시",
+        "과업",
+        "TOR",
+        "terms of reference"
+      ],
+      "exampleTitle": "제주 보행 경로 전자지도 제작 과업",
+      "variant": "fixed",
+      "revision": 1,
+      "actions": [
+        "preview",
+        "download-sample",
+        "download-blank",
+        "fill"
+      ],
+      "assets": {
+        "sample": {
+          "path": "catalog/forms/specification-sample.hwpx",
+          "sha256": "8b0e909f97ea4e313a2c4a245b79a16cccc1f1c3bc76ba3489a92d7f5a223a7d"
+        },
+        "blank": {
+          "path": "catalog/forms/specification-blank.hwpx",
+          "sha256": "8bc9327ba5946083d0469e0e730ef975d89daa548d991a040bb2eb108f627315"
+        }
+      },
+      "fields": [
+        {
+          "id": "title",
+          "section": "제목",
+          "row": null,
+          "column": null,
+          "slot": "문서제목",
+          "required": true
+        },
+        {
+          "id": "info-1",
+          "section": "문서 정보",
+          "row": 1,
+          "column": 2,
+          "slot": "정보1",
+          "required": true
+        },
+        {
+          "id": "info-2",
+          "section": "문서 정보",
+          "row": 2,
+          "column": 2,
+          "slot": "정보2",
+          "required": true
+        },
+        {
+          "id": "info-3",
+          "section": "문서 정보",
+          "row": 3,
+          "column": 2,
+          "slot": "정보3",
+          "required": true
+        },
+        {
+          "id": "body-1",
+          "section": "목적과 입력 자료",
+          "row": null,
+          "column": null,
+          "slot": "본문1",
+          "required": false
+        },
+        {
+          "id": "t2-r1c1",
+          "section": "납품 목록",
+          "row": 1,
+          "column": 1,
+          "slot": "표2-11",
+          "required": false
+        },
+        {
+          "id": "t2-r1c2",
+          "section": "납품 목록",
+          "row": 1,
+          "column": 2,
+          "slot": "표2-12",
+          "required": false
+        },
+        {
+          "id": "t2-r1c3",
+          "section": "납품 목록",
+          "row": 1,
+          "column": 3,
+          "slot": "표2-13",
+          "required": false
+        },
+        {
+          "id": "t2-r2c1",
+          "section": "납품 목록",
+          "row": 2,
+          "column": 1,
+          "slot": "표2-21",
+          "required": false
+        },
+        {
+          "id": "t2-r2c2",
+          "section": "납품 목록",
+          "row": 2,
+          "column": 2,
+          "slot": "표2-22",
+          "required": false
+        },
+        {
+          "id": "t2-r2c3",
+          "section": "납품 목록",
+          "row": 2,
+          "column": 3,
+          "slot": "표2-23",
+          "required": false
+        },
+        {
+          "id": "t2-r3c1",
+          "section": "납품 목록",
+          "row": 3,
+          "column": 1,
+          "slot": "표2-31",
+          "required": false
+        },
+        {
+          "id": "t2-r3c2",
+          "section": "납품 목록",
+          "row": 3,
+          "column": 2,
+          "slot": "표2-32",
+          "required": false
+        },
+        {
+          "id": "t2-r3c3",
+          "section": "납품 목록",
+          "row": 3,
+          "column": 3,
+          "slot": "표2-33",
+          "required": false
+        },
+        {
+          "id": "body-3",
+          "section": "수행·보고 방법",
+          "row": null,
+          "column": null,
+          "slot": "본문3",
+          "required": false
+        },
+        {
+          "id": "body-4",
+          "section": "자료 관리와 인계",
+          "row": null,
+          "column": null,
+          "slot": "본문4",
+          "required": false
+        }
+      ]
+    },
+    {
+      "id": "agreement",
+      "groupId": "planning",
+      "rank": 12,
+      "name": "업무협약서 초안",
+      "aliases": [
+        "업무협약서 초안",
+        "업무협약서",
+        "협약서",
+        "협약",
+        "MOU"
+      ],
+      "exampleTitle": "제주 지역 기록 공동 활용 협약안",
+      "variant": "fixed",
+      "revision": 1,
+      "actions": [
+        "preview",
+        "download-sample",
+        "download-blank",
+        "fill"
+      ],
+      "assets": {
+        "sample": {
+          "path": "catalog/forms/agreement-sample.hwpx",
+          "sha256": "f2510abfc8a8d6f6da7be642f32c9c4a62a97afb5efba87156f13575627d203c"
+        },
+        "blank": {
+          "path": "catalog/forms/agreement-blank.hwpx",
+          "sha256": "895727fee56c282bab168d02d08cb57210826391ac042d722f5e561707d6b1ce"
+        }
+      },
+      "fields": [
+        {
+          "id": "title",
+          "section": "제목",
+          "row": null,
+          "column": null,
+          "slot": "문서제목",
+          "required": true
+        },
+        {
+          "id": "info-1",
+          "section": "문서 정보",
+          "row": 1,
+          "column": 2,
+          "slot": "정보1",
+          "required": true
+        },
+        {
+          "id": "info-2",
+          "section": "문서 정보",
+          "row": 2,
+          "column": 2,
+          "slot": "정보2",
+          "required": true
+        },
+        {
+          "id": "info-3",
+          "section": "문서 정보",
+          "row": 3,
+          "column": 2,
+          "slot": "정보3",
+          "required": true
+        },
+        {
+          "id": "body-1",
+          "section": "목적",
+          "row": null,
+          "column": null,
+          "slot": "본문1",
+          "required": false
+        },
+        {
+          "id": "t2-r1c1",
+          "section": "기관별 역할",
+          "row": 1,
+          "column": 1,
+          "slot": "표2-11",
+          "required": false
+        },
+        {
+          "id": "t2-r1c2",
+          "section": "기관별 역할",
+          "row": 1,
+          "column": 2,
+          "slot": "표2-12",
+          "required": false
+        },
+        {
+          "id": "t2-r2c1",
+          "section": "기관별 역할",
+          "row": 2,
+          "column": 1,
+          "slot": "표2-21",
+          "required": false
+        },
+        {
+          "id": "t2-r2c2",
+          "section": "기관별 역할",
+          "row": 2,
+          "column": 2,
+          "slot": "표2-22",
+          "required": false
+        },
+        {
+          "id": "body-3",
+          "section": "기록 이용과 비용",
+          "row": null,
+          "column": null,
+          "slot": "본문3",
+          "required": false
+        },
+        {
+          "id": "body-4",
+          "section": "기간과 변경",
+          "row": null,
+          "column": null,
+          "slot": "본문4",
+          "required": false
+        },
+        {
+          "id": "t5-r1c1",
+          "section": "서명 예정란",
+          "row": 1,
+          "column": 1,
+          "slot": "표5-11",
+          "required": false
+        },
+        {
+          "id": "t5-r1c2",
+          "section": "서명 예정란",
+          "row": 1,
+          "column": 2,
+          "slot": "표5-12",
+          "required": false
+        }
+      ]
+    },
+    {
+      "id": "notice",
+      "groupId": "notices",
+      "rank": 13,
+      "name": "모집 공고문",
+      "aliases": [
+        "모집 공고문",
+        "모집 공고",
+        "공고문",
+        "공고",
+        "recruitment"
+      ],
+      "exampleTitle": "제주 시민 AI 교실 수강생 모집",
+      "variant": "fixed",
+      "revision": 1,
+      "actions": [
+        "preview",
+        "download-sample",
+        "download-blank",
+        "fill"
+      ],
+      "assets": {
+        "sample": {
+          "path": "catalog/forms/notice-sample.hwpx",
+          "sha256": "64782a1ed1660b5b3b8fd5d6a8742a00656794e112cfda465c4d7d2f2759fbf2"
+        },
+        "blank": {
+          "path": "catalog/forms/notice-blank.hwpx",
+          "sha256": "6c6a68d851552e98027ac0d258afef198c7fb34eeac2c073ba821906b0a203de"
+        }
+      },
+      "fields": [
+        {
+          "id": "title",
+          "section": "제목",
+          "row": null,
+          "column": null,
+          "slot": "문서제목",
+          "required": true
+        },
+        {
+          "id": "info-1",
+          "section": "문서 정보",
+          "row": 1,
+          "column": 2,
+          "slot": "정보1",
+          "required": true
+        },
+        {
+          "id": "info-2",
+          "section": "문서 정보",
+          "row": 2,
+          "column": 2,
+          "slot": "정보2",
+          "required": true
+        },
+        {
+          "id": "info-3",
+          "section": "문서 정보",
+          "row": 3,
+          "column": 2,
+          "slot": "정보3",
+          "required": true
+        },
+        {
+          "id": "body-1",
+          "section": "교육 대상",
+          "row": null,
+          "column": null,
+          "slot": "본문1",
+          "required": false
+        },
+        {
+          "id": "t2-r1c1",
+          "section": "모집 과정",
+          "row": 1,
+          "column": 1,
+          "slot": "표2-11",
+          "required": false
+        },
+        {
+          "id": "t2-r1c2",
+          "section": "모집 과정",
+          "row": 1,
+          "column": 2,
+          "slot": "표2-12",
+          "required": false
+        },
+        {
+          "id": "t2-r1c3",
+          "section": "모집 과정",
+          "row": 1,
+          "column": 3,
+          "slot": "표2-13",
+          "required": false
+        },
+        {
+          "id": "t2-r2c1",
+          "section": "모집 과정",
+          "row": 2,
+          "column": 1,
+          "slot": "표2-21",
+          "required": false
+        },
+        {
+          "id": "t2-r2c2",
+          "section": "모집 과정",
+          "row": 2,
+          "column": 2,
+          "slot": "표2-22",
+          "required": false
+        },
+        {
+          "id": "t2-r2c3",
+          "section": "모집 과정",
+          "row": 2,
+          "column": 3,
+          "slot": "표2-23",
+          "required": false
+        },
+        {
+          "id": "body-3",
+          "section": "신청 방법",
+          "row": null,
+          "column": null,
+          "slot": "본문3",
+          "required": false
+        },
+        {
+          "id": "body-4",
+          "section": "선정과 안내",
+          "row": null,
+          "column": null,
+          "slot": "본문4",
+          "required": false
+        }
+      ]
+    },
+    {
+      "id": "report",
+      "groupId": "reports",
+      "rank": 14,
+      "name": "결과보고서",
+      "aliases": [
+        "결과보고서",
+        "결과 보고",
+        "report"
+      ],
+      "exampleTitle": "2026년 하반기 시민 AI 교육 결과보고",
+      "pageCount": 2,
+      "variant": "designed",
+      "revision": 1,
+      "actions": [
+        "preview"
+      ]
+    },
+    {
+      "id": "agenda",
+      "groupId": "meetings",
+      "rank": 15,
+      "name": "회의 안건지",
+      "aliases": [
+        "회의 안건지",
+        "안건지",
+        "안건",
+        "agenda"
+      ],
+      "exampleTitle": "제주 마을 기록관 자료 공개 범위 심의",
+      "variant": "fixed",
+      "revision": 1,
+      "actions": [
+        "preview",
+        "download-sample",
+        "download-blank",
+        "fill"
+      ],
+      "assets": {
+        "sample": {
+          "path": "catalog/forms/agenda-sample.hwpx",
+          "sha256": "22956f29dcda122f8f4236647b46b4034677486af0ac410791da5c7411be1fcc"
+        },
+        "blank": {
+          "path": "catalog/forms/agenda-blank.hwpx",
+          "sha256": "eb00877f595823f40c6535e82769a95a428ebc6bf083e9386d9d5c44f518adc6"
+        }
+      },
+      "fields": [
+        {
+          "id": "title",
+          "section": "제목",
+          "row": null,
+          "column": null,
+          "slot": "문서제목",
+          "required": true
+        },
+        {
+          "id": "info-1",
+          "section": "문서 정보",
+          "row": 1,
+          "column": 2,
+          "slot": "정보1",
+          "required": true
+        },
+        {
+          "id": "info-2",
+          "section": "문서 정보",
+          "row": 2,
+          "column": 2,
+          "slot": "정보2",
+          "required": true
+        },
+        {
+          "id": "info-3",
+          "section": "문서 정보",
+          "row": 3,
+          "column": 2,
+          "slot": "정보3",
+          "required": true
+        },
+        {
+          "id": "body-1",
+          "section": "결정할 사항",
+          "row": null,
+          "column": null,
+          "slot": "본문1",
+          "required": false
+        },
+        {
+          "id": "t2-r1c1",
+          "section": "안건별 진행",
+          "row": 1,
+          "column": 1,
+          "slot": "표2-11",
+          "required": false
+        },
+        {
+          "id": "t2-r1c2",
+          "section": "안건별 진행",
+          "row": 1,
+          "column": 2,
+          "slot": "표2-12",
+          "required": false
+        },
+        {
+          "id": "t2-r1c3",
+          "section": "안건별 진행",
+          "row": 1,
+          "column": 3,
+          "slot": "표2-13",
+          "required": false
+        },
+        {
+          "id": "t2-r2c1",
+          "section": "안건별 진행",
+          "row": 2,
+          "column": 1,
+          "slot": "표2-21",
+          "required": false
+        },
+        {
+          "id": "t2-r2c2",
+          "section": "안건별 진행",
+          "row": 2,
+          "column": 2,
+          "slot": "표2-22",
+          "required": false
+        },
+        {
+          "id": "t2-r2c3",
+          "section": "안건별 진행",
+          "row": 2,
+          "column": 3,
+          "slot": "표2-23",
+          "required": false
+        },
+        {
+          "id": "t2-r3c1",
+          "section": "안건별 진행",
+          "row": 3,
+          "column": 1,
+          "slot": "표2-31",
+          "required": false
+        },
+        {
+          "id": "t2-r3c2",
+          "section": "안건별 진행",
+          "row": 3,
+          "column": 2,
+          "slot": "표2-32",
+          "required": false
+        },
+        {
+          "id": "t2-r3c3",
+          "section": "안건별 진행",
+          "row": 3,
+          "column": 3,
+          "slot": "표2-33",
+          "required": false
+        },
+        {
+          "id": "body-3",
+          "section": "검토 대안",
+          "row": null,
+          "column": null,
+          "slot": "본문3",
+          "required": false
+        },
+        {
+          "id": "body-4",
+          "section": "사전 준비",
+          "row": null,
+          "column": null,
+          "slot": "본문4",
+          "required": false
+        }
+      ]
+    },
+    {
+      "id": "response",
+      "groupId": "official",
+      "rank": 16,
+      "name": "자료 제출 회신 공문",
+      "aliases": [
+        "자료 제출 회신 공문",
+        "자료 제출",
+        "회신 공문",
+        "공문",
+        "회신",
+        "official reply"
+      ],
+      "exampleTitle": "시민 AI 교실 4월 운영 실적 제출",
+      "variant": "fixed",
+      "revision": 1,
+      "actions": [
+        "preview",
+        "download-sample",
+        "download-blank",
+        "fill"
+      ],
+      "assets": {
+        "sample": {
+          "path": "catalog/forms/response-sample.hwpx",
+          "sha256": "30f01dc9e29d2f0b06257e9723754cb2675230248a6666bf3bf67043949929b7"
+        },
+        "blank": {
+          "path": "catalog/forms/response-blank.hwpx",
+          "sha256": "5daf38ce35e5b2661d288d251d495a3444547795b9e7b6c4c31ab2611c6029a6"
+        }
+      },
+      "fields": [
+        {
+          "id": "title",
+          "section": "제목",
+          "row": null,
+          "column": null,
+          "slot": "문서제목",
+          "required": true
+        },
+        {
+          "id": "info-1",
+          "section": "문서 정보",
+          "row": 1,
+          "column": 2,
+          "slot": "정보1",
+          "required": true
+        },
+        {
+          "id": "info-2",
+          "section": "문서 정보",
+          "row": 2,
+          "column": 2,
+          "slot": "정보2",
+          "required": true
+        },
+        {
+          "id": "info-3",
+          "section": "문서 정보",
+          "row": 3,
+          "column": 2,
+          "slot": "정보3",
+          "required": true
+        },
+        {
+          "id": "info-4",
+          "section": "문서 정보",
+          "row": 4,
+          "column": 2,
+          "slot": "정보4",
+          "required": true
+        },
+        {
+          "id": "body-1",
+          "section": "회신 내용",
+          "row": null,
+          "column": null,
+          "slot": "본문1",
+          "required": false
+        },
+        {
+          "id": "t2-r1c1",
+          "section": "제출 자료 확인",
+          "row": 1,
+          "column": 1,
+          "slot": "표2-11",
+          "required": false
+        },
+        {
+          "id": "t2-r1c2",
+          "section": "제출 자료 확인",
+          "row": 1,
+          "column": 2,
+          "slot": "표2-12",
+          "required": false
+        },
+        {
+          "id": "t2-r2c1",
+          "section": "제출 자료 확인",
+          "row": 2,
+          "column": 1,
+          "slot": "표2-21",
+          "required": false
+        },
+        {
+          "id": "t2-r2c2",
+          "section": "제출 자료 확인",
+          "row": 2,
+          "column": 2,
+          "slot": "표2-22",
+          "required": false
+        },
+        {
+          "id": "t2-r3c1",
+          "section": "제출 자료 확인",
+          "row": 3,
+          "column": 1,
+          "slot": "표2-31",
+          "required": false
+        },
+        {
+          "id": "t2-r3c2",
+          "section": "제출 자료 확인",
+          "row": 3,
+          "column": 2,
+          "slot": "표2-32",
+          "required": false
+        },
+        {
+          "id": "body-3",
+          "section": "붙임",
+          "row": null,
+          "column": null,
+          "slot": "본문3",
+          "required": false
+        },
+        {
+          "id": "body-4",
+          "section": "발신 명의·시행",
+          "row": null,
+          "column": null,
+          "slot": "본문4",
+          "required": false
+        }
+      ]
+    },
+    {
+      "id": "tripreport",
+      "groupId": "travel",
+      "rank": 17,
+      "name": "출장복명서",
+      "aliases": [
+        "출장복명서",
+        "출장 복명",
+        "복명서",
+        "trip report"
+      ],
+      "exampleTitle": "제주 동부권 학습관 현장 점검 결과",
+      "variant": "fixed",
+      "revision": 1,
+      "actions": [
+        "preview",
+        "download-sample",
+        "download-blank",
+        "fill"
+      ],
+      "assets": {
+        "sample": {
+          "path": "catalog/forms/tripreport-sample.hwpx",
+          "sha256": "9fcf39b4eac4f148c28726fbe637c3b945f7ce95d909c5ea28419d3fbb66a0a6"
+        },
+        "blank": {
+          "path": "catalog/forms/tripreport-blank.hwpx",
+          "sha256": "eae489b5f42992a67852ab5d68b21bce903bcb2f9010218dc1cdfad2b9c96624"
+        }
+      },
+      "fields": [
+        {
+          "id": "title",
+          "section": "제목",
+          "row": null,
+          "column": null,
+          "slot": "문서제목",
+          "required": true
+        },
+        {
+          "id": "approval-1",
+          "section": "결재",
+          "row": 1,
+          "column": 1,
+          "slot": "결재1",
+          "required": false
+        },
+        {
+          "id": "approval-2",
+          "section": "결재",
+          "row": 1,
+          "column": 2,
+          "slot": "결재2",
+          "required": false
+        },
+        {
+          "id": "approval-3",
+          "section": "결재",
+          "row": 1,
+          "column": 3,
+          "slot": "결재3",
+          "required": false
+        },
+        {
+          "id": "info-1",
+          "section": "문서 정보",
+          "row": 1,
+          "column": 2,
+          "slot": "정보1",
+          "required": true
+        },
+        {
+          "id": "info-2",
+          "section": "문서 정보",
+          "row": 2,
+          "column": 2,
+          "slot": "정보2",
+          "required": true
+        },
+        {
+          "id": "info-3",
+          "section": "문서 정보",
+          "row": 3,
+          "column": 2,
+          "slot": "정보3",
+          "required": true
+        },
+        {
+          "id": "body-1",
+          "section": "출장 목적과 결과",
+          "row": null,
+          "column": null,
+          "slot": "본문1",
+          "required": false
+        },
+        {
+          "id": "t2-r1c1",
+          "section": "방문지별 확인 사항",
+          "row": 1,
+          "column": 1,
+          "slot": "표2-11",
+          "required": false
+        },
+        {
+          "id": "t2-r1c2",
+          "section": "방문지별 확인 사항",
+          "row": 1,
+          "column": 2,
+          "slot": "표2-12",
+          "required": false
+        },
+        {
+          "id": "t2-r1c3",
+          "section": "방문지별 확인 사항",
+          "row": 1,
+          "column": 3,
+          "slot": "표2-13",
+          "required": false
+        },
+        {
+          "id": "t2-r2c1",
+          "section": "방문지별 확인 사항",
+          "row": 2,
+          "column": 1,
+          "slot": "표2-21",
+          "required": false
+        },
+        {
+          "id": "t2-r2c2",
+          "section": "방문지별 확인 사항",
+          "row": 2,
+          "column": 2,
+          "slot": "표2-22",
+          "required": false
+        },
+        {
+          "id": "t2-r2c3",
+          "section": "방문지별 확인 사항",
+          "row": 2,
+          "column": 3,
+          "slot": "표2-23",
+          "required": false
+        },
+        {
+          "id": "body-3",
+          "section": "여비 정산",
+          "row": null,
+          "column": null,
+          "slot": "본문3",
+          "required": false
+        },
+        {
+          "id": "body-4",
+          "section": "후속 조치와 증빙",
+          "row": null,
+          "column": null,
+          "slot": "본문4",
+          "required": false
+        }
+      ]
+    },
+    {
+      "id": "travel",
+      "groupId": "travel",
+      "rank": 18,
+      "name": "출장계획서",
+      "aliases": [
+        "출장계획서",
+        "출장 계획",
+        "출장",
+        "trip plan"
+      ],
+      "exampleTitle": "제주 동부권 학습관 방문 계획",
+      "variant": "fixed",
+      "revision": 1,
+      "actions": [
+        "preview",
+        "download-sample",
+        "download-blank",
+        "fill"
+      ],
+      "assets": {
+        "sample": {
+          "path": "catalog/forms/travel-sample.hwpx",
+          "sha256": "25cdab1565aeed37e791bbb1dc40a50e2195f74cfbcaaa0d5e368ff831f8d2f7"
+        },
+        "blank": {
+          "path": "catalog/forms/travel-blank.hwpx",
+          "sha256": "0840b68a105055b2adeb5790a34be3f5c017221dfc3e1ab1dded561b1e1411b5"
+        }
+      },
+      "fields": [
+        {
+          "id": "title",
+          "section": "제목",
+          "row": null,
+          "column": null,
+          "slot": "문서제목",
+          "required": true
+        },
+        {
+          "id": "approval-1",
+          "section": "결재",
+          "row": 1,
+          "column": 1,
+          "slot": "결재1",
+          "required": false
+        },
+        {
+          "id": "approval-2",
+          "section": "결재",
+          "row": 1,
+          "column": 2,
+          "slot": "결재2",
+          "required": false
+        },
+        {
+          "id": "approval-3",
+          "section": "결재",
+          "row": 1,
+          "column": 3,
+          "slot": "결재3",
+          "required": false
+        },
+        {
+          "id": "info-1",
+          "section": "문서 정보",
+          "row": 1,
+          "column": 2,
+          "slot": "정보1",
+          "required": true
+        },
+        {
+          "id": "info-2",
+          "section": "문서 정보",
+          "row": 2,
+          "column": 2,
+          "slot": "정보2",
+          "required": true
+        },
+        {
+          "id": "info-3",
+          "section": "문서 정보",
+          "row": 3,
+          "column": 2,
+          "slot": "정보3",
+          "required": true
+        },
+        {
+          "id": "body-1",
+          "section": "출장 목적",
+          "row": null,
+          "column": null,
+          "slot": "본문1",
+          "required": false
+        },
+        {
+          "id": "t2-r1c1",
+          "section": "세부 일정",
+          "row": 1,
+          "column": 1,
+          "slot": "표2-11",
+          "required": false
+        },
+        {
+          "id": "t2-r1c2",
+          "section": "세부 일정",
+          "row": 1,
+          "column": 2,
+          "slot": "표2-12",
+          "required": false
+        },
+        {
+          "id": "t2-r1c3",
+          "section": "세부 일정",
+          "row": 1,
+          "column": 3,
+          "slot": "표2-13",
+          "required": false
+        },
+        {
+          "id": "t2-r2c1",
+          "section": "세부 일정",
+          "row": 2,
+          "column": 1,
+          "slot": "표2-21",
+          "required": false
+        },
+        {
+          "id": "t2-r2c2",
+          "section": "세부 일정",
+          "row": 2,
+          "column": 2,
+          "slot": "표2-22",
+          "required": false
+        },
+        {
+          "id": "t2-r2c3",
+          "section": "세부 일정",
+          "row": 2,
+          "column": 3,
+          "slot": "표2-23",
+          "required": false
+        },
+        {
+          "id": "t2-r3c1",
+          "section": "세부 일정",
+          "row": 3,
+          "column": 1,
+          "slot": "표2-31",
+          "required": false
+        },
+        {
+          "id": "t2-r3c2",
+          "section": "세부 일정",
+          "row": 3,
+          "column": 2,
+          "slot": "표2-32",
+          "required": false
+        },
+        {
+          "id": "t2-r3c3",
+          "section": "세부 일정",
+          "row": 3,
+          "column": 3,
+          "slot": "표2-33",
+          "required": false
+        },
+        {
+          "id": "t2-r4c1",
+          "section": "세부 일정",
+          "row": 4,
+          "column": 1,
+          "slot": "표2-41",
+          "required": false
+        },
+        {
+          "id": "t2-r4c2",
+          "section": "세부 일정",
+          "row": 4,
+          "column": 2,
+          "slot": "표2-42",
+          "required": false
+        },
+        {
+          "id": "t2-r4c3",
+          "section": "세부 일정",
+          "row": 4,
+          "column": 3,
+          "slot": "표2-43",
+          "required": false
+        },
+        {
+          "id": "body-3",
+          "section": "예상 여비",
+          "row": null,
+          "column": null,
+          "slot": "본문3",
+          "required": false
+        },
+        {
+          "id": "body-4",
+          "section": "복명 계획",
+          "row": null,
+          "column": null,
+          "slot": "본문4",
+          "required": false
+        }
+      ]
+    },
+    {
+      "id": "approval",
+      "groupId": "approvals",
+      "rank": 19,
+      "name": "내부결재 기안문",
+      "aliases": [
+        "내부결재 기안문",
+        "내부결재",
+        "기안문",
+        "기안문서",
+        "기안",
+        "결재",
+        "internal approval"
+      ],
+      "exampleTitle": "시민 AI 교실 시범과정 개설 기안",
+      "variant": "fixed",
+      "revision": 1,
+      "actions": [
+        "preview",
+        "download-sample",
+        "download-blank",
+        "fill"
+      ],
+      "assets": {
+        "sample": {
+          "path": "catalog/forms/approval-sample.hwpx",
+          "sha256": "6f8605f26c147c4d533c313d2ec938a6240065c3eb5d3483d80aaca6a5dbaab1"
+        },
+        "blank": {
+          "path": "catalog/forms/approval-blank.hwpx",
+          "sha256": "58cb4ef2b5acc02b7e591725019f56bdf11ef468720f409280d4fd452768ff54"
+        }
+      },
+      "fields": [
+        {
+          "id": "title",
+          "section": "제목",
+          "row": null,
+          "column": null,
+          "slot": "문서제목",
+          "required": true
+        },
+        {
+          "id": "approval-1",
+          "section": "결재",
+          "row": 1,
+          "column": 1,
+          "slot": "결재1",
+          "required": false
+        },
+        {
+          "id": "approval-2",
+          "section": "결재",
+          "row": 1,
+          "column": 2,
+          "slot": "결재2",
+          "required": false
+        },
+        {
+          "id": "approval-3",
+          "section": "결재",
+          "row": 1,
+          "column": 3,
+          "slot": "결재3",
+          "required": false
+        },
+        {
+          "id": "info-1",
+          "section": "문서 정보",
+          "row": 1,
+          "column": 2,
+          "slot": "정보1",
+          "required": true
+        },
+        {
+          "id": "info-2",
+          "section": "문서 정보",
+          "row": 2,
+          "column": 2,
+          "slot": "정보2",
+          "required": true
+        },
+        {
+          "id": "info-3",
+          "section": "문서 정보",
+          "row": 3,
+          "column": 2,
+          "slot": "정보3",
+          "required": true
+        },
+        {
+          "id": "body-1",
+          "section": "기안 목적",
+          "row": null,
+          "column": null,
+          "slot": "본문1",
+          "required": false
+        },
+        {
+          "id": "t2-r1c1",
+          "section": "개설 계획",
+          "row": 1,
+          "column": 1,
+          "slot": "표2-11",
+          "required": false
+        },
+        {
+          "id": "t2-r1c2",
+          "section": "개설 계획",
+          "row": 1,
+          "column": 2,
+          "slot": "표2-12",
+          "required": false
+        },
+        {
+          "id": "t2-r2c1",
+          "section": "개설 계획",
+          "row": 2,
+          "column": 1,
+          "slot": "표2-21",
+          "required": false
+        },
+        {
+          "id": "t2-r2c2",
+          "section": "개설 계획",
+          "row": 2,
+          "column": 2,
+          "slot": "표2-22",
+          "required": false
+        },
+        {
+          "id": "t2-r3c1",
+          "section": "개설 계획",
+          "row": 3,
+          "column": 1,
+          "slot": "표2-31",
+          "required": false
+        },
+        {
+          "id": "t2-r3c2",
+          "section": "개설 계획",
+          "row": 3,
+          "column": 2,
+          "slot": "표2-32",
+          "required": false
+        },
+        {
+          "id": "body-3",
+          "section": "소요 예산",
+          "row": null,
+          "column": null,
+          "slot": "본문3",
+          "required": false
+        },
+        {
+          "id": "body-4",
+          "section": "결재 후 조치",
+          "row": null,
+          "column": null,
+          "slot": "본문4",
+          "required": false
+        }
+      ]
+    },
+    {
+      "id": "eventreport",
+      "groupId": "reports",
+      "rank": 20,
+      "name": "행사 결과보고서",
+      "aliases": [
+        "행사 결과보고서",
+        "행사 결과",
+        "결과보고",
+        "event report"
+      ],
+      "exampleTitle": "마을 기록 공개 낭독회 운영 결과",
+      "variant": "fixed",
+      "revision": 1,
+      "actions": [
+        "preview",
+        "download-sample",
+        "download-blank",
+        "fill"
+      ],
+      "assets": {
+        "sample": {
+          "path": "catalog/forms/eventreport-sample.hwpx",
+          "sha256": "332686e9982300e492c3efbb7328a860f6a0a1d10a536fcf860772b662214aab"
+        },
+        "blank": {
+          "path": "catalog/forms/eventreport-blank.hwpx",
+          "sha256": "548dc806885574bc673bb540507393f6d1f9618a12bc3700a6de3a68cebec9e0"
+        }
+      },
+      "fields": [
+        {
+          "id": "title",
+          "section": "제목",
+          "row": null,
+          "column": null,
+          "slot": "문서제목",
+          "required": true
+        },
+        {
+          "id": "info-1",
+          "section": "문서 정보",
+          "row": 1,
+          "column": 2,
+          "slot": "정보1",
+          "required": true
+        },
+        {
+          "id": "info-2",
+          "section": "문서 정보",
+          "row": 2,
+          "column": 2,
+          "slot": "정보2",
+          "required": true
+        },
+        {
+          "id": "info-3",
+          "section": "문서 정보",
+          "row": 3,
+          "column": 2,
+          "slot": "정보3",
+          "required": true
+        },
+        {
+          "id": "body-1",
+          "section": "행사 결과",
+          "row": null,
+          "column": null,
+          "slot": "본문1",
+          "required": false
+        },
+        {
+          "id": "t2-r1c1",
+          "section": "계획 대비 실적",
+          "row": 1,
+          "column": 1,
+          "slot": "표2-11",
+          "required": false
+        },
+        {
+          "id": "t2-r1c2",
+          "section": "계획 대비 실적",
+          "row": 1,
+          "column": 2,
+          "slot": "표2-12",
+          "required": false
+        },
+        {
+          "id": "t2-r1c3",
+          "section": "계획 대비 실적",
+          "row": 1,
+          "column": 3,
+          "slot": "표2-13",
+          "required": false
+        },
+        {
+          "id": "t2-r1c4",
+          "section": "계획 대비 실적",
+          "row": 1,
+          "column": 4,
+          "slot": "표2-14",
+          "required": false
+        },
+        {
+          "id": "t2-r2c1",
+          "section": "계획 대비 실적",
+          "row": 2,
+          "column": 1,
+          "slot": "표2-21",
+          "required": false
+        },
+        {
+          "id": "t2-r2c2",
+          "section": "계획 대비 실적",
+          "row": 2,
+          "column": 2,
+          "slot": "표2-22",
+          "required": false
+        },
+        {
+          "id": "t2-r2c3",
+          "section": "계획 대비 실적",
+          "row": 2,
+          "column": 3,
+          "slot": "표2-23",
+          "required": false
+        },
+        {
+          "id": "t2-r2c4",
+          "section": "계획 대비 실적",
+          "row": 2,
+          "column": 4,
+          "slot": "표2-24",
+          "required": false
+        },
+        {
+          "id": "t2-r3c1",
+          "section": "계획 대비 실적",
+          "row": 3,
+          "column": 1,
+          "slot": "표2-31",
+          "required": false
+        },
+        {
+          "id": "t2-r3c2",
+          "section": "계획 대비 실적",
+          "row": 3,
+          "column": 2,
+          "slot": "표2-32",
+          "required": false
+        },
+        {
+          "id": "t2-r3c3",
+          "section": "계획 대비 실적",
+          "row": 3,
+          "column": 3,
+          "slot": "표2-33",
+          "required": false
+        },
+        {
+          "id": "t2-r3c4",
+          "section": "계획 대비 실적",
+          "row": 3,
+          "column": 4,
+          "slot": "표2-34",
+          "required": false
+        },
+        {
+          "id": "t2-r4c1",
+          "section": "계획 대비 실적",
+          "row": 4,
+          "column": 1,
+          "slot": "표2-41",
+          "required": false
+        },
+        {
+          "id": "t2-r4c2",
+          "section": "계획 대비 실적",
+          "row": 4,
+          "column": 2,
+          "slot": "표2-42",
+          "required": false
+        },
+        {
+          "id": "t2-r4c3",
+          "section": "계획 대비 실적",
+          "row": 4,
+          "column": 3,
+          "slot": "표2-43",
+          "required": false
+        },
+        {
+          "id": "t2-r4c4",
+          "section": "계획 대비 실적",
+          "row": 4,
+          "column": 4,
+          "slot": "표2-44",
+          "required": false
+        },
+        {
+          "id": "body-3",
+          "section": "개선 사항",
+          "row": null,
+          "column": null,
+          "slot": "본문3",
+          "required": false
+        },
+        {
+          "id": "body-4",
+          "section": "후속 조치와 붙임",
+          "row": null,
+          "column": null,
+          "slot": "본문4",
+          "required": false
+        }
+      ]
+    },
+    {
+      "id": "labnote",
+      "groupId": "meetings",
+      "rank": 21,
+      "name": "연구 노트",
+      "aliases": [
+        "연구 노트",
+        "연구노트",
+        "노트",
+        "실험 노트",
+        "research note"
+      ],
+      "exampleTitle": "제주 방언 음성의 배경 소음 비교",
+      "variant": "fixed",
+      "revision": 1,
+      "actions": [
+        "preview",
+        "download-sample",
+        "download-blank",
+        "fill"
+      ],
+      "assets": {
+        "sample": {
+          "path": "catalog/forms/labnote-sample.hwpx",
+          "sha256": "9144a0c6fff762c50ffe39a459b698ce20be75220dbdf6d91ac9c557513d8c76"
+        },
+        "blank": {
+          "path": "catalog/forms/labnote-blank.hwpx",
+          "sha256": "8e8059913ac1274f8ee3b9a160c0264762faa73ee6f278941f5afd2db048eca7"
+        }
+      },
+      "fields": [
+        {
+          "id": "title",
+          "section": "제목",
+          "row": null,
+          "column": null,
+          "slot": "문서제목",
+          "required": true
+        },
+        {
+          "id": "info-1",
+          "section": "문서 정보",
+          "row": 1,
+          "column": 2,
+          "slot": "정보1",
+          "required": true
+        },
+        {
+          "id": "info-2",
+          "section": "문서 정보",
+          "row": 2,
+          "column": 2,
+          "slot": "정보2",
+          "required": true
+        },
+        {
+          "id": "info-3",
+          "section": "문서 정보",
+          "row": 3,
+          "column": 2,
+          "slot": "정보3",
+          "required": true
+        },
+        {
+          "id": "body-1",
+          "section": "연구 질문",
+          "row": null,
+          "column": null,
+          "slot": "본문1",
+          "required": false
+        },
+        {
+          "id": "body-2",
+          "section": "방법과 조건",
+          "row": null,
+          "column": null,
+          "slot": "본문2",
+          "required": false
+        },
+        {
+          "id": "t3-r1c1",
+          "section": "관찰 기록",
+          "row": 1,
+          "column": 1,
+          "slot": "표3-11",
+          "required": false
+        },
+        {
+          "id": "t3-r1c2",
+          "section": "관찰 기록",
+          "row": 1,
+          "column": 2,
+          "slot": "표3-12",
+          "required": false
+        },
+        {
+          "id": "t3-r1c3",
+          "section": "관찰 기록",
+          "row": 1,
+          "column": 3,
+          "slot": "표3-13",
+          "required": false
+        },
+        {
+          "id": "t3-r2c1",
+          "section": "관찰 기록",
+          "row": 2,
+          "column": 1,
+          "slot": "표3-21",
+          "required": false
+        },
+        {
+          "id": "t3-r2c2",
+          "section": "관찰 기록",
+          "row": 2,
+          "column": 2,
+          "slot": "표3-22",
+          "required": false
+        },
+        {
+          "id": "t3-r2c3",
+          "section": "관찰 기록",
+          "row": 2,
+          "column": 3,
+          "slot": "표3-23",
+          "required": false
+        },
+        {
+          "id": "body-4",
+          "section": "해석과 다음 실험",
+          "row": null,
+          "column": null,
+          "slot": "본문4",
+          "required": false
+        }
+      ]
+    },
+    {
+      "id": "press",
+      "groupId": "notices",
+      "rank": 22,
+      "name": "보도자료",
+      "aliases": [
+        "보도자료",
+        "보도 자료",
+        "언론",
+        "press release"
+      ],
+      "exampleTitle": "제주 시민 23명, 스마트폰으로 환승 길 찾기",
+      "variant": "fixed",
+      "revision": 1,
+      "actions": [
+        "preview",
+        "download-sample",
+        "download-blank",
+        "fill"
+      ],
+      "assets": {
+        "sample": {
+          "path": "catalog/forms/press-sample.hwpx",
+          "sha256": "986ea501978d1ac81dfaeeed49074cb02ed433dde66af97079a8f378cddb5582"
+        },
+        "blank": {
+          "path": "catalog/forms/press-blank.hwpx",
+          "sha256": "807f8d5f308790cbd2fa306c6e9c6ef700ce5841e98afc6ffec75e1ad226c84c"
+        }
+      },
+      "fields": [
+        {
+          "id": "title",
+          "section": "제목",
+          "row": null,
+          "column": null,
+          "slot": "문서제목",
+          "required": true
+        },
+        {
+          "id": "info-1",
+          "section": "문서 정보",
+          "row": 1,
+          "column": 2,
+          "slot": "정보1",
+          "required": true
+        },
+        {
+          "id": "info-2",
+          "section": "문서 정보",
+          "row": 2,
+          "column": 2,
+          "slot": "정보2",
+          "required": true
+        },
+        {
+          "id": "info-3",
+          "section": "문서 정보",
+          "row": 3,
+          "column": 2,
+          "slot": "정보3",
+          "required": true
+        },
+        {
+          "id": "body-1",
+          "section": "수업 개요",
+          "row": null,
+          "column": null,
+          "slot": "본문1",
+          "required": false
+        },
+        {
+          "id": "body-2",
+          "section": "실습 과정",
+          "row": null,
+          "column": null,
+          "slot": "본문2",
+          "required": false
+        },
+        {
+          "id": "body-3",
+          "section": "교육 결과",
+          "row": null,
+          "column": null,
+          "slot": "본문3",
+          "required": false
+        },
+        {
+          "id": "body-4",
+          "section": "다음 일정",
+          "row": null,
+          "column": null,
+          "slot": "본문4",
+          "required": false
+        }
+      ]
+    },
+    {
+      "id": "evaluation",
+      "groupId": "reports",
+      "rank": 23,
+      "name": "자체평가서",
+      "aliases": [
+        "자체평가서",
+        "자체 평가",
+        "평가서",
+        "evaluation"
+      ],
+      "exampleTitle": "제주 시민 AI 교실 1차 자체평가",
+      "variant": "fixed",
+      "revision": 1,
+      "actions": [
+        "preview",
+        "download-sample",
+        "download-blank",
+        "fill"
+      ],
+      "assets": {
+        "sample": {
+          "path": "catalog/forms/evaluation-sample.hwpx",
+          "sha256": "17e8dec10ff0b2a9571081af1b68bb7217b2eaa3bfe471db111af2acd87604b1"
+        },
+        "blank": {
+          "path": "catalog/forms/evaluation-blank.hwpx",
+          "sha256": "fa31e725caedd5165c5f4a050916d0e102ed3748ec8b4cb12d585ae32fa614ab"
+        }
+      },
+      "fields": [
+        {
+          "id": "title",
+          "section": "제목",
+          "row": null,
+          "column": null,
+          "slot": "문서제목",
+          "required": true
+        },
+        {
+          "id": "info-1",
+          "section": "문서 정보",
+          "row": 1,
+          "column": 2,
+          "slot": "정보1",
+          "required": true
+        },
+        {
+          "id": "info-2",
+          "section": "문서 정보",
+          "row": 2,
+          "column": 2,
+          "slot": "정보2",
+          "required": true
+        },
+        {
+          "id": "info-3",
+          "section": "문서 정보",
+          "row": 3,
+          "column": 2,
+          "slot": "정보3",
+          "required": true
+        },
+        {
+          "id": "body-1",
+          "section": "평가 방법",
+          "row": null,
+          "column": null,
+          "slot": "본문1",
+          "required": false
+        },
+        {
+          "id": "t2-r1c1",
+          "section": "목표 달성 여부",
+          "row": 1,
+          "column": 1,
+          "slot": "표2-11",
+          "required": false
+        },
+        {
+          "id": "t2-r1c2",
+          "section": "목표 달성 여부",
+          "row": 1,
+          "column": 2,
+          "slot": "표2-12",
+          "required": false
+        },
+        {
+          "id": "t2-r1c3",
+          "section": "목표 달성 여부",
+          "row": 1,
+          "column": 3,
+          "slot": "표2-13",
+          "required": false
+        },
+        {
+          "id": "t2-r1c4",
+          "section": "목표 달성 여부",
+          "row": 1,
+          "column": 4,
+          "slot": "표2-14",
+          "required": false
+        },
+        {
+          "id": "t2-r2c1",
+          "section": "목표 달성 여부",
+          "row": 2,
+          "column": 1,
+          "slot": "표2-21",
+          "required": false
+        },
+        {
+          "id": "t2-r2c2",
+          "section": "목표 달성 여부",
+          "row": 2,
+          "column": 2,
+          "slot": "표2-22",
+          "required": false
+        },
+        {
+          "id": "t2-r2c3",
+          "section": "목표 달성 여부",
+          "row": 2,
+          "column": 3,
+          "slot": "표2-23",
+          "required": false
+        },
+        {
+          "id": "t2-r2c4",
+          "section": "목표 달성 여부",
+          "row": 2,
+          "column": 4,
+          "slot": "표2-24",
+          "required": false
+        },
+        {
+          "id": "t2-r3c1",
+          "section": "목표 달성 여부",
+          "row": 3,
+          "column": 1,
+          "slot": "표2-31",
+          "required": false
+        },
+        {
+          "id": "t2-r3c2",
+          "section": "목표 달성 여부",
+          "row": 3,
+          "column": 2,
+          "slot": "표2-32",
+          "required": false
+        },
+        {
+          "id": "t2-r3c3",
+          "section": "목표 달성 여부",
+          "row": 3,
+          "column": 3,
+          "slot": "표2-33",
+          "required": false
+        },
+        {
+          "id": "t2-r3c4",
+          "section": "목표 달성 여부",
+          "row": 3,
+          "column": 4,
+          "slot": "표2-34",
+          "required": false
+        },
+        {
+          "id": "body-3",
+          "section": "원인 분석",
+          "row": null,
+          "column": null,
+          "slot": "본문3",
+          "required": false
+        },
+        {
+          "id": "body-4",
+          "section": "개선 계획",
+          "row": null,
+          "column": null,
+          "slot": "본문4",
+          "required": false
+        }
+      ]
+    },
+    {
+      "id": "guide",
+      "groupId": "notices",
+      "rank": 24,
+      "name": "행사 안내서",
+      "aliases": [
+        "행사 안내서",
+        "행사 안내",
+        "안내서",
+        "guide"
+      ],
+      "exampleTitle": "제주 AI 페스티벌 참가 안내",
+      "pageCount": 3,
+      "variant": "designed",
+      "revision": 1,
+      "actions": [
+        "preview"
+      ]
+    },
+    {
+      "id": "interim",
+      "groupId": "reports",
+      "rank": 25,
+      "name": "중간보고서",
+      "aliases": [
+        "중간보고서",
+        "중간 보고",
+        "interim report"
+      ],
+      "exampleTitle": "제주 보행 경로 조사 중간보고",
+      "variant": "fixed",
+      "revision": 1,
+      "actions": [
+        "preview",
+        "download-sample",
+        "download-blank",
+        "fill"
+      ],
+      "assets": {
+        "sample": {
+          "path": "catalog/forms/interim-sample.hwpx",
+          "sha256": "754bfaccca46ba9fc7173805e5343e995dd95aa56a08026b1fbe067b07918703"
+        },
+        "blank": {
+          "path": "catalog/forms/interim-blank.hwpx",
+          "sha256": "08786d5095ddb6c684f0475dfc73ddf21e61d03d9cb175c0a61ad29df54ddb42"
+        }
+      },
+      "fields": [
+        {
+          "id": "title",
+          "section": "제목",
+          "row": null,
+          "column": null,
+          "slot": "문서제목",
+          "required": true
+        },
+        {
+          "id": "info-1",
+          "section": "문서 정보",
+          "row": 1,
+          "column": 2,
+          "slot": "정보1",
+          "required": true
+        },
+        {
+          "id": "info-2",
+          "section": "문서 정보",
+          "row": 2,
+          "column": 2,
+          "slot": "정보2",
+          "required": true
+        },
+        {
+          "id": "info-3",
+          "section": "문서 정보",
+          "row": 3,
+          "column": 2,
+          "slot": "정보3",
+          "required": true
+        },
+        {
+          "id": "body-1",
+          "section": "진행 요약",
+          "row": null,
+          "column": null,
+          "slot": "본문1",
+          "required": false
+        },
+        {
+          "id": "t2-r1c1",
+          "section": "진척 현황",
+          "row": 1,
+          "column": 1,
+          "slot": "표2-11",
+          "required": false
+        },
+        {
+          "id": "t2-r1c2",
+          "section": "진척 현황",
+          "row": 1,
+          "column": 2,
+          "slot": "표2-12",
+          "required": false
+        },
+        {
+          "id": "t2-r1c3",
+          "section": "진척 현황",
+          "row": 1,
+          "column": 3,
+          "slot": "표2-13",
+          "required": false
+        },
+        {
+          "id": "t2-r1c4",
+          "section": "진척 현황",
+          "row": 1,
+          "column": 4,
+          "slot": "표2-14",
+          "required": false
+        },
+        {
+          "id": "t2-r2c1",
+          "section": "진척 현황",
+          "row": 2,
+          "column": 1,
+          "slot": "표2-21",
+          "required": false
+        },
+        {
+          "id": "t2-r2c2",
+          "section": "진척 현황",
+          "row": 2,
+          "column": 2,
+          "slot": "표2-22",
+          "required": false
+        },
+        {
+          "id": "t2-r2c3",
+          "section": "진척 현황",
+          "row": 2,
+          "column": 3,
+          "slot": "표2-23",
+          "required": false
+        },
+        {
+          "id": "t2-r2c4",
+          "section": "진척 현황",
+          "row": 2,
+          "column": 4,
+          "slot": "표2-24",
+          "required": false
+        },
+        {
+          "id": "t2-r3c1",
+          "section": "진척 현황",
+          "row": 3,
+          "column": 1,
+          "slot": "표2-31",
+          "required": false
+        },
+        {
+          "id": "t2-r3c2",
+          "section": "진척 현황",
+          "row": 3,
+          "column": 2,
+          "slot": "표2-32",
+          "required": false
+        },
+        {
+          "id": "t2-r3c3",
+          "section": "진척 현황",
+          "row": 3,
+          "column": 3,
+          "slot": "표2-33",
+          "required": false
+        },
+        {
+          "id": "t2-r3c4",
+          "section": "진척 현황",
+          "row": 3,
+          "column": 4,
+          "slot": "표2-34",
+          "required": false
+        },
+        {
+          "id": "body-3",
+          "section": "일정 조정 요청",
+          "row": null,
+          "column": null,
+          "slot": "본문3",
+          "required": false
+        },
+        {
+          "id": "body-4",
+          "section": "향후 일정",
+          "row": null,
+          "column": null,
+          "slot": "본문4",
+          "required": false
+        }
+      ]
+    },
+    {
+      "id": "dispatch",
+      "groupId": "official",
+      "rank": 26,
+      "name": "대외 시행 기안문",
+      "aliases": [
+        "대외 시행 기안문",
+        "대외 시행",
+        "시행 기안",
+        "기안문",
+        "공문",
+        "dispatch"
+      ],
+      "exampleTitle": "보행 경로 조사 협조 공문 시행안",
+      "variant": "fixed",
+      "revision": 1,
+      "actions": [
+        "preview",
+        "download-sample",
+        "download-blank",
+        "fill"
+      ],
+      "assets": {
+        "sample": {
+          "path": "catalog/forms/dispatch-sample.hwpx",
+          "sha256": "cde0fff660d83f82f1d1edfdde8e3298f16ab847bd31c9e0afe4720e8f1f3f88"
+        },
+        "blank": {
+          "path": "catalog/forms/dispatch-blank.hwpx",
+          "sha256": "c568fdea75c5c1583e1e009e150e7f0a01e5fe60c862961cb82b22f66021cb7f"
+        }
+      },
+      "fields": [
+        {
+          "id": "title",
+          "section": "제목",
+          "row": null,
+          "column": null,
+          "slot": "문서제목",
+          "required": true
+        },
+        {
+          "id": "approval-1",
+          "section": "결재",
+          "row": 1,
+          "column": 1,
+          "slot": "결재1",
+          "required": false
+        },
+        {
+          "id": "approval-2",
+          "section": "결재",
+          "row": 1,
+          "column": 2,
+          "slot": "결재2",
+          "required": false
+        },
+        {
+          "id": "approval-3",
+          "section": "결재",
+          "row": 1,
+          "column": 3,
+          "slot": "결재3",
+          "required": false
+        },
+        {
+          "id": "info-1",
+          "section": "문서 정보",
+          "row": 1,
+          "column": 2,
+          "slot": "정보1",
+          "required": true
+        },
+        {
+          "id": "info-2",
+          "section": "문서 정보",
+          "row": 2,
+          "column": 2,
+          "slot": "정보2",
+          "required": true
+        },
+        {
+          "id": "info-3",
+          "section": "문서 정보",
+          "row": 3,
+          "column": 2,
+          "slot": "정보3",
+          "required": true
+        },
+        {
+          "id": "body-1",
+          "section": "기안 취지",
+          "row": null,
+          "column": null,
+          "slot": "본문1",
+          "required": false
+        },
+        {
+          "id": "body-2",
+          "section": "시행 문안",
+          "row": null,
+          "column": null,
+          "slot": "본문2",
+          "required": false
+        },
+        {
+          "id": "body-3",
+          "section": "붙임",
+          "row": null,
+          "column": null,
+          "slot": "본문3",
+          "required": false
+        },
+        {
+          "id": "body-4",
+          "section": "시행 정보",
+          "row": null,
+          "column": null,
+          "slot": "본문4",
+          "required": false
+        }
+      ]
+    },
+    {
+      "id": "quarterly",
+      "groupId": "reports",
+      "rank": 27,
+      "name": "분기 실적보고서",
+      "aliases": [
+        "분기 실적보고서",
+        "분기 실적",
+        "분기 보고",
+        "quarterly report"
+      ],
+      "exampleTitle": "지역 기록 교육 2분기 실적",
+      "variant": "fixed",
+      "revision": 1,
+      "actions": [
+        "preview",
+        "download-sample",
+        "download-blank",
+        "fill"
+      ],
+      "assets": {
+        "sample": {
+          "path": "catalog/forms/quarterly-sample.hwpx",
+          "sha256": "c7099ac5418d727845b1b7c947c59e40f0abed3f6dc45569c5663722c8ddcb59"
+        },
+        "blank": {
+          "path": "catalog/forms/quarterly-blank.hwpx",
+          "sha256": "a766efbddc8fa24192d148bf567bf1c9e9e4ab767293b20e3bec4b3037a118ec"
+        }
+      },
+      "fields": [
+        {
+          "id": "title",
+          "section": "제목",
+          "row": null,
+          "column": null,
+          "slot": "문서제목",
+          "required": true
+        },
+        {
+          "id": "info-1",
+          "section": "문서 정보",
+          "row": 1,
+          "column": 2,
+          "slot": "정보1",
+          "required": true
+        },
+        {
+          "id": "info-2",
+          "section": "문서 정보",
+          "row": 2,
+          "column": 2,
+          "slot": "정보2",
+          "required": true
+        },
+        {
+          "id": "info-3",
+          "section": "문서 정보",
+          "row": 3,
+          "column": 2,
+          "slot": "정보3",
+          "required": true
+        },
+        {
+          "id": "body-1",
+          "section": "주요 성과",
+          "row": null,
+          "column": null,
+          "slot": "본문1",
+          "required": false
+        },
+        {
+          "id": "t2-r1c1",
+          "section": "전 분기 대비 실적",
+          "row": 1,
+          "column": 1,
+          "slot": "표2-11",
+          "required": false
+        },
+        {
+          "id": "t2-r1c2",
+          "section": "전 분기 대비 실적",
+          "row": 1,
+          "column": 2,
+          "slot": "표2-12",
+          "required": false
+        },
+        {
+          "id": "t2-r1c3",
+          "section": "전 분기 대비 실적",
+          "row": 1,
+          "column": 3,
+          "slot": "표2-13",
+          "required": false
+        },
+        {
+          "id": "t2-r1c4",
+          "section": "전 분기 대비 실적",
+          "row": 1,
+          "column": 4,
+          "slot": "표2-14",
+          "required": false
+        },
+        {
+          "id": "t2-r2c1",
+          "section": "전 분기 대비 실적",
+          "row": 2,
+          "column": 1,
+          "slot": "표2-21",
+          "required": false
+        },
+        {
+          "id": "t2-r2c2",
+          "section": "전 분기 대비 실적",
+          "row": 2,
+          "column": 2,
+          "slot": "표2-22",
+          "required": false
+        },
+        {
+          "id": "t2-r2c3",
+          "section": "전 분기 대비 실적",
+          "row": 2,
+          "column": 3,
+          "slot": "표2-23",
+          "required": false
+        },
+        {
+          "id": "t2-r2c4",
+          "section": "전 분기 대비 실적",
+          "row": 2,
+          "column": 4,
+          "slot": "표2-24",
+          "required": false
+        },
+        {
+          "id": "t2-r3c1",
+          "section": "전 분기 대비 실적",
+          "row": 3,
+          "column": 1,
+          "slot": "표2-31",
+          "required": false
+        },
+        {
+          "id": "t2-r3c2",
+          "section": "전 분기 대비 실적",
+          "row": 3,
+          "column": 2,
+          "slot": "표2-32",
+          "required": false
+        },
+        {
+          "id": "t2-r3c3",
+          "section": "전 분기 대비 실적",
+          "row": 3,
+          "column": 3,
+          "slot": "표2-33",
+          "required": false
+        },
+        {
+          "id": "t2-r3c4",
+          "section": "전 분기 대비 실적",
+          "row": 3,
+          "column": 4,
+          "slot": "표2-34",
+          "required": false
+        },
+        {
+          "id": "body-3",
+          "section": "예산 집행",
+          "row": null,
+          "column": null,
+          "slot": "본문3",
+          "required": false
+        },
+        {
+          "id": "body-4",
+          "section": "다음 분기 과제",
+          "row": null,
+          "column": null,
+          "slot": "본문4",
+          "required": false
+        }
+      ]
+    },
+    {
+      "id": "purchase",
+      "groupId": "approvals",
+      "rank": 28,
+      "name": "물품 구매품의서",
+      "aliases": [
+        "물품 구매품의서",
+        "구매품의서",
+        "구매 품의",
+        "품의서",
+        "품의",
+        "구매",
+        "purchase request"
+      ],
+      "exampleTitle": "해변 관찰 수업용 방수 장비 구매 품의",
+      "variant": "fixed",
+      "revision": 1,
+      "actions": [
+        "preview",
+        "download-sample",
+        "download-blank",
+        "fill"
+      ],
+      "assets": {
+        "sample": {
+          "path": "catalog/forms/purchase-sample.hwpx",
+          "sha256": "d7b4af11e95a1f15ea6f6d70e97fade215f7d485dda6348992fdd2fc4092a019"
+        },
+        "blank": {
+          "path": "catalog/forms/purchase-blank.hwpx",
+          "sha256": "d06864eecba7dad6b6cc6ebd44c168eb15c80d5ec918d3092a5321d57a23568d"
+        }
+      },
+      "fields": [
+        {
+          "id": "title",
+          "section": "제목",
+          "row": null,
+          "column": null,
+          "slot": "문서제목",
+          "required": true
+        },
+        {
+          "id": "approval-1",
+          "section": "결재",
+          "row": 1,
+          "column": 1,
+          "slot": "결재1",
+          "required": false
+        },
+        {
+          "id": "approval-2",
+          "section": "결재",
+          "row": 1,
+          "column": 2,
+          "slot": "결재2",
+          "required": false
+        },
+        {
+          "id": "approval-3",
+          "section": "결재",
+          "row": 1,
+          "column": 3,
+          "slot": "결재3",
+          "required": false
+        },
+        {
+          "id": "info-1",
+          "section": "문서 정보",
+          "row": 1,
+          "column": 2,
+          "slot": "정보1",
+          "required": true
+        },
+        {
+          "id": "info-2",
+          "section": "문서 정보",
+          "row": 2,
+          "column": 2,
+          "slot": "정보2",
+          "required": true
+        },
+        {
+          "id": "info-3",
+          "section": "문서 정보",
+          "row": 3,
+          "column": 2,
+          "slot": "정보3",
+          "required": true
+        },
+        {
+          "id": "body-1",
+          "section": "구매 목적과 필요성",
+          "row": null,
+          "column": null,
+          "slot": "본문1",
+          "required": false
+        },
+        {
+          "id": "t2-r1c1",
+          "section": "산출 내역",
+          "row": 1,
+          "column": 1,
+          "slot": "표2-11",
+          "required": false
+        },
+        {
+          "id": "t2-r1c2",
+          "section": "산출 내역",
+          "row": 1,
+          "column": 2,
+          "slot": "표2-12",
+          "required": false
+        },
+        {
+          "id": "t2-r1c3",
+          "section": "산출 내역",
+          "row": 1,
+          "column": 3,
+          "slot": "표2-13",
+          "required": false
+        },
+        {
+          "id": "t2-r1c4",
+          "section": "산출 내역",
+          "row": 1,
+          "column": 4,
+          "slot": "표2-14",
+          "required": false
+        },
+        {
+          "id": "t2-r2c1",
+          "section": "산출 내역",
+          "row": 2,
+          "column": 1,
+          "slot": "표2-21",
+          "required": false
+        },
+        {
+          "id": "t2-r2c2",
+          "section": "산출 내역",
+          "row": 2,
+          "column": 2,
+          "slot": "표2-22",
+          "required": false
+        },
+        {
+          "id": "t2-r2c3",
+          "section": "산출 내역",
+          "row": 2,
+          "column": 3,
+          "slot": "표2-23",
+          "required": false
+        },
+        {
+          "id": "t2-r2c4",
+          "section": "산출 내역",
+          "row": 2,
+          "column": 4,
+          "slot": "표2-24",
+          "required": false
+        },
+        {
+          "id": "t2-r3c2",
+          "section": "산출 내역",
+          "row": 3,
+          "column": 2,
+          "slot": "표2-32",
+          "required": false
+        },
+        {
+          "id": "t2-r3c3",
+          "section": "산출 내역",
+          "row": 3,
+          "column": 3,
+          "slot": "표2-33",
+          "required": false
+        },
+        {
+          "id": "t2-r3c4",
+          "section": "산출 내역",
+          "row": 3,
+          "column": 4,
+          "slot": "표2-34",
+          "required": false
+        },
+        {
+          "id": "body-3",
+          "section": "예산 확인",
+          "row": null,
+          "column": null,
+          "slot": "본문3",
+          "required": false
+        },
+        {
+          "id": "body-4",
+          "section": "납품과 검수",
+          "row": null,
+          "column": null,
+          "slot": "본문4",
+          "required": false
+        }
+      ]
+    },
+    {
+      "id": "mouproposal",
+      "groupId": "planning",
+      "rank": 29,
+      "name": "협력 제안서",
+      "aliases": [
+        "협력 제안서",
+        "협력 제안",
+        "MOU",
+        "partnership proposal"
+      ],
+      "exampleTitle": "제주 마을 기록관과 대학의 공동 수업 제안",
+      "variant": "fixed",
+      "revision": 1,
+      "actions": [
+        "preview",
+        "download-sample",
+        "download-blank",
+        "fill"
+      ],
+      "assets": {
+        "sample": {
+          "path": "catalog/forms/mouproposal-sample.hwpx",
+          "sha256": "adce954f75047883089f3b94b2c7a2082f7040ecb4d9fdd255f04b694bbdf507"
+        },
+        "blank": {
+          "path": "catalog/forms/mouproposal-blank.hwpx",
+          "sha256": "0a050d1b89caa91341a1d419371ecfb2c0c53d6e790f25e7856fdcfab3ee0713"
+        }
+      },
+      "fields": [
+        {
+          "id": "title",
+          "section": "제목",
+          "row": null,
+          "column": null,
+          "slot": "문서제목",
+          "required": true
+        },
+        {
+          "id": "info-1",
+          "section": "문서 정보",
+          "row": 1,
+          "column": 2,
+          "slot": "정보1",
+          "required": true
+        },
+        {
+          "id": "info-2",
+          "section": "문서 정보",
+          "row": 2,
+          "column": 2,
+          "slot": "정보2",
+          "required": true
+        },
+        {
+          "id": "info-3",
+          "section": "문서 정보",
+          "row": 3,
+          "column": 2,
+          "slot": "정보3",
+          "required": true
+        },
+        {
+          "id": "body-1",
+          "section": "협력 목적",
+          "row": null,
+          "column": null,
+          "slot": "본문1",
+          "required": false
+        },
+        {
+          "id": "t2-r1c1",
+          "section": "역할 분담안",
+          "row": 1,
+          "column": 1,
+          "slot": "표2-11",
+          "required": false
+        },
+        {
+          "id": "t2-r1c2",
+          "section": "역할 분담안",
+          "row": 1,
+          "column": 2,
+          "slot": "표2-12",
+          "required": false
+        },
+        {
+          "id": "t2-r1c3",
+          "section": "역할 분담안",
+          "row": 1,
+          "column": 3,
+          "slot": "표2-13",
+          "required": false
+        },
+        {
+          "id": "t2-r2c1",
+          "section": "역할 분담안",
+          "row": 2,
+          "column": 1,
+          "slot": "표2-21",
+          "required": false
+        },
+        {
+          "id": "t2-r2c2",
+          "section": "역할 분담안",
+          "row": 2,
+          "column": 2,
+          "slot": "표2-22",
+          "required": false
+        },
+        {
+          "id": "t2-r2c3",
+          "section": "역할 분담안",
+          "row": 2,
+          "column": 3,
+          "slot": "표2-23",
+          "required": false
+        },
+        {
+          "id": "t2-r3c1",
+          "section": "역할 분담안",
+          "row": 3,
+          "column": 1,
+          "slot": "표2-31",
+          "required": false
+        },
+        {
+          "id": "t2-r3c2",
+          "section": "역할 분담안",
+          "row": 3,
+          "column": 2,
+          "slot": "표2-32",
+          "required": false
+        },
+        {
+          "id": "t2-r3c3",
+          "section": "역할 분담안",
+          "row": 3,
+          "column": 3,
+          "slot": "표2-33",
+          "required": false
+        },
+        {
+          "id": "body-3",
+          "section": "기대 성과",
+          "row": null,
+          "column": null,
+          "slot": "본문3",
+          "required": false
+        },
+        {
+          "id": "body-4",
+          "section": "회신 요청",
+          "row": null,
+          "column": null,
+          "slot": "본문4",
+          "required": false
+        }
+      ]
+    },
+    {
+      "id": "weekly",
+      "groupId": "reports",
+      "rank": 30,
+      "name": "주간 업무보고",
+      "aliases": [
+        "주간 업무보고",
+        "주간 보고",
+        "주간보고",
+        "weekly"
+      ],
+      "exampleTitle": "시민 AI 교실 개강 준비 현황",
+      "variant": "fixed",
+      "revision": 1,
+      "actions": [
+        "preview",
+        "download-sample",
+        "download-blank",
+        "fill"
+      ],
+      "assets": {
+        "sample": {
+          "path": "catalog/forms/weekly-sample.hwpx",
+          "sha256": "a0ebd5bb388062d1f6920873d5e815a393a756a592e3c316a4c4207efb40a1ed"
+        },
+        "blank": {
+          "path": "catalog/forms/weekly-blank.hwpx",
+          "sha256": "a586f4e21ef1efcfd9c7f7261315f8afdc8610ed62c3be076c4250b71156387b"
+        }
+      },
+      "fields": [
+        {
+          "id": "title",
+          "section": "제목",
+          "row": null,
+          "column": null,
+          "slot": "문서제목",
+          "required": true
+        },
+        {
+          "id": "info-1",
+          "section": "문서 정보",
+          "row": 1,
+          "column": 2,
+          "slot": "정보1",
+          "required": true
+        },
+        {
+          "id": "info-2",
+          "section": "문서 정보",
+          "row": 2,
+          "column": 2,
+          "slot": "정보2",
+          "required": true
+        },
+        {
+          "id": "info-3",
+          "section": "문서 정보",
+          "row": 3,
+          "column": 2,
+          "slot": "정보3",
+          "required": true
+        },
+        {
+          "id": "body-1",
+          "section": "이번 주 요약",
+          "row": null,
+          "column": null,
+          "slot": "본문1",
+          "required": false
+        },
+        {
+          "id": "t2-r1c1",
+          "section": "업무별 진행 상황",
+          "row": 1,
+          "column": 1,
+          "slot": "표2-11",
+          "required": false
+        },
+        {
+          "id": "t2-r1c2",
+          "section": "업무별 진행 상황",
+          "row": 1,
+          "column": 2,
+          "slot": "표2-12",
+          "required": false
+        },
+        {
+          "id": "t2-r1c3",
+          "section": "업무별 진행 상황",
+          "row": 1,
+          "column": 3,
+          "slot": "표2-13",
+          "required": false
+        },
+        {
+          "id": "t2-r2c1",
+          "section": "업무별 진행 상황",
+          "row": 2,
+          "column": 1,
+          "slot": "표2-21",
+          "required": false
+        },
+        {
+          "id": "t2-r2c2",
+          "section": "업무별 진행 상황",
+          "row": 2,
+          "column": 2,
+          "slot": "표2-22",
+          "required": false
+        },
+        {
+          "id": "t2-r2c3",
+          "section": "업무별 진행 상황",
+          "row": 2,
+          "column": 3,
+          "slot": "표2-23",
+          "required": false
+        },
+        {
+          "id": "t2-r3c1",
+          "section": "업무별 진행 상황",
+          "row": 3,
+          "column": 1,
+          "slot": "표2-31",
+          "required": false
+        },
+        {
+          "id": "t2-r3c2",
+          "section": "업무별 진행 상황",
+          "row": 3,
+          "column": 2,
+          "slot": "표2-32",
+          "required": false
+        },
+        {
+          "id": "t2-r3c3",
+          "section": "업무별 진행 상황",
+          "row": 3,
+          "column": 3,
+          "slot": "표2-33",
+          "required": false
+        },
+        {
+          "id": "body-3",
+          "section": "쟁점과 지원 요청",
+          "row": null,
+          "column": null,
+          "slot": "본문3",
+          "required": false
+        },
+        {
+          "id": "body-4",
+          "section": "다음 주 계획",
+          "row": null,
+          "column": null,
+          "slot": "본문4",
+          "required": false
+        }
+      ]
+    },
+    {
+      "id": "monthly",
+      "groupId": "reports",
+      "rank": 31,
+      "name": "월간 실적보고서",
+      "aliases": [
+        "월간 실적보고서",
+        "월간 실적",
+        "월간 보고",
+        "monthly"
+      ],
+      "exampleTitle": "4월 시민 AI 교육 운영 실적",
+      "variant": "fixed",
+      "revision": 1,
+      "actions": [
+        "preview",
+        "download-sample",
+        "download-blank",
+        "fill"
+      ],
+      "assets": {
+        "sample": {
+          "path": "catalog/forms/monthly-sample.hwpx",
+          "sha256": "ff9216c4a81c74a93fdb73a44aeedd5f5028115f58e19a95fe8c269dfc72c3d7"
+        },
+        "blank": {
+          "path": "catalog/forms/monthly-blank.hwpx",
+          "sha256": "3dbaa852917bec34ae29aa1feba58c16d858c8ba0f42932041b4562234ba81d2"
+        }
+      },
+      "fields": [
+        {
+          "id": "title",
+          "section": "제목",
+          "row": null,
+          "column": null,
+          "slot": "문서제목",
+          "required": true
+        },
+        {
+          "id": "info-1",
+          "section": "문서 정보",
+          "row": 1,
+          "column": 2,
+          "slot": "정보1",
+          "required": true
+        },
+        {
+          "id": "info-2",
+          "section": "문서 정보",
+          "row": 2,
+          "column": 2,
+          "slot": "정보2",
+          "required": true
+        },
+        {
+          "id": "info-3",
+          "section": "문서 정보",
+          "row": 3,
+          "column": 2,
+          "slot": "정보3",
+          "required": true
+        },
+        {
+          "id": "body-1",
+          "section": "월간 요약",
+          "row": null,
+          "column": null,
+          "slot": "본문1",
+          "required": false
+        },
+        {
+          "id": "t2-r1c1",
+          "section": "목표 대비 실적",
+          "row": 1,
+          "column": 1,
+          "slot": "표2-11",
+          "required": false
+        },
+        {
+          "id": "t2-r1c2",
+          "section": "목표 대비 실적",
+          "row": 1,
+          "column": 2,
+          "slot": "표2-12",
+          "required": false
+        },
+        {
+          "id": "t2-r1c3",
+          "section": "목표 대비 실적",
+          "row": 1,
+          "column": 3,
+          "slot": "표2-13",
+          "required": false
+        },
+        {
+          "id": "t2-r1c4",
+          "section": "목표 대비 실적",
+          "row": 1,
+          "column": 4,
+          "slot": "표2-14",
+          "required": false
+        },
+        {
+          "id": "t2-r2c1",
+          "section": "목표 대비 실적",
+          "row": 2,
+          "column": 1,
+          "slot": "표2-21",
+          "required": false
+        },
+        {
+          "id": "t2-r2c2",
+          "section": "목표 대비 실적",
+          "row": 2,
+          "column": 2,
+          "slot": "표2-22",
+          "required": false
+        },
+        {
+          "id": "t2-r2c3",
+          "section": "목표 대비 실적",
+          "row": 2,
+          "column": 3,
+          "slot": "표2-23",
+          "required": false
+        },
+        {
+          "id": "t2-r2c4",
+          "section": "목표 대비 실적",
+          "row": 2,
+          "column": 4,
+          "slot": "표2-24",
+          "required": false
+        },
+        {
+          "id": "t2-r3c1",
+          "section": "목표 대비 실적",
+          "row": 3,
+          "column": 1,
+          "slot": "표2-31",
+          "required": false
+        },
+        {
+          "id": "t2-r3c2",
+          "section": "목표 대비 실적",
+          "row": 3,
+          "column": 2,
+          "slot": "표2-32",
+          "required": false
+        },
+        {
+          "id": "t2-r3c3",
+          "section": "목표 대비 실적",
+          "row": 3,
+          "column": 3,
+          "slot": "표2-33",
+          "required": false
+        },
+        {
+          "id": "t2-r3c4",
+          "section": "목표 대비 실적",
+          "row": 3,
+          "column": 4,
+          "slot": "표2-34",
+          "required": false
+        },
+        {
+          "id": "body-3",
+          "section": "예산과 집행 내역",
+          "row": null,
+          "column": null,
+          "slot": "본문3",
+          "required": false
+        },
+        {
+          "id": "body-4",
+          "section": "다음 달 계획",
+          "row": null,
+          "column": null,
+          "slot": "본문4",
+          "required": false
+        }
+      ]
+    },
+    {
+      "id": "change",
+      "groupId": "approvals",
+      "rank": 32,
+      "name": "변경승인 요청서",
+      "aliases": [
+        "변경승인 요청서",
+        "변경 승인",
+        "변경 요청",
+        "change request"
+      ],
+      "exampleTitle": "원도심 보행 경로 조사 일정 변경 요청",
+      "variant": "fixed",
+      "revision": 1,
+      "actions": [
+        "preview",
+        "download-sample",
+        "download-blank",
+        "fill"
+      ],
+      "assets": {
+        "sample": {
+          "path": "catalog/forms/change-sample.hwpx",
+          "sha256": "0e802e30d1126ac0ef566137a8ff768e281b8fbbe204ff0833ef5c9f47f2ace9"
+        },
+        "blank": {
+          "path": "catalog/forms/change-blank.hwpx",
+          "sha256": "8c3658c7bcbf481ee084af79620953ee9ea4fdbf4b3b98ceeb3828f57b3b3886"
+        }
+      },
+      "fields": [
+        {
+          "id": "title",
+          "section": "제목",
+          "row": null,
+          "column": null,
+          "slot": "문서제목",
+          "required": true
+        },
+        {
+          "id": "approval-1",
+          "section": "결재",
+          "row": 1,
+          "column": 1,
+          "slot": "결재1",
+          "required": false
+        },
+        {
+          "id": "approval-2",
+          "section": "결재",
+          "row": 1,
+          "column": 2,
+          "slot": "결재2",
+          "required": false
+        },
+        {
+          "id": "approval-3",
+          "section": "결재",
+          "row": 1,
+          "column": 3,
+          "slot": "결재3",
+          "required": false
+        },
+        {
+          "id": "info-1",
+          "section": "문서 정보",
+          "row": 1,
+          "column": 2,
+          "slot": "정보1",
+          "required": true
+        },
+        {
+          "id": "info-2",
+          "section": "문서 정보",
+          "row": 2,
+          "column": 2,
+          "slot": "정보2",
+          "required": true
+        },
+        {
+          "id": "info-3",
+          "section": "문서 정보",
+          "row": 3,
+          "column": 2,
+          "slot": "정보3",
+          "required": true
+        },
+        {
+          "id": "body-1",
+          "section": "사유와 요청 시점",
+          "row": null,
+          "column": null,
+          "slot": "본문1",
+          "required": false
+        },
+        {
+          "id": "t2-r1c1",
+          "section": "변경 전후 비교",
+          "row": 1,
+          "column": 1,
+          "slot": "표2-11",
+          "required": false
+        },
+        {
+          "id": "t2-r1c2",
+          "section": "변경 전후 비교",
+          "row": 1,
+          "column": 2,
+          "slot": "표2-12",
+          "required": false
+        },
+        {
+          "id": "t2-r1c3",
+          "section": "변경 전후 비교",
+          "row": 1,
+          "column": 3,
+          "slot": "표2-13",
+          "required": false
+        },
+        {
+          "id": "t2-r2c1",
+          "section": "변경 전후 비교",
+          "row": 2,
+          "column": 1,
+          "slot": "표2-21",
+          "required": false
+        },
+        {
+          "id": "t2-r2c2",
+          "section": "변경 전후 비교",
+          "row": 2,
+          "column": 2,
+          "slot": "표2-22",
+          "required": false
+        },
+        {
+          "id": "t2-r2c3",
+          "section": "변경 전후 비교",
+          "row": 2,
+          "column": 3,
+          "slot": "표2-23",
+          "required": false
+        },
+        {
+          "id": "t2-r3c1",
+          "section": "변경 전후 비교",
+          "row": 3,
+          "column": 1,
+          "slot": "표2-31",
+          "required": false
+        },
+        {
+          "id": "t2-r3c2",
+          "section": "변경 전후 비교",
+          "row": 3,
+          "column": 2,
+          "slot": "표2-32",
+          "required": false
+        },
+        {
+          "id": "t2-r3c3",
+          "section": "변경 전후 비교",
+          "row": 3,
+          "column": 3,
+          "slot": "표2-33",
+          "required": false
+        },
+        {
+          "id": "body-3",
+          "section": "영향 검토",
+          "row": null,
+          "column": null,
+          "slot": "본문3",
+          "required": false
+        },
+        {
+          "id": "body-4",
+          "section": "승인 후 조치",
+          "row": null,
+          "column": null,
+          "slot": "본문4",
+          "required": false
+        }
+      ]
+    },
+    {
+      "id": "payment",
+      "groupId": "approvals",
+      "rank": 33,
+      "name": "지출결의서 초안",
+      "aliases": [
+        "지출결의서 초안",
+        "지출결의서",
+        "지출 결의",
+        "결의서",
+        "payment"
+      ],
+      "exampleTitle": "방수 장비 납품 대금 지급 결의안",
+      "variant": "fixed",
+      "revision": 1,
+      "actions": [
+        "preview",
+        "download-sample",
+        "download-blank",
+        "fill"
+      ],
+      "assets": {
+        "sample": {
+          "path": "catalog/forms/payment-sample.hwpx",
+          "sha256": "7bc31fa34a6a38056ce2f7f236ddcec6edfc4843011794533fd2b0875bee6ba0"
+        },
+        "blank": {
+          "path": "catalog/forms/payment-blank.hwpx",
+          "sha256": "fe98bd527aa7d352871652a25154dd290315019e3c2bdb5a65a5db7684251604"
+        }
+      },
+      "fields": [
+        {
+          "id": "title",
+          "section": "제목",
+          "row": null,
+          "column": null,
+          "slot": "문서제목",
+          "required": true
+        },
+        {
+          "id": "approval-1",
+          "section": "결재",
+          "row": 1,
+          "column": 1,
+          "slot": "결재1",
+          "required": false
+        },
+        {
+          "id": "approval-2",
+          "section": "결재",
+          "row": 1,
+          "column": 2,
+          "slot": "결재2",
+          "required": false
+        },
+        {
+          "id": "approval-3",
+          "section": "결재",
+          "row": 1,
+          "column": 3,
+          "slot": "결재3",
+          "required": false
+        },
+        {
+          "id": "approval-4",
+          "section": "결재",
+          "row": 1,
+          "column": 4,
+          "slot": "결재4",
+          "required": false
+        },
+        {
+          "id": "info-1",
+          "section": "문서 정보",
+          "row": 1,
+          "column": 2,
+          "slot": "정보1",
+          "required": true
+        },
+        {
+          "id": "info-2",
+          "section": "문서 정보",
+          "row": 2,
+          "column": 2,
+          "slot": "정보2",
+          "required": true
+        },
+        {
+          "id": "info-3",
+          "section": "문서 정보",
+          "row": 3,
+          "column": 2,
+          "slot": "정보3",
+          "required": true
+        },
+        {
+          "id": "body-1",
+          "section": "지급 사유",
+          "row": null,
+          "column": null,
+          "slot": "본문1",
+          "required": false
+        },
+        {
+          "id": "t2-r1c1",
+          "section": "지급 결의 내역",
+          "row": 1,
+          "column": 1,
+          "slot": "표2-11",
+          "required": false
+        },
+        {
+          "id": "t2-r1c2",
+          "section": "지급 결의 내역",
+          "row": 1,
+          "column": 2,
+          "slot": "표2-12",
+          "required": false
+        },
+        {
+          "id": "t2-r1c3",
+          "section": "지급 결의 내역",
+          "row": 1,
+          "column": 3,
+          "slot": "표2-13",
+          "required": false
+        },
+        {
+          "id": "t2-r1c4",
+          "section": "지급 결의 내역",
+          "row": 1,
+          "column": 4,
+          "slot": "표2-14",
+          "required": false
+        },
+        {
+          "id": "t2-r2c1",
+          "section": "지급 결의 내역",
+          "row": 2,
+          "column": 1,
+          "slot": "표2-21",
+          "required": false
+        },
+        {
+          "id": "t2-r2c2",
+          "section": "지급 결의 내역",
+          "row": 2,
+          "column": 2,
+          "slot": "표2-22",
+          "required": false
+        },
+        {
+          "id": "t2-r2c3",
+          "section": "지급 결의 내역",
+          "row": 2,
+          "column": 3,
+          "slot": "표2-23",
+          "required": false
+        },
+        {
+          "id": "t2-r2c4",
+          "section": "지급 결의 내역",
+          "row": 2,
+          "column": 4,
+          "slot": "표2-24",
+          "required": false
+        },
+        {
+          "id": "t2-r3c2",
+          "section": "지급 결의 내역",
+          "row": 3,
+          "column": 2,
+          "slot": "표2-32",
+          "required": false
+        },
+        {
+          "id": "t2-r3c3",
+          "section": "지급 결의 내역",
+          "row": 3,
+          "column": 3,
+          "slot": "표2-33",
+          "required": false
+        },
+        {
+          "id": "t2-r3c4",
+          "section": "지급 결의 내역",
+          "row": 3,
+          "column": 4,
+          "slot": "표2-34",
+          "required": false
+        },
+        {
+          "id": "body-3",
+          "section": "지급 대상과 방법",
+          "row": null,
+          "column": null,
+          "slot": "본문3",
+          "required": false
+        },
+        {
+          "id": "body-4",
+          "section": "증빙과 확인",
+          "row": null,
+          "column": null,
+          "slot": "본문4",
+          "required": false
+        }
+      ]
+    },
+    {
+      "id": "letter",
+      "groupId": "notices",
+      "rank": 34,
+      "name": "가정통신문",
+      "aliases": [
+        "가정통신문",
+        "가정 통신문",
+        "통신문",
+        "letter"
+      ],
+      "exampleTitle": "AI 체험 프로그램 신청 안내",
+      "pageCount": 1,
+      "variant": "designed",
+      "revision": 1,
+      "actions": [
+        "preview"
+      ]
+    },
+    {
+      "id": "news",
+      "groupId": "notices",
+      "rank": 35,
+      "name": "소식지",
+      "aliases": [
+        "소식지",
+        "뉴스레터",
+        "newsletter",
+        "news"
+      ],
+      "exampleTitle": "시민 AI 교실 소식 2027년 봄호",
+      "pageCount": 2,
+      "variant": "designed",
+      "revision": 1,
+      "actions": [
+        "preview"
+      ]
+    },
+    {
+      "id": "internal",
+      "groupId": "approvals",
+      "rank": 36,
+      "name": "내부 업무연락",
+      "aliases": [
+        "내부 업무연락",
+        "업무연락",
+        "내부문서",
+        "내부 문서",
+        "internal notice"
+      ],
+      "exampleTitle": "다음 학기 공동 실습실 사용 수요 조사",
+      "variant": "fixed",
+      "revision": 1,
+      "actions": [
+        "preview",
+        "download-sample",
+        "download-blank",
+        "fill"
+      ],
+      "assets": {
+        "sample": {
+          "path": "catalog/forms/internal-sample.hwpx",
+          "sha256": "c3893bb5b181ae92b1f238ec10fbfcaa5053e6b3ba61f6ada39047c30f18b991"
+        },
+        "blank": {
+          "path": "catalog/forms/internal-blank.hwpx",
+          "sha256": "965fb483d919b3091fabfdc0aabc3b16316df3d87284537ce001e11693e9f06e"
+        }
+      },
+      "fields": [
+        {
+          "id": "title",
+          "section": "제목",
+          "row": null,
+          "column": null,
+          "slot": "문서제목",
+          "required": true
+        },
+        {
+          "id": "info-1",
+          "section": "문서 정보",
+          "row": 1,
+          "column": 2,
+          "slot": "정보1",
+          "required": true
+        },
+        {
+          "id": "info-2",
+          "section": "문서 정보",
+          "row": 2,
+          "column": 2,
+          "slot": "정보2",
+          "required": true
+        },
+        {
+          "id": "info-3",
+          "section": "문서 정보",
+          "row": 3,
+          "column": 2,
+          "slot": "정보3",
+          "required": true
+        },
+        {
+          "id": "body-1",
+          "section": "협조 요청",
+          "row": null,
+          "column": null,
+          "slot": "본문1",
+          "required": false
+        },
+        {
+          "id": "t2-r1c1",
+          "section": "회신 항목 예시",
+          "row": 1,
+          "column": 1,
+          "slot": "표2-11",
+          "required": false
+        },
+        {
+          "id": "t2-r1c2",
+          "section": "회신 항목 예시",
+          "row": 1,
+          "column": 2,
+          "slot": "표2-12",
+          "required": false
+        },
+        {
+          "id": "t2-r1c3",
+          "section": "회신 항목 예시",
+          "row": 1,
+          "column": 3,
+          "slot": "표2-13",
+          "required": false
+        },
+        {
+          "id": "t2-r1c4",
+          "section": "회신 항목 예시",
+          "row": 1,
+          "column": 4,
+          "slot": "표2-14",
+          "required": false
+        },
+        {
+          "id": "t2-r2c1",
+          "section": "회신 항목 예시",
+          "row": 2,
+          "column": 1,
+          "slot": "표2-21",
+          "required": false
+        },
+        {
+          "id": "t2-r2c2",
+          "section": "회신 항목 예시",
+          "row": 2,
+          "column": 2,
+          "slot": "표2-22",
+          "required": false
+        },
+        {
+          "id": "t2-r2c3",
+          "section": "회신 항목 예시",
+          "row": 2,
+          "column": 3,
+          "slot": "표2-23",
+          "required": false
+        },
+        {
+          "id": "t2-r2c4",
+          "section": "회신 항목 예시",
+          "row": 2,
+          "column": 4,
+          "slot": "표2-24",
+          "required": false
+        },
+        {
+          "id": "body-3",
+          "section": "제출 방법",
+          "row": null,
+          "column": null,
+          "slot": "본문3",
+          "required": false
+        },
+        {
+          "id": "body-4",
+          "section": "이후 일정",
+          "row": null,
+          "column": null,
+          "slot": "본문4",
+          "required": false
+        }
+      ]
+    }
+  ]
+}

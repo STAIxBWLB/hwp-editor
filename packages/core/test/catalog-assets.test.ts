@@ -1,0 +1,219 @@
+import { execFileSync } from "node:child_process";
+import { readFileSync, readdirSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { inflateRawSync } from "node:zlib";
+import { describe, expect, it } from "vitest";
+import {
+  type CatalogEntry,
+  type CatalogManifest,
+  catalogAssetSha256,
+  checkCatalogFields,
+  validateCatalog,
+  verifyCatalogAsset,
+} from "../src/catalog.js";
+
+/** `packages/core/catalog/manifest.json`. */
+const shipped = (): any => JSON.parse(readFileSync(new URL("../catalog/manifest.json", import.meta.url), "utf8"));
+const manifest = (): CatalogManifest => validateCatalog(shipped());
+const fixed = (): CatalogEntry[] => manifest().entries.filter(item => item.variant === "fixed");
+/** A manifest path (`catalog/forms/x.hwpx`) as a URL beside this test. */
+const at = (path: string): URL => new URL(`../${path}`, import.meta.url);
+/** The same path as the engine expects it on its command line. */
+const file = (entry: CatalogEntry, asset: "sample" | "blank"): string => fileURLToPath(at(entry.assets![asset].path));
+
+/** The ten package parts every HWPX form here carries, and nothing else. */
+const PARTS = [
+  "mimetype",
+  "version.xml",
+  "META-INF/container.rdf",
+  "META-INF/container.xml",
+  "META-INF/manifest.xml",
+  "Contents/content.hpf",
+  "Contents/header.xml",
+  "Contents/section0.xml",
+  "Preview/PrvText.txt",
+  "settings.xml",
+];
+/** Metadata the forms must leave empty: only the creator and the title are set. */
+const EMPTY_META = ["subject", "description", "lastsaveby", "CreatedDate", "ModifiedDate", "date", "keyword"];
+const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/gu;
+const URL_IN_TEXT = /(?:https?:\/\/|www\.)/giu;
+const PHONE = /0\d{1,2}-\d{3,4}-\d{4}/gu;
+/**
+ * The only organization names the 58 files may mention. They are invented on
+ * purpose: the package is public, and a real institution in a sample form is a
+ * claim its authors never agreed to.
+ */
+const ORGANIZATIONS = ["교육과정위원회", "사업관리위원회", "예시대학교", "운영위원회"];
+const ORGANIZATION = /[가-힣A-Za-z0-9]+(?:대학교|대학|연구원|연구소|센터|협회|재단|공사|공단|시청|도청|교육청|학교|병원|주식회사|은행|기관|위원회|진흥원|출판사|도서관|기업)/gu;
+
+interface ZipPart {
+  name: string;
+  /** 0 for a STORED part, 8 for a deflated one. */
+  compression: number;
+  data: Uint8Array;
+}
+
+/**
+ * The parts of a zip, read from its central directory.
+ *
+ * The repository carries no zip reader and no archiver, and an HWPX package is
+ * the only place this test needs one: the central directory names the entries
+ * and `node:zlib` inflates the eight deflated parts.
+ */
+function readZip(bytes: Uint8Array): ZipPart[] {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const EOCD = 0x06054b50;
+  let tail = -1;
+  for (let offset = bytes.byteLength - 22; offset >= 0; offset--) {
+    if (view.getUint32(offset, true) === EOCD) { tail = offset; break; }
+  }
+  if (tail < 0) throw new Error("no end-of-central-directory record");
+  const count = view.getUint16(tail + 10, true);
+  const parts: ZipPart[] = [];
+  let cursor = view.getUint32(tail + 16, true);
+  for (let index = 0; index < count; index++) {
+    if (view.getUint32(cursor, true) !== 0x02014b50) throw new Error("bad central directory entry");
+    const compression = view.getUint16(cursor + 10, true);
+    const compressed = view.getUint32(cursor + 20, true);
+    const nameLength = view.getUint16(cursor + 28, true);
+    const extraLength = view.getUint16(cursor + 30, true);
+    const commentLength = view.getUint16(cursor + 32, true);
+    const local = view.getUint32(cursor + 42, true);
+    const name = new TextDecoder().decode(bytes.subarray(cursor + 46, cursor + 46 + nameLength));
+    cursor += 46 + nameLength + extraLength + commentLength;
+    if (view.getUint32(local, true) !== 0x04034b50) throw new Error(`bad local header for ${name}`);
+    // The local header's own name and extra lengths decide where its data starts.
+    const start = local + 30 + view.getUint16(local + 26, true) + view.getUint16(local + 28, true);
+    const data = bytes.subarray(start, start + compressed);
+    parts.push({ name, compression, data: compression === 0 ? data : new Uint8Array(inflateRawSync(data)) });
+  }
+  if (parts.length !== count) throw new Error(`${parts.length} of ${count} parts read`);
+  return parts;
+}
+
+const text = (part: ZipPart): string => new TextDecoder("utf-8").decode(part.data);
+
+/** Character data only: a namespace URI lives in an attribute, not in the body. */
+function characterData(markup: string): string {
+  return markup
+    .replace(/<[^>]*>/gu, " ")
+    .replace(/&lt;/gu, "<")
+    .replace(/&gt;/gu, ">")
+    .replace(/&quot;/gu, "\"")
+    .replace(/&apos;/gu, "'")
+    .replace(/&amp;/gu, "&");
+}
+
+/** One `<opf:meta name="…" content="text">` value; the empty string for a self-closing one. */
+function meta(hpf: string, name: string): string | null {
+  const value = new RegExp(`<opf:meta name="${name}" content="text">(.*?)</opf:meta>`, "su").exec(hpf);
+  if (value !== null) return value[1] ?? "";
+  return new RegExp(`<opf:meta name="${name}" content="text"\\s*/>`, "u").test(hpf) ? "" : null;
+}
+
+/** `ahwp --version`'s `2.7.0`, or null when no released engine is on PATH. */
+function engineVersion(): string | null {
+  try {
+    const reported = /ahwp (\d+\.\d+\.\d+)/u.exec(execFileSync("ahwp", ["--version"], { encoding: "utf8" }));
+    return reported?.[1] ?? null;
+  } catch {
+    return null;
+  }
+}
+
+const VERSION = engineVersion();
+/** The release the manifest's slot keys were read from; a build from source is not one. */
+const RELEASE = VERSION === null ? null : (() => {
+  const [major, minor] = VERSION.split(".").map(part => Number(part));
+  return (major ?? 0) > 2 || ((major ?? 0) === 2 && (minor ?? 0) >= 7) ? VERSION : null;
+})();
+const SKIP = RELEASE === null
+  ? `no released ahwp (>= 2.7.0) on PATH: found ${VERSION === null ? "none" : VERSION}`
+  : false;
+if (SKIP !== false) console.warn(`catalog-assets: skipping the engine cases, ${SKIP}`);
+
+describe("catalogue assets", () => {
+  it("ships exactly the 58 named files and the manifest under catalog/", () => {
+    expect(readdirSync(new URL("../catalog/", import.meta.url)).sort()).toEqual(["forms", "manifest.json"]);
+    const expected = fixed().flatMap(item => [`${item.id}-blank.hwpx`, `${item.id}-sample.hwpx`]).sort();
+    expect(expected).toHaveLength(58);
+    expect(readdirSync(new URL("../catalog/forms/", import.meta.url)).sort()).toEqual(expected);
+  });
+
+  it("matches every file to the hash the manifest promised", async () => {
+    const hashes: string[] = [];
+    for (const item of fixed()) {
+      for (const asset of [item.assets!.sample, item.assets!.blank]) {
+        const bytes = readFileSync(at(asset.path));
+        expect(await catalogAssetSha256(bytes)).toBe(asset.sha256);
+        expect(await verifyCatalogAsset(asset, bytes)).toBe(true);
+        hashes.push(asset.sha256);
+      }
+    }
+    expect(hashes).toHaveLength(58);
+    expect(new Set(hashes).size).toBe(58);
+    expect(await verifyCatalogAsset(fixed()[0]!.assets!.blank, new Uint8Array([0]))).toBe(false);
+  });
+
+  it("admits each file as a ten-part package with an empty identity block", () => {
+    const seen = new Set<string>();
+    for (const item of fixed()) {
+      for (const path of [item.assets!.sample.path, item.assets!.blank.path]) {
+        const parts = readZip(readFileSync(at(path)));
+        expect(parts.map(part => part.name)).toEqual(PARTS);
+        // OPC wants the package's media type first and uncompressed, so a reader
+        // can sniff it without inflating anything.
+        expect(parts[0]!.compression).toBe(0);
+        const hpf = text(parts.find(part => part.name === "Contents/content.hpf")!);
+        expect(meta(hpf, "creator")).toBe("hwp-cli");
+        expect(/<opf:title>(.+?)<\/opf:title>/su.exec(hpf)?.[1]?.trim()).toBeTruthy();
+        for (const name of EMPTY_META) {
+          expect(meta(hpf, name)).toBe("");
+        }
+        const body = characterData(text(parts.find(part => part.name === "Contents/section0.xml")!));
+        const preview = text(parts.find(part => part.name === "Preview/PrvText.txt")!);
+        for (const found of (body + "\n" + preview).match(EMAIL) ?? []) {
+          throw new Error(`${path} carries an e-mail address: ${found}`);
+        }
+        expect((body + "\n" + preview).match(URL_IN_TEXT)).toBeNull();
+        expect((body + "\n" + preview).match(PHONE)).toBeNull();
+        for (const name of body.match(ORGANIZATION) ?? []) seen.add(name);
+      }
+    }
+    expect([...seen].sort()).toEqual(ORGANIZATIONS);
+  });
+});
+
+describe.skipIf(SKIP !== false)("catalogue blanks against the released engine", () => {
+  it("discovers in each blank exactly the slots its entry maps", () => {
+    for (const item of fixed()) {
+      const reported = JSON.parse(execFileSync(
+        "ahwp",
+        ["slots", file(item, "blank"), "--json"],
+        { encoding: "utf8" },
+      )) as { placeholders: { name: string; occurrences: number }[] };
+      const names = reported.placeholders.map(found => found.name);
+      expect(names).toHaveLength(item.fields!.length);
+      expect([...names].sort()).toEqual(item.fields!.map(field => field.slot).sort());
+      expect(() => checkCatalogFields(item, names)).not.toThrow();
+    }
+  }, 120_000);
+
+  it("passes validate and lint --strict on all 58 files", () => {
+    let checked = 0;
+    for (const item of fixed()) {
+      for (const asset of ["sample", "blank"] as const) {
+        const path = file(item, asset);
+        const validated = JSON.parse(execFileSync("ahwp", ["validate", path, "--json"], { encoding: "utf8" })) as { errors: unknown[] };
+        expect(validated.errors).toEqual([]);
+        const linted = JSON.parse(execFileSync("ahwp", ["lint", path, "--strict", "--json"], { encoding: "utf8" })) as {
+          summary: { error_count: number; warning_count: number };
+        };
+        expect(linted.summary).toEqual({ error_count: 0, warning_count: 0 });
+        checked++;
+      }
+    }
+    expect(checked).toBe(58);
+  }, 180_000);
+});

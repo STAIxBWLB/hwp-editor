@@ -1,0 +1,328 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import {
+  CATALOG_CONTRACT,
+  CATALOG_VERSION,
+  type CatalogEntry,
+  type CatalogManifest,
+  CatalogError,
+  catalogOrder,
+  checkCatalogFields,
+  isCatalogError,
+  searchCatalog,
+  validateCatalog,
+} from "../src/catalog.js";
+
+/** The manifest as it ships, parsed fresh on every read so a case cannot leak a mutation. */
+const shipped = (): any => JSON.parse(readFileSync(new URL("../catalog/manifest.json", import.meta.url), "utf8"));
+const manifest = (): CatalogManifest => validateCatalog(shipped());
+/** The entry with this id, out of the validated manifest. */
+const entry = (id: string): CatalogEntry => {
+  const found = manifest().entries.find(candidate => candidate.id === id);
+  if (found === undefined) throw new Error(`no entry ${id}`);
+  return found;
+};
+/** The same entry, out of a mutable copy of the shipped JSON. */
+const at = (raw: any, id: string): any => {
+  const found = raw.entries.find((item: any) => item.id === id);
+  if (found === undefined) throw new Error(`no entry ${id}`);
+  return found;
+};
+
+/** The global order the catalogue publishes, verbatim. */
+const ORDER = [
+  "minutes", "operation", "memo", "worknote", "plan", "review", "proposal", "eventplan",
+  "request", "research", "specification", "agreement", "notice", "report", "agenda",
+  "response", "tripreport", "travel", "approval", "eventreport", "labnote", "press",
+  "evaluation", "guide", "interim", "dispatch", "quarterly", "purchase", "mouproposal",
+  "weekly", "monthly", "change", "payment", "letter", "news", "internal",
+];
+
+/** Refuse a mutation of the shipped manifest with `code`, and say `says` in the message. */
+function refusal(mutate: (raw: any) => void, code: string, says?: string): CatalogError {
+  const raw = shipped();
+  mutate(raw);
+  try {
+    validateCatalog(raw);
+  } catch (error) {
+    expect(isCatalogError(error)).toBe(true);
+    const refused = error as CatalogError;
+    expect(refused.code).toBe(code);
+    if (says !== undefined) expect(refused.message).toContain(says);
+    return refused;
+  }
+  throw new Error(`the catalogue accepted a manifest that should be ${code}`);
+}
+
+describe("form catalogue", () => {
+  it("declares the one contract and version this module reads", () => {
+    const raw = shipped();
+    expect(raw.contract).toBe(CATALOG_CONTRACT);
+    expect(raw.version).toBe(CATALOG_VERSION);
+    expect(manifest().contract).toBe(CATALOG_CONTRACT);
+    expect(manifest().version).toBe(CATALOG_VERSION);
+  });
+
+  it("ships 36 kinds in seven groups sized 4/8/9/3/5/2/5", () => {
+    const catalogue = manifest();
+    expect(catalogue.entries).toHaveLength(36);
+    expect(new Set(catalogue.entries.map(item => item.id)).size).toBe(36);
+    expect(catalogue.groups.map(group => group.id)).toEqual([
+      "meetings", "planning", "reports", "official", "notices", "travel", "approvals",
+    ]);
+    expect(catalogue.groups.map(group => group.name)).toEqual([
+      "회의·노트", "기획·제안", "보고·평가", "공문·회신", "안내·홍보", "출장", "결재·품의",
+    ]);
+    expect(catalogue.groups.map(group => group.order)).toEqual([1, 2, 3, 4, 5, 6, 7]);
+    expect(catalogue.groups.map(group => catalogue.entries.filter(item => item.groupId === group.id).length))
+      .toEqual([4, 8, 9, 3, 5, 2, 5]);
+  });
+
+  it("orders every kind by its global rank", () => {
+    expect(catalogOrder(manifest()).map(item => item.id)).toEqual(ORDER);
+    expect(manifest().entries.map(item => item.rank).sort((left, right) => left - right))
+      .toEqual(Array.from({ length: 36 }, (_, index) => index + 1));
+  });
+
+  it("keeps each group's kinds in their global positions", () => {
+    const catalogue = manifest();
+    const members = (groupId: string): string[] => catalogOrder(catalogue, groupId).map(item => item.id);
+    expect(members("meetings")).toEqual(["minutes", "worknote", "agenda", "labnote"]);
+    expect(members("planning")).toEqual([
+      "operation", "plan", "proposal", "eventplan", "research", "specification", "agreement", "mouproposal",
+    ]);
+    expect(members("reports")).toEqual([
+      "memo", "review", "report", "eventreport", "evaluation", "interim", "quarterly", "weekly", "monthly",
+    ]);
+    expect(members("official")).toEqual(["request", "response", "dispatch"]);
+    expect(members("notices")).toEqual(["notice", "press", "guide", "letter", "news"]);
+    expect(members("travel")).toEqual(["tripreport", "travel"]);
+    expect(members("approvals")).toEqual(["approval", "purchase", "change", "payment", "internal"]);
+    expect(members("archive")).toEqual([]);
+  });
+
+  it("describes seven designed kinds with the issue's page counts and nothing else", () => {
+    const designed = manifest().entries.filter(item => item.variant === "designed");
+    expect(designed.map(item => item.id)).toEqual([
+      "memo", "plan", "research", "report", "guide", "letter", "news",
+    ]);
+    expect(Object.fromEntries(designed.map(item => [item.id, item.pageCount]))).toEqual({
+      memo: 2, plan: 7, research: 2, report: 2, guide: 3, letter: 1, news: 2,
+    });
+    for (const item of designed) {
+      expect(item.actions).toEqual(["preview"]);
+      expect(item.assets).toBeUndefined();
+      expect(item.fields).toBeUndefined();
+    }
+  });
+
+  it("gives the 29 fixed forms both files, every action and a field mapping", () => {
+    const fixed = manifest().entries.filter(item => item.variant === "fixed");
+    expect(fixed).toHaveLength(29);
+    let fields = 0;
+    for (const item of fixed) {
+      expect(item.actions).toEqual(["preview", "download-sample", "download-blank", "fill"]);
+      expect(item.assets?.sample.path).toBe(`catalog/forms/${item.id}-sample.hwpx`);
+      expect(item.assets?.blank.path).toBe(`catalog/forms/${item.id}-blank.hwpx`);
+      expect(item.revision).toBeGreaterThanOrEqual(1);
+      // A form's page count depends on the fonts a render has, so it is no claim here.
+      expect(item.pageCount).toBeUndefined();
+      expect(item.fields?.length ?? 0).toBeGreaterThan(0);
+      fields += item.fields?.length ?? 0;
+    }
+    // 485 slots over the 29 blanks, each addressed exactly once.
+    expect(fields).toBe(485);
+  });
+
+  it("refuses a stranger's contract and a version it does not read", () => {
+    refusal(raw => { raw.contract = "some-other-catalog"; }, "catalog_invalid", "contract");
+    refusal(raw => { raw.version = 2; }, "catalog_version", "version");
+  });
+
+  it("refuses a duplicate kind id", () => {
+    refusal(raw => { at(raw, "operation").id = "minutes"; }, "catalog_duplicate", "appears twice");
+  });
+
+  it("refuses a rank that is not a permutation of 1..36", () => {
+    refusal(raw => { at(raw, "minutes").rank = 37; }, "catalog_rank", "rank 1 is missing");
+  });
+
+  it("refuses an unknown group and a group left empty", () => {
+    refusal(raw => { at(raw, "minutes").groupId = "archive"; }, "catalog_group", "no such group");
+    // Renumbered so the rank check passes and the empty group is what fails.
+    refusal(raw => {
+      raw.entries = raw.entries.filter((item: any) => item.groupId !== "travel");
+      raw.entries.forEach((item: any, index: number) => { item.rank = index + 1; });
+    }, "catalog_group", "travel");
+  });
+
+  it("refuses asset paths that leave the package", () => {
+    const paths = [
+      "/etc/hosts.hwpx",
+      "catalog/../manifest.json",
+      "https://example.test/a.hwpx",
+      "file:///a.hwpx",
+      "catalog//forms/a.hwpx",
+      "catalog\\forms\\a.hwpx",
+      "catalog/forms/a.hwpx?v=1",
+    ];
+    for (const path of paths) {
+      refusal(raw => { at(raw, "minutes").assets.sample.path = path; }, "catalog_path", "package-relative");
+    }
+  });
+
+  it("refuses a SHA-256 that is not 64 lowercase hex characters", () => {
+    const hashes = ["abc", "A".repeat(64), "g".repeat(64), "a".repeat(63), `${"a".repeat(64)}0`];
+    for (const sha256 of hashes) {
+      refusal(raw => { at(raw, "minutes").assets.blank.sha256 = sha256; }, "catalog_hash", "64 lowercase hex");
+    }
+  });
+
+  it("refuses two fields claiming one slot key, or one field id twice", () => {
+    refusal(raw => {
+      const minutes = at(raw, "minutes");
+      minutes.fields[1].slot = minutes.fields[0].slot;
+    }, "catalog_duplicate", "slot key");
+    refusal(raw => {
+      const minutes = at(raw, "minutes");
+      minutes.fields[1].id = minutes.fields[0].id;
+    }, "catalog_duplicate", "field id");
+  });
+
+  it("refuses a fixed form that hides an action, or a designed kind that promises one", () => {
+    refusal(raw => {
+      at(raw, "minutes").actions = ["preview", "download-sample", "download-blank"];
+    }, "catalog_invalid", "every action");
+    refusal(raw => {
+      at(raw, "memo").actions = ["preview", "fill"];
+    }, "catalog_invalid", "preview only");
+    refusal(raw => {
+      raw.entries.find((item: any) => item.id === "memo").assets = at(raw, "minutes").assets;
+    }, "catalog_invalid", "no assets or fields");
+  });
+
+  it("refuses a designed kind with no page count, or a fixed form that claims one", () => {
+    refusal(raw => { delete at(raw, "memo").pageCount; }, "catalog_invalid", "expected a positive integer");
+    refusal(raw => { at(raw, "minutes").pageCount = 1; }, "catalog_invalid", "no page count");
+  });
+
+  it("refuses half a cell coordinate, and a required flag that is not a boolean", () => {
+    refusal(raw => {
+      const cell = at(raw, "minutes").fields.find((field: any) => field.row !== null);
+      cell.column = null;
+    }, "catalog_invalid", "both set or both null");
+    refusal(raw => { at(raw, "minutes").fields[0].required = "yes"; }, "catalog_invalid", "expected a boolean");
+  });
+
+  it("marks each field with a stable id, a section, a slot key and a required flag", () => {
+    for (const item of manifest().entries.filter(candidate => candidate.variant === "fixed")) {
+      expect(new Set(item.fields!.map(field => field.id)).size).toBe(item.fields!.length);
+      expect(new Set(item.fields!.map(field => field.slot)).size).toBe(item.fields!.length);
+      for (const field of item.fields!) {
+        expect(field.id).toMatch(/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/u);
+        expect(field.section).not.toBe("");
+        expect(field.slot).not.toBe("");
+        expect(typeof field.required).toBe("boolean");
+        expect((field.row === null) === (field.column === null)).toBe(true);
+      }
+    }
+  });
+});
+
+describe("catalogue search", () => {
+  const found = (query: string): string[] => searchCatalog(manifest(), query).map(item => item.id);
+
+  it("finds every kind by each of its aliases", () => {
+    for (const item of manifest().entries) {
+      expect(item.aliases.length).toBeGreaterThan(0);
+      for (const alias of item.aliases) {
+        expect(found(alias)).toContain(item.id);
+      }
+    }
+  });
+
+  it("finds each kind by its own name", () => {
+    for (const item of manifest().entries) {
+      expect(found(item.name)).toContain(item.id);
+    }
+  });
+
+  it("ignores Korean spacing, punctuation and case", () => {
+    expect(found("업무노트")).toEqual(found("업무 노트"));
+    expect(found("업무·노트")).toEqual(found("업무 노트"));
+    expect(found("업무-노트")).toEqual(found("업무 노트"));
+    expect(found("업무노트")).toEqual(["worknote"]);
+    expect(found("MOU")).toEqual(found("mou"));
+    expect(found("TOR")).toEqual(found("tor"));
+    expect(found("ｍｅｍｏ")).toEqual(["memo"]);
+  });
+
+  it("searches every group, keeping the global order", () => {
+    expect(found("공문")).toEqual(["request", "response", "dispatch"]);
+    expect(found("노트")).toEqual(["worknote", "labnote"]);
+    expect(found("보고")).toEqual([
+      "memo", "review", "report", "eventreport", "interim", "quarterly", "weekly", "monthly",
+    ]);
+  });
+
+  it("returns nothing for a term no kind carries", () => {
+    expect(found("경매")).toEqual([]);
+    expect(found("zzz")).toEqual([]);
+  });
+
+  it("shows the whole order for an empty or contentless query", () => {
+    const order = catalogOrder(manifest()).map(item => item.id);
+    expect(found("")).toEqual(order);
+    expect(found("   ")).toEqual(order);
+    expect(found(" · ")).toEqual(order);
+  });
+});
+
+describe("blank field mapping check", () => {
+  const slots = (item: CatalogEntry): string[] => item.fields!.map(field => field.slot);
+
+  it("accepts a blank that carries exactly the mapped slots, in any order", () => {
+    const minutes = entry("minutes");
+    expect(() => checkCatalogFields(minutes, slots(minutes))).not.toThrow();
+    expect(() => checkCatalogFields(minutes, [...slots(minutes)].reverse())).not.toThrow();
+  });
+
+  it("refuses a mapping slot the blank does not carry, and names it", () => {
+    const minutes = entry("minutes");
+    const mapped = slots(minutes);
+    const dropped = mapped[mapped.length - 1]!;
+    expect(() => checkCatalogFields(minutes, mapped.slice(0, -1)))
+      .toThrow(new RegExp(`does not carry.*${dropped}`, "u"));
+  });
+
+  it("refuses a blank slot the mapping does not address, and names it", () => {
+    const minutes = entry("minutes");
+    expect(() => checkCatalogFields(minutes, [...slots(minutes), "본문99"]))
+      .toThrow(/does not address.*본문99/u);
+  });
+
+  it("refuses a blank that reports one slot name twice", () => {
+    const minutes = entry("minutes");
+    const first = slots(minutes)[0]!;
+    expect(() => checkCatalogFields(minutes, [...slots(minutes), first]))
+      .toThrow(new RegExp(`twice.*${first}`, "u"));
+  });
+
+  it("refuses a discovered slot with no name, and a designed kind", () => {
+    const minutes = entry("minutes");
+    expect(() => checkCatalogFields(minutes, [...slots(minutes), ""])).toThrow(/no name/u);
+    expect(() => checkCatalogFields(entry("memo"), [])).toThrow(/designed/u);
+  });
+
+  it("reports the entry it refused", () => {
+    try {
+      checkCatalogFields(entry("minutes"), []);
+      throw new Error("expected a refusal");
+    } catch (error) {
+      expect(isCatalogError(error)).toBe(true);
+      expect((error as CatalogError).code).toBe("catalog_fields");
+      expect((error as CatalogError).source).toBe("minutes");
+      expect((error as CatalogError).message.startsWith("catalog: minutes: fields: ")).toBe(true);
+    }
+  });
+});
