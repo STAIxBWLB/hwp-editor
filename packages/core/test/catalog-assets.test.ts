@@ -178,14 +178,15 @@ function probe(bin: string): { runs: boolean; absent: boolean } {
 
 const BIN = resolveTestBin();
 
-/** What the engine answered to `--version`, or why it did not answer. */
-function engineReport(runner: typeof run = run): string {
+type EngineReport = { ok: true; stdout: string } | { ok: false; error: string };
+
+function engineReport(runner: typeof run = run): EngineReport {
   try {
-    return runner(BIN, ["--version"], { encoding: "utf8", timeout: PROBE_TIMEOUT });
+    const stdout = runner(BIN, ["--version"], { encoding: "utf8", timeout: PROBE_TIMEOUT });
+    return { ok: true, stdout };
   } catch (error) {
-    // Dropping the cause is what made a wedged engine read as an uninstalled one: run()
-    // already names the command and the bound it was killed after.
-    return (error as Error).message;
+    // execFileSync includes stderr in the message, which can contain a version line.
+    return { ok: false, error: error instanceof Error ? error.message : String(error) };
   }
 }
 
@@ -212,8 +213,8 @@ interface EngineGate {
  * made a vacuous green impossible for the compose suite, and this gate must not
  * pass by truncating either.
  */
-function engineGate(report: string, required: boolean, bin = "ahwp"): EngineGate {
-  const reported = /^ahwp (\S+)\s*$/mu.exec(report);
+function engineGate(report: EngineReport, required: boolean, bin = "ahwp"): EngineGate {
+  const reported = report.ok ? /^ahwp (\S+)\s*$/mu.exec(report.stdout) : null;
   const token = reported?.[1] ?? "";
   const read = /^(\d+)\.(\d+)\.(\d+)$/u.exec(token);
   if (read !== null && Number(read[1]) === 2 && Number(read[2]) >= 7) {
@@ -223,8 +224,9 @@ function engineGate(report: string, required: boolean, bin = "ahwp"): EngineGate
   // skip that said `ahwp` while probing another path would send a reader to
   // install the engine they already configured.
   const asked = `\`${bin} --version\``;
-  const first = report.trim().split("\n")[0]?.trim() ?? "";
-  const why = first === "" ? `no engine answered ${asked}` : `${asked} answered ${first}`;
+  const first = (report.ok ? report.stdout : report.error).trim().split("\n", 1)[0]?.trim();
+  const why = !report.ok ? `version probe failed: ${first || asked}`
+    : first ? `${asked} answered ${first}` : `no engine answered ${asked}`;
   const skip = `no released ahwp 2.7.0 or later 2.x: ${why}`;
   const fatal = required
     ? `HWP_EDITOR_REQUIRE_BIN=1 but ${skip}. Install agent-hwp so \`ahwp\` is on PATH, ` +
@@ -278,10 +280,12 @@ describe("engine runner", () => {
 });
 
 describe("engine gate", () => {
-  const runs = (report: string): boolean => engineGate(report, false).version !== null;
+  const answered = (stdout: string, required: boolean, bin?: string) =>
+    engineGate(engineReport(() => stdout), required, bin);
+  const runs = (stdout: string): boolean => answered(stdout, false).version !== null;
 
   it("admits a released 2.x engine and nothing a truncating match would", () => {
-    expect(engineGate("ahwp 2.7.0\n", false)).toEqual({ version: "2.7.0", skip: false, fatal: null });
+    expect(answered("ahwp 2.7.0\n", false)).toEqual({ version: "2.7.0", skip: false, fatal: null });
     expect(runs("ahwp 2.12.3\n")).toBe(true);
     expect(runs("ahwp 2.6.9\n")).toBe(false);
     expect(runs("ahwp 2.7.0-rc.1\n")).toBe(false);
@@ -292,23 +296,36 @@ describe("engine gate", () => {
   });
 
   it("fails instead of skipping when the engine is required", () => {
-    const missing = engineGate("", true);
+    const missing = answered("", true);
     expect(missing.skip).not.toBe(false);
     expect(missing.fatal).toContain("HWP_EDITOR_REQUIRE_BIN=1");
-    expect(engineGate("ahwp 2.6.0\n", true).fatal).toContain("ahwp 2.6.0");
-    expect(engineGate("ahwp 2.7.0\n", true).fatal).toBeNull();
+    expect(answered("ahwp 2.6.0\n", true).fatal).toContain("ahwp 2.6.0");
+    expect(answered("ahwp 2.7.0\n", true).fatal).toBeNull();
+  });
+
+  it("rejects a version line in stderr when the probe exits unsuccessfully", () => {
+    const cause = "Command failed: ahwp --version";
+    const report = engineReport(() => { throw new Error(`${cause}\nahwp 2.7.0\n`); });
+    const optional = engineGate(report, false);
+    expect(optional.version).toBeNull();
+    expect(optional.skip).toContain(cause);
+    expect(optional.fatal).toBeNull();
+    const required = engineGate(report, true);
+    expect(required.version).toBeNull();
+    expect(required.skip).toContain(cause);
+    expect(required.fatal).toContain(cause);
   });
 
   it("carries a hung probe's own sentence into the gate", () => {
     const hung = "`ahwp --version` was killed after 10000 ms without finishing";
-    expect(engineReport(() => { throw Object.assign(new Error(hung), { code: "ETIMEDOUT" }); })).toBe(hung);
-    const required = engineGate(hung, true);
+    const report = engineReport(() => { throw Object.assign(new Error(hung), { code: "ETIMEDOUT" }); });
+    const required = engineGate(report, true);
     expect(required.skip).toContain(hung);
     expect(required.fatal).toContain(hung);
   });
 
   it("skips with the probe's own line when the engine is optional", () => {
-    const old = engineGate("ahwp 2.6.0\n", false);
+    const old = answered("ahwp 2.6.0\n", false);
     expect(old.fatal).toBeNull();
     expect(old.skip).toBe("no released ahwp 2.7.0 or later 2.x: `ahwp --version` answered ahwp 2.6.0");
   });
@@ -316,10 +333,10 @@ describe("engine gate", () => {
   it("names the binary it actually probed when it skips", () => {
     // A skip that said `ahwp` while probing `HWP_EDITOR_BIN` would send a
     // reader to install what they had already configured.
-    expect(engineGate("", false, "/opt/engine/ahwp").skip).toBe(
+    expect(answered("", false, "/opt/engine/ahwp").skip).toBe(
       "no released ahwp 2.7.0 or later 2.x: no engine answered `/opt/engine/ahwp --version`",
     );
-    expect(engineGate("hwp 1.6.1\n", false, "/opt/engine/hwp").skip).toContain("`/opt/engine/hwp --version`");
+    expect(answered("hwp 1.6.1\n", false, "/opt/engine/hwp").skip).toContain("`/opt/engine/hwp --version`");
   });
 
   it("prefers the configured binary over the name on PATH", () => {
