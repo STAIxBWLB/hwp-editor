@@ -285,6 +285,15 @@ export type {
   LoadComponentsOptions,
 } from "./components.js";
 export {
+  deriveMemo, MAX_REPETITIONS, MEMO_RECIPE, RECIPE_LIMITS, RecipeError, resolveRecipe, validateRecipe,
+} from "./recipes.js";
+export type {
+  BudgetItem, DerivedMemo, MemoData, MemoTask, MemoWarning, Recipe, RecipeErrorCode, RecipePart,
+  ResolvedRecipe, UnavailablePart,
+} from "./recipes.js";
+export { categoryColor, deriveTheme, DOCUMENT_PALETTES } from "./themes.js";
+export type { DocumentColors, DocumentPalette, DocumentTheme, ThemeToken, ThemeWarning } from "./themes.js";
+export {
   COMPOSE_STYLE_ROWS,
   DOCUMENT_PROFILE_NAMES,
   DOCUMENT_PROFILES,

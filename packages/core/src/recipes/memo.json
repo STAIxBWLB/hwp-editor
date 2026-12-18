@@ -1,0 +1,84 @@
+{
+  "version": 1,
+  "id": "institutional-memo",
+  "page": {
+    "width_mm": 210, "height_mm": 297, "orientation": "portrait",
+    "margin_left_mm": 22, "margin_right_mm": 22,
+    "margin_top_mm": 20, "margin_bottom_mm": 20
+  },
+  "sectionStrips": true,
+  "styles": [
+    { "name": "Body", "font_size_pt": 10, "line_height_percent": 135, "spacing_after_pt": 3, "color": "$text" },
+    { "name": "Heading", "based_on": "Body", "font_size_pt": 17, "bold": true, "align": "center", "color": "$main" },
+    { "name": "Number", "based_on": "Body", "align": "right", "bold": true, "color": "$accent" },
+    { "name": "Source", "based_on": "Body", "font_size_pt": 9, "color": "$midTone" },
+    { "name": "Caption", "based_on": "Body", "bold": true, "color": "$main" }
+  ],
+  "lists": { "Points": { "kind": "bullet", "levels": [{ "marker": "-" }] } },
+  "sections": [
+    {
+      "id": "memo",
+      "parts": [
+        {
+          "id": "approval", "type": "table", "columns": [40, 40, 40, 40],
+          "rows": [
+            { "id": "approval-roles", "cells": ["Prepared by", "Reviewed by", "Finance", "Approval"] },
+            { "id": "approval-spaces", "cells": ["", "", "", ""] }
+          ]
+        },
+        { "id": "title", "type": "paragraph", "content": { "field": "title", "style": "Heading" } },
+        { "id": "metadata", "type": "paragraph", "content": { "field": "metadata", "style": "Source" } },
+        { "id": "overview", "type": "paragraph", "content": { "text": "1. Overview", "style": "개요 3" } },
+        { "id": "summary", "type": "paragraph", "content": { "field": "summary", "style": "Body" } },
+        { "id": "indicators", "type": "paragraph", "list": "Points", "content": { "field": "indicators", "style": "Body" } },
+        { "id": "summary-total", "type": "paragraph", "content": { "field": "total", "prefix": "Budget (10,000 won): ", "style": "Number" } },
+        { "id": "comparison", "type": "paragraph", "content": { "text": "2. Comparison and targets", "style": "개요 3" } },
+        {
+          "id": "measures", "type": "table", "columns": [55, 32, 32, 41],
+          "rows": [
+            { "id": "metrics", "cells": ["Indicator", "Previous", "Target", "Change"] },
+            { "id": "levels", "cells": ["Students", { "field": "before" }, { "field": "after" }, { "field": "absoluteChange", "style": "Number" }] },
+            { "id": "rates", "cells": ["Completion", { "field": "beforePercent", "suffix": "%" }, { "field": "afterPercent", "suffix": "%" }, { "field": "percentagePointChange", "suffix": " pp", "style": "Number" }] }
+          ]
+        },
+        { "id": "targets", "type": "paragraph", "list": "Points", "content": { "field": "targets", "style": "Body" } },
+        { "id": "second-page", "type": "pageBreak" },
+        { "id": "schedule", "type": "paragraph", "content": { "text": "3. Schedule", "style": "개요 3" } },
+        { "id": "schedule-key", "type": "paragraph", "content": { "text": "Active months are marked X.", "style": "Caption" } },
+        {
+          "id": "calendar", "type": "table", "columns": [40, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10],
+          "rows": [
+            { "id": "months", "cells": ["Task", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"] },
+            { "id": "task", "repeat": "tasks", "cells": [
+              { "field": "label", "style": "Body" },
+              { "month": 1 }, { "month": 2 }, { "month": 3 }, { "month": 4 }, { "month": 5 }, { "month": 6 },
+              { "month": 7 }, { "month": 8 }, { "month": 9 }, { "month": 10 }, { "month": 11 }, { "month": 12 }
+            ] }
+          ]
+        },
+        { "id": "costs", "type": "paragraph", "content": { "text": "4. Costs", "style": "개요 3" } },
+        { "id": "cost-unit", "type": "paragraph", "content": { "text": "Amounts in units of 10,000 won", "style": "Caption" } },
+        {
+          "id": "budget", "type": "table", "columns": [44, 18, 22, 25, 26, 25],
+          "rows": [
+            { "id": "cost-labels", "cells": ["Item", "Qty", "Unit", "Price", "Amount", "Share"] },
+            { "id": "cost", "repeat": "budget", "cells": [
+              { "field": "label" }, { "field": "quantity" }, { "field": "unit" }, { "field": "unitPrice" },
+              { "field": "amount", "style": "Number" }, { "field": "share", "suffix": "%" }
+            ] },
+            { "id": "cost-total", "cells": ["Total", "", "", "", { "field": "total", "style": "Number" }, ""] }
+          ]
+        },
+        { "id": "risks", "type": "paragraph", "list": "Points", "content": { "field": "risks", "prefix": "Risks: ", "style": "Body" } },
+        { "id": "request", "type": "paragraph", "list": "Points", "content": { "field": "request", "prefix": "Cooperation: ", "style": "Body" } },
+        { "id": "source", "type": "paragraph", "content": { "field": "source", "style": "Source" } },
+        { "id": "gantt-fill", "type": "unavailable", "reason": "Cell fill requires native table formatting.", "issue": "agent-hwp#878" },
+        { "id": "approval-height", "type": "unavailable", "reason": "Fixed row height requires native row formatting.", "issue": "agent-hwp#878" },
+        { "id": "floating-budget", "type": "unavailable", "reason": "Per-table placement is unavailable.", "issue": "agent-hwp#884" },
+        { "id": "compact-title", "type": "unavailable", "reason": "Letter spacing is unavailable.", "issue": "agent-hwp#882" },
+        { "id": "badges", "type": "unavailable", "reason": "Numbered badges require native shapes.", "issue": "agent-hwp#879" },
+        { "id": "bars", "type": "unavailable", "reason": "Labelled bars require native chart labels.", "issue": "agent-hwp#883" }
+      ]
+    }
+  ]
+}
