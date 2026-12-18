@@ -49,7 +49,9 @@
         "회의",
         "회의 기록",
         "minutes",
-        "meeting minutes"
+        "meeting minutes",
+        "회의노트",
+        "회의메모"
       ],
       "exampleTitle": "제주 시민 AI 교실 운영 협의",
       "variant": "fixed",
@@ -403,7 +405,10 @@
         "기관 보고서",
         "기관보고",
         "보고 문서",
-        "memo"
+        "memo",
+        "요약",
+        "내부보고",
+        "내부문서"
       ],
       "exampleTitle": "STAIx 제주 AI 교실 운영안",
       "pageCount": 2,
@@ -424,7 +429,10 @@
         "노트",
         "인수인계",
         "인계인수",
-        "handover"
+        "handover",
+        "업무일지",
+        "메모",
+        "내부문서"
       ],
       "exampleTitle": "공동 실습실 대여 업무 인수인계",
       "variant": "fixed",
@@ -604,7 +612,9 @@
         "검토보고서",
         "검토 보고",
         "검토",
-        "review"
+        "review",
+        "검토의견서",
+        "내부문서"
       ],
       "exampleTitle": "마을 구술 기록 활용 협약 검토",
       "variant": "fixed",
@@ -765,7 +775,8 @@
         "사업제안서",
         "사업 제안",
         "제안서",
-        "proposal"
+        "proposal",
+        "기획안"
       ],
       "exampleTitle": "제주 골목길 접근성 지도 제작 제안",
       "variant": "fixed",
@@ -1127,7 +1138,10 @@
         "협조 요청",
         "요청 공문",
         "공문",
-        "official request"
+        "official request",
+        "대외공문",
+        "협조문",
+        "발송"
       ],
       "exampleTitle": "제주 시민 AI 교실 참여자 모집 협조 요청",
       "variant": "fixed",
@@ -1291,7 +1305,10 @@
         "과업 지시",
         "과업",
         "TOR",
-        "terms of reference"
+        "terms of reference",
+        "과업내용서",
+        "용역",
+        "발주"
       ],
       "exampleTitle": "제주 보행 경로 전자지도 제작 과업",
       "variant": "fixed",
@@ -1591,7 +1608,8 @@
         "모집 공고",
         "공고문",
         "공고",
-        "recruitment"
+        "recruitment",
+        "공지"
       ],
       "exampleTitle": "제주 시민 AI 교실 수강생 모집",
       "variant": "fixed",
@@ -1746,7 +1764,8 @@
         "회의 안건지",
         "안건지",
         "안건",
-        "agenda"
+        "agenda",
+        "회의자료"
       ],
       "exampleTitle": "제주 마을 기록관 자료 공개 범위 심의",
       "variant": "fixed",
@@ -1909,7 +1928,8 @@
         "회신 공문",
         "공문",
         "회신",
-        "official reply"
+        "official reply",
+        "답신"
       ],
       "exampleTitle": "시민 AI 교실 4월 운영 실적 제출",
       "variant": "fixed",
@@ -2054,7 +2074,8 @@
         "출장복명서",
         "출장 복명",
         "복명서",
-        "trip report"
+        "trip report",
+        "출장보고서"
       ],
       "exampleTitle": "제주 동부권 학습관 현장 점검 결과",
       "variant": "fixed",
@@ -2427,7 +2448,9 @@
         "기안문서",
         "기안",
         "결재",
-        "internal approval"
+        "internal approval",
+        "내부문서",
+        "품의"
       ],
       "exampleTitle": "시민 AI 교실 시범과정 개설 기안",
       "variant": "fixed",
@@ -2806,7 +2829,8 @@
         "연구노트",
         "노트",
         "실험 노트",
-        "research note"
+        "research note",
+        "실험일지"
       ],
       "exampleTitle": "제주 방언 음성의 배경 소음 비교",
       "variant": "fixed",
@@ -3430,7 +3454,9 @@
         "시행 기안",
         "기안문",
         "공문",
-        "dispatch"
+        "dispatch",
+        "외부발송",
+        "기안문서"
       ],
       "exampleTitle": "보행 경로 조사 협조 공문 시행안",
       "variant": "fixed",
@@ -3739,7 +3765,10 @@
         "품의서",
         "품의",
         "구매",
-        "purchase request"
+        "purchase request",
+        "예산",
+        "집행",
+        "내부문서"
       ],
       "exampleTitle": "해변 관찰 수업용 방수 장비 구매 품의",
       "variant": "fixed",
@@ -4447,7 +4476,10 @@
         "변경승인 요청서",
         "변경 승인",
         "변경 요청",
-        "change request"
+        "change request",
+        "예산변경",
+        "내부문서",
+        "기안문서"
       ],
       "exampleTitle": "원도심 보행 경로 조사 일정 변경 요청",
       "variant": "fixed",
@@ -4633,7 +4665,12 @@
         "지출결의서",
         "지출 결의",
         "결의서",
-        "payment"
+        "payment",
+        "지급",
+        "정산",
+        "회계",
+        "품의",
+        "내부문서"
       ],
       "exampleTitle": "방수 장비 납품 대금 지급 결의안",
       "variant": "fixed",
@@ -4881,7 +4918,8 @@
         "업무연락",
         "내부문서",
         "내부 문서",
-        "internal notice"
+        "internal notice",
+        "공지"
       ],
       "exampleTitle": "다음 학기 공동 실습실 사용 수요 조사",
       "variant": "fixed",

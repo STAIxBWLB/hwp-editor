@@ -23,6 +23,15 @@
  *   description and a page count. It carries no assets and no field mapping,
  *   and `preview` is its only action: nothing here promises a file or an edit.
  *
+ * The page count is the one place the two kinds differ in what they may say,
+ * so it is worth stating: a `designed` kind publishes how many pages the
+ * document it describes runs to, and a `fixed` entry publishes none — a
+ * manifest that gives one a `pageCount` is refused. How many pages a blank
+ * runs to is a fact about a render, and a render is a fact about the fonts a
+ * host actually has; publishing a number here would claim one machine's output
+ * as a property of the file the catalogue ships. A host that wants to show
+ * pages for a fixed form reads them from the sample it rendered.
+ *
  * Asset paths follow one shape, `catalog/forms/<id>-<sample|blank>.hwpx`, and
  * `validateCatalog` accepts no other spelling of it: not an absolute path, not
  * a `..` segment, not a URL, not another entry's id or the other role, and not
@@ -130,7 +139,11 @@ export interface CatalogEntry {
    * form (`공문`, `품의`), its abbreviation (`MOU`, `TOR`) and English names.
    */
   aliases: string[];
-  /** Page count of the described document. Present on `designed` entries only. */
+  /**
+   * Page count of the described document. Present on `designed` entries only:
+   * a fixed form publishes none, because its page count belongs to a render
+   * and the fonts it used (see the module note on page counts).
+   */
   pageCount?: number;
   variant: CatalogVariant;
   /** The form's revision number, bumped when its slots change. */
@@ -286,9 +299,19 @@ function showValue(raw: unknown): string {
   return Array.isArray(raw) ? "array" : "object";
 }
 
-/** A positive integer: what rank, page count, revision, order and coordinates are. */
+/**
+ * A positive integer: what rank, page count, revision, order and coordinates
+ * are.
+ *
+ * `Number.isSafeInteger` rather than `Number.isInteger`, because the value
+ * came through `JSON.parse`: from 2^53 up, two distinct literals parse to one
+ * double (`9007199254740992` and `9007199254740993` do), so a revision or a
+ * coordinate that large cannot say which number the operator wrote, and a page
+ * count of `1e25` reads as an integer too. Both are refused rather than
+ * carried into a comparison that silently holds for a neighbour.
+ */
 function asPositiveInt(raw: unknown, source: string, field: string): number {
-  if (typeof raw !== "number" || !Number.isInteger(raw) || raw < 1) {
+  if (typeof raw !== "number" || !Number.isSafeInteger(raw) || raw < 1) {
     refuse("catalog_invalid", source, field, "expected a positive integer", showValue(raw));
   }
   return raw;
@@ -427,6 +450,7 @@ function readEntry(raw: unknown, index: number, groupIds: ReadonlySet<string>): 
     const fields = raw.map((value, field) => readField(value, id, field));
     const fieldIds = new Set<string>();
     const slots = new Set<string>();
+    const cells = new Map<string, string>();
     for (const field of fields) {
       if (fieldIds.has(field.id)) {
         refuse("catalog_duplicate", id, "fields", "this field id appears twice", field.id);
@@ -438,6 +462,17 @@ function readEntry(raw: unknown, index: number, groupIds: ReadonlySet<string>): 
         refuse("catalog_duplicate", id, "fields", "this slot key appears twice", field.slot);
       }
       slots.add(field.slot);
+      if (field.row !== null && field.column !== null) {
+        // One cell carries one slot, so two fields on one cell would render two
+        // inputs whose fills both land in it and the second would overwrite the
+        // first. A paragraph field has no coordinates and is not part of this.
+        const at = JSON.stringify([field.section, field.row, field.column]);
+        const mapped = cells.get(at);
+        if (mapped !== undefined) {
+          refuse("catalog_duplicate", id, "fields", `this cell is already mapped as ${mapped}`, field.id);
+        }
+        cells.set(at, field.id);
+      }
     }
     entry.fields = fields;
     return entry;
@@ -583,7 +618,17 @@ function foldSearchTerm(value: string): string {
 }
 
 /**
- * The entries whose name or aliases contain `query`, in global rank order.
+ * The entries whose kind, example title, group label or aliases contain
+ * `query`, in global rank order.
+ *
+ * Those four are what the picker searches (v3 `Catalog.jsx`): the kind's name
+ * (`회의록`), the title of the example document under it, the label of the
+ * group it is filed in (`보고·평가`) and the aliases an entry is found by
+ * (`기안문서`, `내부문서`, `품의`). A group label is a word a user reads in the
+ * rail, and a kind is filed under it, so typing one shows that group's kinds;
+ * the aliases carry the vocabulary a kind's own name does not — three kinds
+ * answer to `기안문서` and eight to `내부문서`, because those are the words the
+ * documents are asked for by.
  *
  * Filtering only: the order is `catalogOrder`'s, never a score, so a result
  * list never reshuffles between two keystrokes and the rail's positions stay
@@ -597,8 +642,11 @@ export function searchCatalog(manifest: CatalogManifest, query: string): Catalog
   const needle = foldSearchTerm(query);
   const ordered = catalogOrder(manifest);
   if (needle === "") return ordered;
+  const labels = new Map(manifest.groups.map(group => [group.id, group.name]));
   return ordered.filter(entry =>
     foldSearchTerm(entry.name).includes(needle) ||
+    foldSearchTerm(entry.exampleTitle).includes(needle) ||
+    foldSearchTerm(labels.get(entry.groupId) ?? "").includes(needle) ||
     entry.aliases.some(alias => foldSearchTerm(alias).includes(needle)),
   );
 }

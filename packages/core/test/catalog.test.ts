@@ -252,7 +252,7 @@ describe("form catalogue", () => {
     }
   });
 
-  it("refuses two fields claiming one slot key, or one field id twice", () => {
+  it("refuses two fields claiming one slot key, one field id, or one cell", () => {
     refusal(raw => {
       const minutes = at(raw, "minutes");
       minutes.fields[1].slot = minutes.fields[0].slot;
@@ -261,6 +261,24 @@ describe("form catalogue", () => {
       const minutes = at(raw, "minutes");
       minutes.fields[1].id = minutes.fields[0].id;
     }, "catalog_duplicate", "field id");
+    // The two fields keep their own, distinct slots: what collides is the cell,
+    // which is the case the slot and id checks cannot see. A host would render
+    // two inputs onto one cell and the second fill would overwrite the first.
+    let moved = "";
+    let first = "";
+    const cell = refusal(raw => {
+      const cells = at(raw, "minutes").fields.filter((field: any) => field.row !== null);
+      first = cells[0].id;
+      moved = cells[1].id;
+      cells[1].section = cells[0].section;
+      cells[1].row = cells[0].row;
+      cells[1].column = cells[0].column;
+    }, "catalog_duplicate", "already mapped");
+    // The refusal names the field that already holds the cell, and puts the one
+    // that would land on top of it in `value`, so an operator knows which of
+    // the two to move.
+    expect(cell.message).toContain(`mapped as ${first}`);
+    expect(cell.value).toBe(moved);
   });
 
   it("refuses a fixed form that hides an action, or a designed kind that promises one", () => {
@@ -278,6 +296,23 @@ describe("form catalogue", () => {
   it("refuses a designed kind with no page count, or a fixed form that claims one", () => {
     refusal(raw => { delete at(raw, "memo").pageCount; }, "catalog_invalid", "expected a positive integer");
     refusal(raw => { at(raw, "minutes").pageCount = 1; }, "catalog_invalid", "no page count");
+  });
+
+  it("refuses an integer JSON cannot carry, on a count, a revision or a coordinate", () => {
+    // From 2^53 up two distinct literals parse to one double, and `1e25` is an
+    // integer to `Number.isInteger`, so neither says which number was written.
+    for (const pageCount of [2 ** 53, 1e25]) {
+      refusal(raw => { at(raw, "memo").pageCount = pageCount; }, "catalog_invalid",
+        "expected a positive integer");
+    }
+    refusal(raw => { at(raw, "memo").revision = 2 ** 53; }, "catalog_invalid",
+      "expected a positive integer");
+    // The literal below is 9007199254740992 once parsed, which is exactly the
+    // collision: a coordinate cannot be read back from a number that large.
+    refusal(raw => {
+      const field = at(raw, "minutes").fields.find((item: any) => item.row !== null);
+      field.row = 2 ** 53 + 1;
+    }, "catalog_invalid", "expected a positive integer");
   });
 
   it("refuses half a cell coordinate, and a required flag that is not a boolean", () => {
@@ -333,10 +368,60 @@ describe("catalogue search", () => {
 
   it("searches every group, keeping the global order", () => {
     expect(found("공문")).toEqual(["request", "response", "dispatch"]);
-    expect(found("노트")).toEqual(["worknote", "labnote"]);
+    // `노트` and `보고` also name a group (`회의·노트`, `보고·평가`), so each
+    // returns that whole group in rank order rather than only the kinds whose
+    // own name or alias happens to carry the word.
+    expect(found("노트")).toEqual(["minutes", "worknote", "agenda", "labnote"]);
+    // The nine of the 보고·평가 group plus the trip report, which is named
+    // 출장보고서 and so carries the word without belonging to that group.
     expect(found("보고")).toEqual([
-      "memo", "review", "report", "eventreport", "interim", "quarterly", "weekly", "monthly",
+      "memo", "review", "report", "tripreport", "eventreport", "evaluation", "interim", "quarterly",
+      "weekly", "monthly",
     ]);
+  });
+
+  /**
+   * The expected ids are written out here rather than read from the manifest,
+   * so a manifest that loses the vocabulary a kind is asked for by is caught by
+   * this case and not by a case that agrees with whatever it finds. The words
+   * are the ones #246 names (공문, 내부문서, 기안문서, 품의, 인수인계, 노트,
+   * MOU) plus the rest of the v3 picker's own synonym list, and the order is
+   * the manifest's rank order in every row.
+   */
+  it("answers each search word the picker offers with the kinds it asks for", () => {
+    const expected: ReadonlyArray<readonly [string, readonly string[]]> = [
+      ["공문", ["request", "response", "dispatch"]],
+      // Eight kinds are an internal document: the four reports and notes, the
+      // two approval forms, the change request and the internal notice.
+      ["내부문서", ["memo", "worknote", "review", "approval", "purchase", "change", "payment", "internal"]],
+      // Three are a 기안문서: the internal approval, the dispatch and the change
+      // request. A user asking for one wants the other two beside it.
+      ["기안문서", ["approval", "dispatch", "change"]],
+      ["품의", ["approval", "purchase", "change", "payment", "internal"]],
+      ["인수인계", ["worknote"]],
+      ["MOU", ["agreement", "mouproposal"]],
+      ["실험일지", ["labnote"]],
+      ["출장보고서", ["tripreport"]],
+      ["협조문", ["request"]],
+      ["대외공문", ["request"]],
+      ["회의자료", ["agenda"]],
+      ["과업내용서", ["specification"]],
+      ["정산", ["payment"]],
+      ["발송", ["request", "dispatch"]],
+      ["공지", ["notice", "internal"]],
+      ["메모", ["minutes", "worknote"]],
+      ["예산", ["purchase", "change"]],
+      ["출장", ["tripreport", "travel"]],
+      ["보고·평가", ["memo", "review", "report", "eventreport", "evaluation", "interim",
+        "quarterly", "weekly", "monthly"]],
+      // A word only the example documents carry: the globe and the result
+      // report it describes. Searching titles is what finds a kind by the
+      // document a user remembers rather than by the form's own name.
+      ["낭독회", ["eventplan", "eventreport"]],
+    ];
+    for (const [query, ids] of expected) {
+      expect(found(query), query).toEqual([...ids]);
+    }
   });
 
   it("returns nothing for a term no kind carries", () => {

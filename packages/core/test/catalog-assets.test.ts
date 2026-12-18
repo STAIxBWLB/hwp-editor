@@ -11,6 +11,7 @@ import {
   validateCatalog,
   verifyCatalogAsset,
 } from "../src/catalog.js";
+import { reportSchemaVersion } from "../src/templates.js";
 
 /** `packages/core/catalog/manifest.json`. */
 const shipped = (): any => JSON.parse(readFileSync(new URL("../catalog/manifest.json", import.meta.url), "utf8"));
@@ -112,10 +113,44 @@ function meta(hpf: string, name: string): string | null {
   return new RegExp(`<opf:meta name="${name}" content="text"\\s*/>`, "u").test(hpf) ? "" : null;
 }
 
-/** What `ahwp --version` answered, or "" when no engine answered. */
+/**
+ * Which binary the engine cases run against. The rule is `components.test.ts`'s
+ * and `packages/server/test/helpers.ts`'s, restated because a package cannot
+ * import another package's test helpers: `HWP_EDITOR_BIN` then `HWP_CLI`, each
+ * as given when non-empty, otherwise `ahwp` on PATH and `hwp` only when
+ * spawning `ahwp` failed with ENOENT (the 1.x compatibility name, #121). A
+ * found-but-broken `ahwp` stays `ahwp`, so this suite fails against it visibly
+ * instead of quietly running under the name the engine would not have chosen.
+ */
+function resolveTestBin(): string {
+  const configured = process.env.HWP_EDITOR_BIN?.trim() || process.env.HWP_CLI?.trim();
+  // Truthiness, not `!== undefined`: an empty pair yields "", not a binary.
+  if (configured) return configured;
+  const primary = probe("ahwp");
+  if (primary.runs || !primary.absent) return "ahwp";
+  return "hwp";
+}
+
+/**
+ * Whether a name runs, keeping which way it failed: `absent` is the spawn
+ * itself failing with ENOENT, the only way a name means "not installed" rather
+ * than "installed and broken".
+ */
+function probe(bin: string): { runs: boolean; absent: boolean } {
+  try {
+    execFileSync(bin, ["--version"], { stdio: "ignore" });
+    return { runs: true, absent: false };
+  } catch (error) {
+    return { runs: false, absent: (error as NodeJS.ErrnoException).code === "ENOENT" };
+  }
+}
+
+const BIN = resolveTestBin();
+
+/** What the engine answered to `--version`, or "" when no engine answered. */
 function engineReport(): string {
   try {
-    return execFileSync("ahwp", ["--version"], { encoding: "utf8" });
+    return execFileSync(BIN, ["--version"], { encoding: "utf8" });
   } catch {
     return "";
   }
@@ -144,25 +179,29 @@ interface EngineGate {
  * made a vacuous green impossible for the compose suite, and this gate must not
  * pass by truncating either.
  */
-function engineGate(report: string, required: boolean): EngineGate {
+function engineGate(report: string, required: boolean, bin = "ahwp"): EngineGate {
   const reported = /^ahwp (\S+)\s*$/mu.exec(report);
   const token = reported?.[1] ?? "";
   const read = /^(\d+)\.(\d+)\.(\d+)$/u.exec(token);
   if (read !== null && Number(read[1]) === 2 && Number(read[2]) >= 7) {
     return { version: token, skip: false, fatal: null };
   }
+  // The name is the one that was asked, which is `HWP_EDITOR_BIN` when set: a
+  // skip that said `ahwp` while probing another path would send a reader to
+  // install the engine they already configured.
+  const asked = `\`${bin} --version\``;
   const first = report.trim().split("\n")[0]?.trim() ?? "";
-  const why = first === "" ? "no engine answered `ahwp --version`" : "`ahwp --version` answered " + first;
+  const why = first === "" ? `no engine answered ${asked}` : `${asked} answered ${first}`;
   const skip = `no released ahwp 2.7.0 or later 2.x: ${why}`;
   const fatal = required
     ? `HWP_EDITOR_REQUIRE_BIN=1 but ${skip}. Install agent-hwp so \`ahwp\` is on PATH, ` +
-      "or provide a released 2.7.x engine, then rerun."
+      "set HWP_EDITOR_BIN (or HWP_CLI) to a released 2.7.x engine, then rerun."
     : null;
   return { version: null, skip, fatal };
 }
 
 const REQUIRE_BIN = process.env.HWP_EDITOR_REQUIRE_BIN === "1";
-const GATE = engineGate(engineReport(), REQUIRE_BIN);
+const GATE = engineGate(engineReport(), REQUIRE_BIN, BIN);
 
 /**
  * The gate, as a suite: run the cases, skip them with the probe's cause, or fail
@@ -208,6 +247,37 @@ describe("engine gate", () => {
     const old = engineGate("ahwp 2.6.0\n", false);
     expect(old.fatal).toBeNull();
     expect(old.skip).toBe("no released ahwp 2.7.0 or later 2.x: `ahwp --version` answered ahwp 2.6.0");
+  });
+
+  it("names the binary it actually probed when it skips", () => {
+    // A skip that said `ahwp` while probing `HWP_EDITOR_BIN` would send a
+    // reader to install what they had already configured.
+    expect(engineGate("", false, "/opt/engine/ahwp").skip).toBe(
+      "no released ahwp 2.7.0 or later 2.x: no engine answered `/opt/engine/ahwp --version`",
+    );
+    expect(engineGate("hwp 1.6.1\n", false, "/opt/engine/hwp").skip).toContain("`/opt/engine/hwp --version`");
+  });
+
+  it("prefers the configured binary over the name on PATH", () => {
+    const saved = { bin: process.env.HWP_EDITOR_BIN, cli: process.env.HWP_CLI };
+    try {
+      process.env.HWP_EDITOR_BIN = "/opt/engine/ahwp";
+      expect(resolveTestBin()).toBe("/opt/engine/ahwp");
+      // A blank override is not a binary: the next name decides.
+      process.env.HWP_EDITOR_BIN = "   ";
+      process.env.HWP_CLI = "/opt/engine/hwp";
+      expect(resolveTestBin()).toBe("/opt/engine/hwp");
+      delete process.env.HWP_EDITOR_BIN;
+      expect(resolveTestBin()).toBe("/opt/engine/hwp");
+    } finally {
+      for (const [name, value] of [
+        ["HWP_EDITOR_BIN", saved.bin],
+        ["HWP_CLI", saved.cli],
+      ] as const) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
+    }
   });
 });
 
@@ -302,7 +372,7 @@ describeEngine("catalogue blanks against the released engine", () => {
   it("discovers in each blank exactly the slots its entry maps", () => {
     for (const item of fixed()) {
       const reported = JSON.parse(execFileSync(
-        "ahwp",
+        BIN,
         ["slots", file(item, "blank"), "--json"],
         { encoding: "utf8" },
       )) as { placeholders: { name: string; occurrences: number }[] };
@@ -322,11 +392,20 @@ describeEngine("catalogue blanks against the released engine", () => {
     for (const item of fixed()) {
       for (const asset of ["sample", "blank"] as const) {
         const path = file(item, asset);
-        const validated = JSON.parse(execFileSync("ahwp", ["validate", path, "--json"], { encoding: "utf8" })) as { errors: unknown[] };
+        const validated = JSON.parse(execFileSync(BIN, ["validate", path, "--json"], { encoding: "utf8" })) as { errors: unknown[] };
         expect(validated.errors).toEqual([]);
-        const linted = JSON.parse(execFileSync("ahwp", ["lint", path, "--strict", "--json"], { encoding: "utf8" })) as {
+        const linted = JSON.parse(execFileSync(BIN, ["lint", path, "--strict", "--json"], { encoding: "utf8" })) as {
+          contract: string;
+          schema_version: string;
           summary: { error_count: number; warning_count: number };
         };
+        // The report is parsed the way a host parses it, so its contract and
+        // schema major are checked the way `template-engine.ts` checks them
+        // (REVIEW.md: supported major, never exact minor) and not only by the
+        // counts inside it: a zero-error report of an older or newer contract
+        // is not the report this test means to read.
+        expect(linted.contract).toBe("hwp-lint-report-v1");
+        expect(reportSchemaVersion(linted.schema_version, "lint.schema_version")).toBe(linted.schema_version);
         expect(linted.summary).toEqual({ error_count: 0, warning_count: 0 });
         checked++;
       }
