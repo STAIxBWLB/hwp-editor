@@ -98,7 +98,7 @@ export function ComposePanel(props: ComposePanelProps): JSX.Element {
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const [capabilities, setCapabilities] = useState<Capabilities | null>(null);
-  const [designed, setDesigned] = useState<"catalog" | "memo" | null>(null);
+  const [designed, setDesigned] = useState<"catalog" | "memo" | null>(canCreate ? null : "catalog");
   const designTrigger = useRef<HTMLButtonElement>(null);
   const memoTrigger = useRef<HTMLButtonElement>(null);
   const restoreFocus = useRef<typeof designed>(null);
@@ -310,7 +310,11 @@ export function ComposePanel(props: ComposePanelProps): JSX.Element {
   const reason = memoSupport(engine, capabilities, t);
   if (designed) return (
     <CatalogPicker capabilities={capabilities} canCreate={canCreate} onClose={onClose} onComposed={props.onComposed}
-      directMemo={designed === "memo"} onBack={() => { restoreFocus.current = designed; setDesigned(null); }} />
+      directMemo={designed === "memo"} onBack={() => {
+        if (!canCreate) { onClose(); return; }
+        restoreFocus.current = designed;
+        setDesigned(null);
+      }} />
   );
 
   return (

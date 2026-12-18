@@ -1662,9 +1662,9 @@ export const HwpEditor = forwardRef<HwpEditorHandle, HwpEditorProps>(
               type="button"
               className="hwped-btn"
               onClick={event => openCompose(event.currentTarget)}
-              disabled={!editable || state.status === "applying"}
+              disabled={state.status === "applying"}
             >
-              {t("toolbar.newDocument")}
+              {t(editable ? "toolbar.newDocument" : "catalog.browse")}
             </button>
           </header>
 

@@ -51,12 +51,13 @@ export function CatalogPicker(props: CatalogPickerProps): JSX.Element {
         {entry.id === "memo" ? <MemoEditor {...shared} /> : <CatalogEditor {...shared} entry={entry} />}
       </div>;
     })}
-    {browsing && <Picker capabilities={props.capabilities} sessions={sessions} active={active}
+    {browsing && <Picker capabilities={props.capabilities} canCreate={props.canCreate} sessions={sessions} active={active}
       onSelect={open} close={() => active ? browse(false) : props.onBack()} />}
   </>;
 }
 
 interface PickerProps {
+  canCreate: boolean;
   active: CatalogEntry | null;
   capabilities: Capabilities | null;
   sessions: Session[];
@@ -64,7 +65,7 @@ interface PickerProps {
   onSelect: (entry: CatalogEntry, example: boolean) => void;
 }
 
-function Picker({ active, capabilities, sessions, close, onSelect }: PickerProps) {
+function Picker({ active, capabilities, canCreate, sessions, close, onSelect }: PickerProps) {
   const { engine, t } = useHwpEditorContext();
   const [group, setGroup] = useState<string>();
   const [query, setQuery] = useState("");
@@ -77,7 +78,9 @@ function Picker({ active, capabilities, sessions, close, onSelect }: PickerProps
   const selected = entries.find(e => e.id === id) ?? entries[0];
   const groups = new Map(catalog.groups.map(g => [g.id, g.name]));
   const resume = sessions.find(s => selected && sessionKey(s.entry) === sessionKey(selected));
-  const reason = !selected ? "" : selected.id === "memo" ? memoSupport(engine, capabilities, t) :
+  const canVerify = !!globalThis.crypto?.subtle;
+  const reason = !selected ? "" : !canVerify ? t("memo.noDigest") : !canCreate ? t("catalog.readOnly") :
+    selected.id === "memo" ? memoSupport(engine, capabilities, t) :
     selected.variant === "designed" ? t("catalog.unavailable") : formSupport(engine, capabilities, t);
 
   useLayoutEffect(() => { search.current?.focus(); }, []);
@@ -136,19 +139,20 @@ function Picker({ active, capabilities, sessions, close, onSelect }: PickerProps
             onClick={() => { reset(); search.current?.focus(); }}>{t("catalog.reset")}</button></>}
         </div>
         {selected && <Example key={sessionKey(selected)} entry={selected} resume={!!resume} reason={reason}
-          large={large} enlarge={enlarge} start={example => onSelect(selected, example)} />}
+          canVerify={canVerify} large={large} enlarge={enlarge} start={example => onSelect(selected, example)} />}
       </div>
     </section>
   </div>;
 }
 
-function Example({ entry, reason, resume, large, enlarge, start }: {
-  entry: CatalogEntry; reason: string; resume: boolean; large: boolean;
+function Example({ entry, reason, resume, canVerify, large, enlarge, start }: {
+  entry: CatalogEntry; reason: string; resume: boolean; canVerify: boolean; large: boolean;
   enlarge: (value: boolean) => void; start: (example: boolean) => void;
 }) {
   const { t } = useHwpEditorContext();
   const [page, setPage] = useState(1);
-  const [image, setImage] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState<{ page: number; url: string }>();
+  const image = loaded?.page === page ? loaded.url : null;
   const [failed, setFailed] = useState(false);
   const [loading, setLoading] = useState(false);
   const alive = useRef(true);
@@ -159,14 +163,15 @@ function Example({ entry, reason, resume, large, enlarge, start }: {
   }, []);
   useEffect(() => {
     let live = true;
-    void previewPage(entry, page).then(url => { if (live) setImage(url); }, () => { if (live) setImage(""); });
+    const display = (url: string) => { if (live) setLoaded({ page, url }); };
+    void previewPage(entry, page).then(display, () => display(""));
     return () => { live = false; };
   }, [entry, page]);
   function move(step: number) {
-    setImage(null);
-    setPage(page + step);
+    if (page + step >= 1 && page + step <= count) setPage(page + step);
   }
   async function download(role: "sample" | "blank") {
+    if (!canVerify || loading) return;
     setLoading(true);
     setFailed(false);
     try {
@@ -177,17 +182,17 @@ function Example({ entry, reason, resume, large, enlarge, start }: {
   }
   return <section className="hwped-picker-detail" aria-label={entry.name}>
     <div className="hwped-picker-paper">
-      {image ? <img src={image} alt={entry.exampleTitle + " · " + page} onError={() => setImage("")} /> :
+      {image ? <img src={image} alt={entry.exampleTitle + " · " + page} onError={() => setLoaded({ page, url: "" })} /> :
         <span role="status">{t(image === null ? "catalog.loading" : "catalog.pageError")}</span>}
     </div>
     <div className="hwped-memo-line">
       <strong>{entry.exampleTitle}</strong>
       <div className="hwped-picker-pager">
         {count > 1 && <button type="button" className="hwped-btn" aria-label={t("memo.previousPage")}
-          disabled={page === 1} onClick={() => move(-1)}>‹</button>}
+          aria-disabled={page === 1} onClick={() => move(-1)}>‹</button>}
         <span>A4 · {page}/{count}</span>
         {count > 1 && <button type="button" className="hwped-btn" aria-label={t("memo.nextPage")}
-          disabled={page === count} onClick={() => move(1)}>›</button>}
+          aria-disabled={page === count} onClick={() => move(1)}>›</button>}
       </div>
     </div>
     <button type="button" className="hwped-btn hwped-picker-zoom" onClick={() => enlarge(!large)}>
@@ -195,8 +200,8 @@ function Example({ entry, reason, resume, large, enlarge, start }: {
     </button>
     {entry.assets && <>
       <div className="hwped-picker-pair">
-        <button type="button" className="hwped-btn" disabled={loading} onClick={() => void download("sample")}>{t("catalog.sample")}</button>
-        <button type="button" className="hwped-btn" disabled={loading} onClick={() => void download("blank")}>{t("catalog.blank")}</button>
+        <button type="button" className="hwped-btn" disabled={!canVerify} aria-disabled={loading || !canVerify} onClick={() => void download("sample")}>{t("catalog.sample")}</button>
+        <button type="button" className="hwped-btn" disabled={!canVerify} aria-disabled={loading || !canVerify} onClick={() => void download("blank")}>{t("catalog.blank")}</button>
       </div>
       <small>{t("catalog.originals")}</small>
     </>}

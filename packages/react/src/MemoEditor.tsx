@@ -123,6 +123,9 @@ function Workspace(props: MemoEditorProps & { example: boolean }) {
   const [toolOpen, setToolOpen] = useState(true);
   const fields = useRef<HTMLDivElement>(null);
   const entry = useRef<HTMLSelectElement>(null);
+  const switcher = useRef<HTMLButtonElement>(null);
+  const lastControl = useRef<HTMLElement | null>(null);
+  const resuming = useRef(false);
   const group = useRef<string | undefined>(undefined);
   const [focus, setFocus] = useState<Selection | Caret>({ part: "title" });
   const saved = useRef<Caret | null>(null);
@@ -216,7 +219,16 @@ function Workspace(props: MemoEditorProps & { example: boolean }) {
     }
   }
   useLayoutEffect(() => {
-    if (props.paused) return;
+    if (props.paused) { resuming.current = true; return; }
+    if (resuming.current) {
+      resuming.current = false;
+      // The last manual selection may differ from the programmatic jump in
+      // focus. Preserve its native selection, also when returning from a form.
+      const control = lastControl.current;
+      if (control?.isConnected) control.focus();
+      if (!control || document.activeElement !== control) switcher.current?.focus();
+      return;
+    }
     const target = focus;
     if (!fields.current) return;
     const inputs = Array.from(fields.current.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("[data-field]"));
@@ -254,11 +266,12 @@ function Workspace(props: MemoEditorProps & { example: boolean }) {
   const notification = blocked || (format !== "hwpx" && t("memo.hwp")) || failure || (error && !problemTarget && error.reason);
   return (
     <section role="dialog" aria-label={t("memo.edit")} aria-modal="true" className="hwped-memo"
+      onFocusCapture={event => { if (event.target !== switcher.current) lastControl.current = event.target; }}
       onKeyDown={keyDown} onCompositionStart={() => setIme(true)} onCompositionEnd={() => setIme(false)}>
       <div className="hwped-memo-bar">
         <button type="button" className="hwped-btn" onClick={props.onClose}>{t("compose.cancel")}</button>
         <button type="button" className="hwped-btn hwped-catalog-title" aria-label={t("catalog.choose")}
-          onClick={props.onChoose} disabled={accepting || ime}>{draft.data.title || t("memo.kind")} ▾</button>
+          ref={switcher} onClick={props.onChoose} disabled={accepting || ime}>{draft.data.title || t("memo.kind")} ▾</button>
         {props.example && <span className="hwped-memo-tag">{t("memo.example")}</span>}
         <div className="hwped-memo-pair-buttons">
           <button type="button" className="hwped-btn" aria-label={t("memo.undo")} disabled={!history.past.length || ime} onClick={() => travel(false)}>↶</button>

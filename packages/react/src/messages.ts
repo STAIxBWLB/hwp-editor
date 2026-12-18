@@ -379,6 +379,8 @@ export const en = {
   // Compose dialog
   "memo.entry": "Institutional memo",
   "catalog.entry": "Designed document",
+  "catalog.browse": "Browse forms",
+  "catalog.readOnly": "Read-only mode. Enable editing to create a document.",
   "catalog.picker": "Choose a document",
   "catalog.all": "All by frequency",
   "catalog.group": "Document groups",
@@ -1341,6 +1343,8 @@ export const ko: MessageTable = {
 
   "memo.entry": "기관 보고서",
   "catalog.entry": "디자인 문서",
+  "catalog.browse": "서식 찾기",
+  "catalog.readOnly": "읽기 전용입니다. 문서를 만들려면 편집을 허용하세요.",
   "catalog.picker": "문서 선택",
   "catalog.all": "전체 빈도순",
   "catalog.group": "서식 묶음",

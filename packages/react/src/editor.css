@@ -945,7 +945,7 @@
   min-height: 42px;
   cursor: pointer;
 }
-.hwped-picker-groups button { justify-content: space-between; white-space: nowrap; font-weight: 600; }
+.hwped-picker-groups button { justify-content: space-between; white-space: nowrap; font-weight: 600; gap: 4px; }
 .hwped-picker-groups button:first-child { margin-bottom: 8px; }
 .hwped-picker-groups button span, .hwped-picker-list button > span:first-child {
   font-size: 12px;
@@ -974,6 +974,7 @@
   box-shadow: 0 4px 14px color-mix(in srgb, var(--hwped-fg) 14%, transparent);
 }
 .hwped-picker-pager { display: flex; align-items: center; gap: 5px; white-space: nowrap; }
+.hwped-picker .hwped-btn[aria-disabled="true"] { color: var(--hwped-muted); cursor: default; }
 .hwped-picker-pair { display: flex; gap: 8px; }
 .hwped-picker-pair .hwped-btn { flex: 1; white-space: normal; min-height: 38px; padding: 6px; }
 .hwped-picker-zoom { display: none; }
@@ -996,7 +997,7 @@
   .hwped-picker-groups button:first-child { margin-bottom: 0; }
 }
 @container catalog (width < 650px) {
-  .hwped-picker { padding: 10px; gap: 6px; height: 98%; }
+  .hwped-picker { padding: 10px; gap: 6px; height: min(94%, calc(100dvh - 112px)); }
   .hwped-picker-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(105px, 1fr) auto; gap: 8px; }
   .hwped-picker-middle, .hwped-picker-detail { gap: 6px; }
   .hwped-picker-list button { padding-block: 6px; min-height: 46px; }
