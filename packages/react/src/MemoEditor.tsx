@@ -128,6 +128,8 @@ function Workspace(props: MemoEditorProps & { example: boolean }) {
   const lastControl = useRef<HTMLElement | null>(null);
   const resuming = useRef(false);
   const group = useRef<string | undefined>(undefined);
+  const restore = useRef<Caret | null>(null);
+  const [restoring, setRestoring] = useState(0);
   const [focus, setFocus] = useState<Selection | Caret>({ part: "title" });
   const saved = useRef<Caret | null>(null);
   const linked = useRef<{ caret: Caret | null; rowId: string } | null>(null);
@@ -153,11 +155,12 @@ function Workspace(props: MemoEditorProps & { example: boolean }) {
     resolved, version: props.capabilities?.version ?? "", name: "memo.hwpx",
     paused: !!props.paused || !!blocked || format !== "hwpx" || ime, onComposed: props.onComposed,
   });
-  const { candidate, previous, sent, accepting, failure } = preview;
+  const { candidate, previous, sent, accepting, failure, failureStage } = preview;
   const warnings = candidate ? [...candidate.warnings, ...(resolved?.warnings ?? []).map(w =>
     w.code === "zero_total" ? t("memo.zero") : w.code)] : [];
   const initial = !props.example && !history.past.length;
-  const status = sent ? "sent" : accepting ? "accepting" : failure ? "failure" : blocked || format !== "hwpx" ? "fix" :
+  const status = sent ? "sent" : accepting ? "accepting" : failure ? (failureStage === "create" ? "failure" : "previewFailed") :
+    blocked || format !== "hwpx" ? "fix" :
     initial ? "first" : error ? "fix" : !candidate ? "waiting" : warnings.length ? "check" : "ready";
   const pages = previous?.pages ?? [];
   const pageCount = pages.length || 2;
@@ -174,14 +177,30 @@ function Workspace(props: MemoEditorProps & { example: boolean }) {
     setHistory(h => ({ past: coalesce ? h.past : [...h.past.slice(-99), h.active],
       active: { draft: next, rowId: nextId }, future: [] }));
   }
+  // The restored frame keys its row container by row id and its inputs by indexed field
+  // name, so an undo that changes the index remounts the focused control. The field names
+  // its row by position, so the row is identified by the id the active frame holds there
+  // and found again in the restored one; a frame without that row hands focus to the picker.
+  function restoredField(frame: Frame): Caret | null {
+    const el = document.activeElement;
+    if (!(el instanceof HTMLElement) || !fields.current?.contains(el)) return null;
+    const field = el.dataset.field;
+    if (!field) return null;
+    const start = el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement ? el.selectionStart ?? 0 : 0;
+    const end = el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement ? el.selectionEnd ?? 0 : 0;
+    if (part !== "tasks" && part !== "budget") return { field, start, end };
+    const id = draft[part][Number(field.slice(part.length + 1, field.indexOf("]")))]?.id;
+    const index = id ? frame.draft[part].findIndex(item => item.id === id) : -1;
+    return index < 0 ? null : { field: `${part}[${index}].${field.split(".").at(-1)}`, start, end };
+  }
   function travel(redo: boolean) {
     group.current = undefined;
-    setHistory(h => {
-      const to = redo ? h.future[0] : h.past.at(-1);
-      if (!to) return h;
-      return redo ? { past: [...h.past, h.active], active: to, future: h.future.slice(1) } :
-        { past: h.past.slice(0, -1), active: to, future: [h.active, ...h.future] };
-    });
+    const to = redo ? history.future[0] : history.past.at(-1);
+    if (!to) return;
+    restore.current = restoredField(to);
+    setRestoring(n => n + 1);
+    setHistory(redo ? { past: [...history.past, history.active], active: to, future: history.future.slice(1) } :
+      { past: history.past.slice(0, -1), active: to, future: [history.active, ...history.future] });
   }
   function chooseRow(id: string) {
     group.current = undefined;
@@ -241,6 +260,16 @@ function Workspace(props: MemoEditorProps & { example: boolean }) {
       if ("field" in target) control.setSelectionRange(target.start, target.end);
     } else fields.current.querySelector("button")?.focus();
   }, [focus, props.paused]);
+  useLayoutEffect(() => {
+    if (!restoring || props.paused) return;
+    const target = restore.current;
+    const control = target && Array.from(fields.current?.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("[data-field]") ?? [])
+      .find(el => el.dataset.field === target.field);
+    if (control) {
+      control.focus();
+      control.setSelectionRange(target.start, target.end);
+    } else entry.current?.focus();
+  }, [restoring]);
   function keyDown(event: KeyboardEvent<HTMLElement>) {
     event.stopPropagation();
     if (ime || event.nativeEvent.isComposing || event.keyCode === 229) return;

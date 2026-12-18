@@ -85,6 +85,7 @@ interface PreviewState {
   previous: Candidate | null;
   candidate: Candidate | null;
   failure: string;
+  failureStage: "preview" | "create" | null;
   accepting: boolean;
   sent: boolean;
   retry: () => void;
@@ -118,7 +119,7 @@ export function useDocumentPreview({
   const live = useRef(ticket);
   useInsertionEffect(() => { live.current = ticket; }, [ticket]);
   const [preview, setPreview] = useState<{ ticket: typeof ticket; value: Candidate } | null>(null);
-  const [error, setError] = useState<{ ticket: typeof ticket; message: string } | null>(null);
+  const [error, setError] = useState<{ ticket: typeof ticket; message: string; stage: "preview" | "create" } | null>(null);
   const [accepting, setAccepting] = useState(false);
   const [sent, setSent] = useState(false);
   const lock = useRef(false);
@@ -135,7 +136,14 @@ export function useDocumentPreview({
   };
   function fail(cause: unknown) {
     const message = cause instanceof Error ? cause.message : String(cause);
-    setError({ ticket, message: t("memo.failed", { message }) });
+    setError({ ticket, stage: "preview", message: t("memo.failed", { message }) });
+    onError?.(cause);
+  }
+  // The hand-over runs after a reviewed file exists, so it reports its own stage
+  // and the creation sentence rather than the preview one.
+  function failHandOver(cause: unknown) {
+    const message = cause instanceof Error ? cause.message : String(cause);
+    setError({ ticket, stage: "create", message: t("memo.createFailed", { message }) });
     onError?.(cause);
   }
 
@@ -173,7 +181,7 @@ export function useDocumentPreview({
       if (typeof refusal === "string") throw new Error(refusal);
       if (mounted.current) setSent(true);
     } catch (cause) {
-      if (current()) fail(cause);
+      if (current()) failHandOver(cause);
     } finally {
       lock.current = false;
       if (mounted.current) setAccepting(false);
@@ -189,6 +197,7 @@ export function useDocumentPreview({
       fail(new Error(t("memo.invalidPreview")));
     },
     previous: preview?.value ?? null, candidate, failure: error?.ticket === ticket ? error.message : "",
+    failureStage: error?.ticket === ticket ? error.stage : null,
     accepting, sent, retry: () => setAttempt(n => n + 1), accept: () => void accept(),
   };
 }
