@@ -23,14 +23,20 @@ import { classifyEditRefusal, classifyInsertionRefusal, editRefusalMarker, engin
 
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFile, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
 import {
   HwpEngineError,
   parseRenderLayouts,
+  parseRenderReport,
   RENDER_LAYOUT_NEXT_STEP,
+  RENDER_DIAGNOSTICS_NEXT_STEP,
+  composeAssetPlacements,
+  composeAssetsVersionSupported,
+  COMPOSE_ASSETS_MIN_VERSION,
+  renderDiagnosticsVersionSupported,
   opsToJson,
   validateImageAssets,
   imageAssetsMismatch,
@@ -44,6 +50,7 @@ import {
   stylesVersionSupported,
   type Capabilities,
   type CatEnvelope,
+  type ComposeOptions,
   type ComposeResult,
   type DocumentHandle,
   type DocumentSpecV2,
@@ -55,6 +62,7 @@ import {
   type PageImage,
   type PageImageFormat,
   type PageLayout,
+  type RenderDiagnostics,
   type RenderOptions,
   type StyleTable,
   type ValidationError,
@@ -354,6 +362,24 @@ export interface CliCallOptions {
   scope?: string;
 }
 
+/**
+ * Whether a compose third argument is the trailing `CliCallOptions` callers
+ * passed there before compose carried options of its own.
+ *
+ * Both shapes are all-optional objects, so the value is read as call options
+ * only when it names `signal` or `scope` and does not name `assets`. A caller
+ * that uploads assets and passes a signal keeps the two apart by using the
+ * fourth argument, which never reaches this test.
+ */
+function composeCallOptions(
+  third: ComposeOptions | CliCallOptions | undefined,
+): CliCallOptions | undefined {
+  if (third === null || typeof third !== "object") return undefined;
+  const record = third as Record<string, unknown>;
+  if ("assets" in record) return undefined;
+  return "signal" in record || "scope" in record ? (third as CliCallOptions) : undefined;
+}
+
 export interface CliEngine extends HwpEngine {
   discoverForms(document: DocumentHandle, call?: CliCallOptions): Promise<FormDiscovery>;
   applyFormBindings(document: DocumentHandle, plan: FormBindingPlan, values: Record<string, string>, options?: FormApplyOptions, call?: CliCallOptions): Promise<FormApplyResult>;
@@ -389,15 +415,32 @@ export interface CliEngine extends HwpEngine {
     options?: RenderOptions,
     call?: CliCallOptions,
   ): Promise<PageImage[]>;
+  /** `render` plus the engine's `hwp-render-report-v1` (agent-hwp >= 2.7.0). */
+  renderDiagnostics(
+    document: DocumentHandle,
+    options?: RenderOptions,
+    call?: CliCallOptions,
+  ): Promise<RenderDiagnostics>;
   edit(
     document: DocumentHandle,
     ops: EditOp[],
     options?: EditOptions,
     call?: CliCallOptions,
   ): Promise<EditResult>;
+  /**
+   * Compose a spec, uploading image assets for it when `options.assets` names
+   * any (agent-hwp >= 2.7.0).
+   *
+   * The third argument also accepts the trailing `CliCallOptions` this method
+   * took there before compose carried options: a third argument with `signal`
+   * or `scope` and no `assets` is read as call options, so a caller compiled
+   * against the old signature keeps aborting its compose instead of losing
+   * the signal. Pass `assets` and call options together as four arguments.
+   */
   compose(
     spec: DocumentSpecV2,
     name: string,
+    options?: ComposeOptions | CliCallOptions,
     call?: CliCallOptions,
   ): Promise<ComposeResult>;
   validate(document: DocumentHandle, call?: CliCallOptions): Promise<ValidationReport>;
@@ -714,8 +757,12 @@ function sniffExtension(document: DocumentHandle): ".hwp" | ".hwpx" {
   return sniffDocumentFormat(document.data) === "hwp" ? ".hwp" : ".hwpx";
 }
 
-/** Basename + validated extension, so a hostile name can never escape tmp. */
-function safeOutputName(name: string, fallbackExt: ".hwp" | ".hwpx"): string {
+/**
+ * Basename + validated extension, so a hostile name can never escape tmp.
+ * Exported for the HTTP route, which reserves the same file name before it
+ * hands a compose with uploads to this engine.
+ */
+export function safeOutputName(name: string, fallbackExt: ".hwp" | ".hwpx"): string {
   const base = path.basename(name).replace(/[^\w.가-힣-]/g, "_") || `document${fallbackExt}`;
   const ext = path.extname(base).toLowerCase();
   if (ext === ".hwp" || ext === ".hwpx") return base;
@@ -1214,6 +1261,24 @@ export function svgSize(source: string): { width: number; height: number } | nul
   return positiveSize(Number(viewBox[1]), Number(viewBox[2]));
 }
 
+/**
+ * The render report the engine wrote, as unvalidated JSON, or null when the
+ * file is missing or unparseable.
+ *
+ * Null costs `render()` only the page-numbering fallback it already used; a
+ * caller that asked for the diagnostics is refused by name in
+ * `renderDiagnostics` instead of being handed pages that read as though they
+ * carried a report. Validation itself stays with `parseRenderReport`, so the
+ * accept/refuse rule has one owner.
+ */
+async function readRenderReport(file: string): Promise<unknown | null> {
+  try {
+    return JSON.parse(await readFile(file, "utf8")) as unknown;
+  } catch {
+    return null;
+  }
+}
+
 async function readRenderLayouts(file: string): Promise<Map<number, PageLayout> | undefined> {
   let source: string;
   try {
@@ -1442,6 +1507,120 @@ export function createCliEngine(opts: CliEngineOptions = {}): CliEngine {
     const file = path.join(dir, `in${sniffExtension(document)}`);
     await writeFile(file, document.data, { mode: 0o600 });
     return file;
+  }
+
+  /**
+   * The one render body behind `render` and `renderDiagnostics`: the same
+   * argv, the same page decoding, the same SVG->PNG retry. The report is read
+   * either way because the page numbering needs it; only `renderDiagnostics`
+   * returns it, so a request without diagnostics is unchanged on the wire.
+   */
+  async function renderPageImages(
+    document: DocumentHandle,
+    options: RenderOptions,
+    call: CliCallOptions | undefined,
+  ): Promise<{ pages: PageImage[]; report: unknown | null }> {
+    await ensureVersion();
+    const bin = resolveBin();
+    const requested = options.format ?? "svg";
+    const dpi = options.dpi ?? 96;
+    if (!Number.isFinite(dpi) || dpi < 36 || dpi > 600) {
+      throw new HwpCliError("bad_request", `dpi must be within 36..=600; got ${options.dpi}`);
+    }
+    const pages = options.pages ?? "all";
+    if (pages !== "all" && !/^\d+(-\d+)?$/.test(pages)) {
+      throw new HwpCliError("bad_request", `invalid page range: ${pages}`);
+    }
+    return withWorkDir(async (dir) => {
+      const input = await stage(dir, document);
+      // Reassigned by each attempt, so a PNG retry reports the report that
+      // matches the pages it returns rather than the SVG attempt's.
+      let report: unknown | null = null;
+      const attempt = async (format: PageImageFormat): Promise<PageImage[]> => {
+        const outBase = path.join(dir, `page.${format}`);
+        const reportPath = path.join(dir, "render-report.json");
+        const layoutPath = path.join(dir, "render-layout.json");
+        // A PNG retry must not reuse a partial SVG attempt's geometry.
+        await rm(layoutPath, { force: true });
+        await runCliOk(bin, [
+          "render", input, "-o", outBase,
+          "--format", format, "--pages", pages, "--dpi", String(dpi),
+          "--report", reportPath, "--layout-json", layoutPath,
+        ], timeoutMs, opts.locale, call?.signal);
+        // Multi-page renders land as page-<n>.<ext>; a single selected page
+        // keeps the exact -o name. The report's selected_pages pins numbers.
+        const filePattern = new RegExp(`^page-(\\d+)\\.${format}$`);
+        const files = (await readdir(dir))
+          .filter((f) => f === `page.${format}` || filePattern.test(f))
+          .sort((a, b) => {
+            const na = Number(filePattern.exec(a)?.[1] ?? 0);
+            const nb = Number(filePattern.exec(b)?.[1] ?? 0);
+            return na - nb;
+          });
+        report = await readRenderReport(reportPath);
+        const selectedPages = report === null ? undefined : (report as { selected_pages?: unknown }).selected_pages;
+        const selected = Array.isArray(selectedPages)
+          ? selectedPages.filter((n): n is number => typeof n === "number")
+          : null;
+        const layouts = await readRenderLayouts(layoutPath);
+        const images: PageImage[] = [];
+        for (let i = 0; i < files.length; i++) {
+          const file = files[i]!;
+          const data = new Uint8Array(await readFile(path.join(dir, file)));
+          const suffix = file.match(/^page-(\d+)\./);
+          const page =
+            suffix !== null
+              ? Number(suffix[1])
+              : (selected?.[i] ?? parseSinglePage(options.pages) ?? i + 1);
+          const size =
+            format === "png"
+              ? pngSize(data)
+              : format === "svg"
+                ? svgSize(Buffer.from(data).toString("utf8"))
+                : format === "jpeg"
+                  ? jpegSize(data)
+                  : webpSize(data);
+          // Output whose dimensions cannot be read cannot be trusted, so it
+          // is discarded rather than handed to PageCanvas, whose aspectRatio
+          // collapses on the zero the old fallback substituted (D-16).
+          //
+          // This composes with the SVG->PNG retry immediately below: that
+          // retry fires on `requested === "svg" && reason === "failed"`, so
+          // an SVG dimension failure is retried as PNG before it surfaces
+          // while a PNG one surfaces directly. That is D-16 meeting the
+          // retry D-15 deliberately kept, not a bug to "fix".
+          if (size === null) {
+            // The page number identifies it for the client; the staged file
+            // name would only tell them where this server keeps its temps.
+            throw new HwpCliError(
+              "failed",
+              `unreadable ${format} page dimensions on page ${page}`,
+              undefined,
+              detailFor(bin, file),
+            );
+          }
+          images.push({
+            page,
+            width: size.width,
+            height: size.height,
+            dpi,
+            format,
+            data,
+            ...pageLayoutFields(layouts, page),
+          });
+        }
+        return images;
+      };
+      try {
+        return { pages: await attempt(requested), report };
+      } catch (error) {
+        // SVG is the default; fall back to PNG when the renderer refuses.
+        if (requested === "svg" && error instanceof HwpCliError && error.reason === "failed") {
+          return { pages: await attempt("png"), report };
+        }
+        throw error;
+      }
+    });
   }
 
   const inspections = new Map<string, DocumentInspection>();
@@ -1692,110 +1871,28 @@ export function createCliEngine(opts: CliEngineOptions = {}): CliEngine {
     describe,
 
     async render(document, options = {}, call) {
-      await ensureVersion();
-      const bin = resolveBin();
-      const requested = options.format ?? "svg";
-      const dpi = options.dpi ?? 96;
-      if (!Number.isFinite(dpi) || dpi < 36 || dpi > 600) {
-        throw new HwpCliError("bad_request", `dpi must be within 36..=600; got ${options.dpi}`);
+      return (await renderPageImages(document, options, call)).pages;
+    },
+
+    async renderDiagnostics(document, options = {}, call): Promise<RenderDiagnostics> {
+      const { pages, report } = await renderPageImages(document, options, call);
+      // A host that wrote no readable report is refused by name here, not
+      // reported as an absent one: the binary did write a file, so the remedy
+      // is the artifact this adapter reads, not the host's version.
+      if (report === null) {
+        throw new HwpCliError(
+          "failed",
+          `ahwp render wrote no readable render report; ${RENDER_DIAGNOSTICS_NEXT_STEP}`,
+        );
       }
-      const pages = options.pages ?? "all";
-      if (pages !== "all" && !/^\d+(-\d+)?$/.test(pages)) {
-        throw new HwpCliError("bad_request", `invalid page range: ${pages}`);
+      let parsed: RenderDiagnostics["report"];
+      try {
+        parsed = parseRenderReport(report);
+      } catch (error) {
+        if (error instanceof HwpEngineError) throw new HwpCliError("failed", error.message);
+        throw error;
       }
-      return withWorkDir(async (dir) => {
-        const input = await stage(dir, document);
-        const attempt = async (format: PageImageFormat): Promise<PageImage[]> => {
-          const outBase = path.join(dir, `page.${format}`);
-          const reportPath = path.join(dir, "render-report.json");
-          const layoutPath = path.join(dir, "render-layout.json");
-          // A PNG retry must not reuse a partial SVG attempt's geometry.
-          await rm(layoutPath, { force: true });
-          await runCliOk(bin, [
-            "render", input, "-o", outBase,
-            "--format", format, "--pages", pages, "--dpi", String(dpi),
-            "--report", reportPath, "--layout-json", layoutPath,
-          ], timeoutMs, opts.locale, call?.signal);
-          // Multi-page renders land as page-<n>.<ext>; a single selected page
-          // keeps the exact -o name. The report's selected_pages pins numbers.
-          const filePattern = new RegExp(`^page-(\\d+)\\.${format}$`);
-          const files = (await readdir(dir))
-            .filter((f) => f === `page.${format}` || filePattern.test(f))
-            .sort((a, b) => {
-              const na = Number(filePattern.exec(a)?.[1] ?? 0);
-              const nb = Number(filePattern.exec(b)?.[1] ?? 0);
-              return na - nb;
-            });
-          let selected: number[] | null = null;
-          try {
-            const report = JSON.parse(await readFile(reportPath, "utf8")) as {
-              selected_pages?: unknown;
-            };
-            if (Array.isArray(report.selected_pages)) {
-              selected = report.selected_pages.filter((n): n is number => typeof n === "number");
-            }
-          } catch {
-            selected = null;
-          }
-          const layouts = await readRenderLayouts(layoutPath);
-          const images: PageImage[] = [];
-          for (let i = 0; i < files.length; i++) {
-            const file = files[i]!;
-            const data = new Uint8Array(await readFile(path.join(dir, file)));
-            const suffix = file.match(/^page-(\d+)\./);
-            const page =
-              suffix !== null
-                ? Number(suffix[1])
-                : (selected?.[i] ?? parseSinglePage(options.pages) ?? i + 1);
-            const size =
-              format === "png"
-                ? pngSize(data)
-                : format === "svg"
-                  ? svgSize(Buffer.from(data).toString("utf8"))
-                  : format === "jpeg"
-                    ? jpegSize(data)
-                    : webpSize(data);
-            // Output whose dimensions cannot be read cannot be trusted, so it
-            // is discarded rather than handed to PageCanvas, whose aspectRatio
-            // collapses on the zero the old fallback substituted (D-16).
-            //
-            // This composes with the SVG->PNG retry immediately below: that
-            // retry fires on `requested === "svg" && reason === "failed"`, so
-            // an SVG dimension failure is retried as PNG before it surfaces
-            // while a PNG one surfaces directly. That is D-16 meeting the
-            // retry D-15 deliberately kept, not a bug to "fix".
-            if (size === null) {
-              // The page number identifies it for the client; the staged file
-              // name would only tell them where this server keeps its temps.
-              throw new HwpCliError(
-                "failed",
-                `unreadable ${format} page dimensions on page ${page}`,
-                undefined,
-                detailFor(bin, file),
-              );
-            }
-            images.push({
-              page,
-              width: size.width,
-              height: size.height,
-              dpi,
-              format,
-              data,
-              ...pageLayoutFields(layouts, page),
-            });
-          }
-          return images;
-        };
-        try {
-          return await attempt(requested);
-        } catch (error) {
-          // SVG is the default; fall back to PNG when the renderer refuses.
-          if (requested === "svg" && error instanceof HwpCliError && error.reason === "failed") {
-            return attempt("png");
-          }
-          throw error;
-        }
-      });
+      return { version: 1, pages, report: parsed };
     },
 
     async edit(document, ops: EditOp[], options: EditOptions = {}, call?: CliCallOptions) {
@@ -1987,12 +2084,44 @@ export function createCliEngine(opts: CliEngineOptions = {}): CliEngine {
       return snapshot;
     },
 
-    async compose(spec: DocumentSpecV2, name: string, call?: CliCallOptions) {
-      await ensureVersion();
+    async compose(
+      spec: DocumentSpecV2,
+      name: string,
+      third?: ComposeOptions | CliCallOptions,
+      call?: CliCallOptions,
+    ) {
+      const version = await ensureVersion();
       const bin = resolveBin();
       const outName = safeOutputName(name, ".hwpx");
+      // Read before anything else looks at `third`: a signal passed where
+      // compose used to take call options must abort this run, not be
+      // discarded as an unknown field of the compose options.
+      const legacy = call === undefined ? composeCallOptions(third) : undefined;
+      const callOptions = call ?? legacy;
+      const options = (legacy === undefined ? third : undefined) as ComposeOptions | undefined;
+      const assets = options?.assets ?? [];
+      // Paired before the host is asked anything, and before the version
+      // floor: a caller's own mistake is answered by name, not by a version.
+      // No assets is the old call exactly, so it is never gated. The output
+      // name is reserved here because it is written into the same directory.
+      const placements = assets.length === 0 ? [] : composeAssetPlacements(spec, assets, { outputName: outName });
+      if (placements.length > 0 && !composeAssetsVersionSupported(version)) {
+        throw new HwpCliError(
+          "unavailable",
+          `agent-hwp ${version} cannot compose uploaded image assets; agent-hwp ${COMPOSE_ASSETS_MIN_VERSION} or newer is required, or compose without uploaded assets, then retry.`,
+        );
+      }
       return withWorkDir(async (dir) => {
         const specPath = path.join(dir, "spec.json");
+        // Each image is written at the exact relative path the spec names, so
+        // a nested reference ("assets/photo.png") resolves from the spec's own
+        // directory and the engine never reads outside this private dir. The
+        // tree is removed on success, error and abort by `withWorkDir`.
+        for (const placement of placements) {
+          const target = path.join(dir, placement.path);
+          await mkdir(path.dirname(target), { recursive: true, mode: 0o700 });
+          await writeFile(target, placement.asset.data, { mode: 0o600 });
+        }
         await writeFile(specPath, JSON.stringify(spec), { mode: 0o600 });
         const outPath = path.join(dir, outName);
         const result = await runCliOk(
@@ -2000,7 +2129,7 @@ export function createCliEngine(opts: CliEngineOptions = {}): CliEngine {
           ["compose", specPath, "-o", outPath, "--report"],
           timeoutMs,
           opts.locale,
-          call?.signal,
+          callOptions?.signal,
         ).catch(rethrowProtected);
         let report: unknown;
         try {
@@ -2069,6 +2198,11 @@ export function createCliEngine(opts: CliEngineOptions = {}): CliEngine {
         // verified against 1.4.0 only, so an older host must not advertise it.
         ...(imageAssetsVersionSupported(version) ? { imageAssets: "v1" as const } : {}),
         ...(paperBuildVersionSupported(version) ? { paperImages: "v1" as const } : {}),
+        // Its own floors, not `paperImages`': the paper build takes images in
+        // one request while compose stages them beside the spec, and an
+        // editor must be able to disable only the path its host lacks.
+        ...(composeAssetsVersionSupported(version) ? { composeAssets: "v1" as const } : {}),
+        ...(renderDiagnosticsVersionSupported(version) ? { renderDiagnostics: "v1" as const } : {}),
         ...(paperFeatures.length > 0 ? { paperFeatures } : {}),
         ...(exportFormats.length > 0 ? { exportFormats } : {}),
       };

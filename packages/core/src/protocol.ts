@@ -6,7 +6,8 @@
  * Routes (base = server prefix):
  *   POST {base}/read         multipart: file=<document>            -> ReadResponse
  *   POST {base}/render       multipart: file=<document>,
- *                            fields: pages?, dpi?, format?         -> RenderResponse
+ *                            fields: pages?, dpi?, format?,
+ *                            diagnostics?=true                  -> RenderResponse
  *   POST {base}/edit         multipart: file=<document>,
  *                            field: ops=<EditOp[] JSON> (a preset is a
  *                            `style-tables` op inside it),
@@ -26,6 +27,9 @@
  *     A returned copy uses the neutral name `blind-review.<ext>`.
  *   POST {base}/export       multipart: file=<document>, format=pdf|hwp -> ExportResponse
  *   POST {base}/compose      JSON: ComposeRequest                  -> ComposeResponse
+ *                            multipart: spec=<DocumentSpecV2 JSON>, name,
+ *                            repeated asset=<image File filename=asset.name>, one per
+ *                            image the spec names (`composeAssets` hosts only)
  *   POST {base}/slots        multipart: file=<document>            -> SlotsResponse
  *   POST {base}/fill         multipart: file=<document>, values=<JSON> -> FillResponse
  *   POST {base}/lint         multipart: file=<document>, profile?,
@@ -77,6 +81,14 @@ export interface RenderPageWire {
 /** POST /render response. */
 export interface RenderResponse {
   pages: RenderPageWire[];
+  /**
+   * Present only when the request sent `diagnostics=true` and the host has
+   * the capability. Versioned on its own: a client that does not know
+   * `version` refuses the answer rather than reading fields it cannot
+   * interpret, and the report itself is validated before use
+   * (`parseRenderReport`).
+   */
+  diagnostics?: { version: 1; report: unknown };
 }
 
 /** POST /edit response — the edited document. */
@@ -93,7 +105,11 @@ export interface EditResponse {
   report?: EditReport;
 }
 
-/** POST /compose request (JSON body). */
+/**
+ * POST /compose request (JSON body), and the `name` and `spec` fields of the
+ * multipart form a request with image assets sends instead. A request without
+ * assets keeps this JSON body byte for byte.
+ */
 export interface ComposeRequest {
   spec: DocumentSpecV2;
   /** Output file name, e.g. "report.hwpx". */

@@ -34,7 +34,7 @@ Payloads mirror `packages/core/src/protocol.ts`, with two Tauri deltas:
 | `hwped_read` | `{ document, workspaceRoot? }` | `CatEnvelope` |
 | `hwped_render` | `{ document, options?, workspaceRoot? }` | `RenderResponse` |
 | `hwped_edit` | `{ document, ops? / opsArgv?, verify?, allowPartial?, report?, structuredRefusal?, workspaceRoot? }` | `EditResponse` |
-| `hwped_compose` | `{ spec, name }` | `ComposeResponse` |
+| `hwped_compose` | `{ spec, name, assets?, workspaceRoot? }` | `ComposeResponse` |
 | `hwped_validate` | `{ document, workspaceRoot? }` | `ValidationReport` |
 | `hwped_capabilities` | `{}` | `Capabilities` |
 
@@ -174,6 +174,54 @@ segment links while column-to-segment correspondence remains unverified.
 Adding the client methods does not install Rust host commands. Implement and
 verify the commands before advertising them. A direct call to a missing Tauri
 command fails with an unsupported-host error naming the host upgrade needed.
+
+## Compose with image assets (agent-hwp 2.7.0)
+
+Advertise `composeAssets: "v1"` only with an implemented `hwped_compose` on a
+stable engine >= 2.7.0; below that version the engine cannot resolve a staged
+image and answers with `asset_snapshot_missing`. The client passes the claim
+through, and it refuses an asset-bearing compose on a host that does not
+advertise it, naming 2.7.0 in the shared `unavailable` sentence.
+
+- `hwped_compose({ spec, name, assets?, workspaceRoot? })` returns
+  `{ name, dataBase64, report? }`. Each item of `assets` is
+  `{ name, dataBase64 }`: a safe basename (`photo.png`) and the PNG/JPEG bytes
+  to stage under it.
+- The client pairs the spec's image paths with the uploads one to one by
+  basename, so a spec path may sit in a subdirectory (`assets/photo.png` is
+  supplied by `photo.png`). It refuses a path no upload names, an upload the
+  spec never uses, a path that is absolute or carries `..`, an SVG visual
+  content, an unsafe or duplicated name, non-PNG/JPEG bytes, and bytes whose
+  signature and extension disagree, all before the host is called. Count and
+  size limits are the shared ones in `packages/core/src/assets.ts`.
+- A payload without `assets` keeps the older `{ spec, name }` shape byte for
+  byte. An empty array is "no uploads", not an upload with no bytes.
+- The host stages each asset at its placement's spec path inside one private
+  directory, writes `spec.json` there, and runs
+  `ahwp compose <spec.json> -o <out> --report`. The directory is created
+  `0o700` with `0o600` files and removed on success, refusal, cancel and error
+  alike. Nothing in the spec may resolve outside it, and no image is fetched
+  over the network.
+
+## Render diagnostics (agent-hwp 2.7.0)
+
+`renderDiagnostics(document, options?)` returns `{ version, pages, report }`
+where `report` is the engine's validated `hwp-render-report-v1`. `render()`
+keeps its signature and `PageImage` unchanged; layout geometry stays on each
+page.
+
+- Advertise `renderDiagnostics: "v1"` only with the option implemented on a
+  stable engine >= 2.7.0. The client passes the claim through and sends
+  `diagnostics: true` with every `renderDiagnostics` call; the version floor is
+  the host's to keep.
+- The host sends the ordinary `hwped_render` with `options.diagnostics: true`
+  and answers a `RenderResponse` whose `diagnostics` field carries
+  `{ version: 1, report }` beside `pages`.
+- A host that answers pages alone, or a `version` this client does not read, is
+  a refusal, not a silent fallback: a caller that asked for the report cannot
+  proceed as if it had one. The report itself is validated before use, and a
+  host that omits any field the contract requires is refused with
+  `invalid render report: ...`.
 
 ## Paper manuscript build (agent-hwp 2.7.0)
 
