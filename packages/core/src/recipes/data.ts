@@ -1,0 +1,112 @@
+import { categoryColor, type DocumentTheme } from "../themes.js";
+import { array, bounded, identifier, label, record, refuse } from "./guards.js";
+
+export interface BudgetItem {
+  id: string;
+  category: string;
+  label: string;
+  quantity: number;
+  unitPrice: number;
+  unit: string;
+}
+
+export interface MemoTask {
+  id: string;
+  category: string;
+  label: string;
+  startMonth: number;
+  endMonth: number;
+}
+
+export const proseFields = [
+  "title", "metadata", "summary", "indicators", "targets", "risks", "request", "source",
+] as const;
+
+export interface MemoData extends Partial<Record<typeof proseFields[number], string>> {
+  title: string;
+  budget: readonly BudgetItem[];
+  tasks: readonly MemoTask[];
+  suppliedTotal?: number;
+  /** Levels are in their original units. Rates are in percent, e.g. 65, not 0.65. */
+  comparison?: { before: number; after: number; beforePercent: number; afterPercent: number };
+}
+
+export type MemoWarning =
+  | { code: "zero_total"; field: "budget" }
+  | { code: "total_mismatch"; field: "suppliedTotal"; supplied: number; computed: number };
+
+export const MAX_REPETITIONS = 256;
+
+function number(value: unknown, field: string, min = 0, max = Number.MAX_VALUE): asserts value is number {
+  bounded(value, field, min, max, "recipe_data");
+}
+
+function checkItem(item: BudgetItem | MemoTask, field: string, seen: Set<string>, keys: string[]) {
+  record(item, field, ["id", "category", "label", ...keys], "recipe_data");
+  identifier(item.id, field + ".id", seen);
+  label(item.category, field + ".category", "recipe_data");
+  label(item.label, field + ".label", "recipe_data");
+}
+
+/** Never update the input, including independent indicators, to reconcile a computed value. */
+export function deriveMemo(data: MemoData, theme: DocumentTheme) {
+  record(data, "data", [...proseFields, "budget", "tasks", "comparison", "suppliedTotal"], "recipe_data");
+  for (const key of proseFields) {
+    if (key === "title" || data[key] !== undefined) label(data[key], "data." + key, "recipe_data");
+  }
+  array(data.budget, "budget", MAX_REPETITIONS, "recipe_data");
+  array(data.tasks, "tasks", MAX_REPETITIONS, "recipe_data");
+  const warnings: MemoWarning[] = [];
+  const ids = new Set<string>();
+  let total = 0;
+  const amounts = data.budget.map((item, i) => {
+    const field = `budget[${i}]`;
+    checkItem(item, field, ids, ["quantity", "unitPrice", "unit"]);
+    label(item.unit, field + ".unit", "recipe_data");
+    number(item.quantity, field + ".quantity");
+    number(item.unitPrice, field + ".unitPrice");
+    const amount = item.quantity * item.unitPrice;
+    number(amount, field + ".amount");
+    total += amount;
+    number(total, "budget.total");
+    return { ...item, amount, color: categoryColor(theme, item.category) };
+  });
+  if (total === 0) warnings.push({ code: "zero_total", field: "budget" });
+  if (data.suppliedTotal !== undefined) {
+    number(data.suppliedTotal, "suppliedTotal");
+    if (data.suppliedTotal !== total) {
+      warnings.push({ code: "total_mismatch", field: "suppliedTotal", supplied: data.suppliedTotal, computed: total });
+    }
+  }
+  const budget = amounts.map(item => ({ ...item, share: total === 0 ? null : item.amount / total }));
+  const series = budget.map(({ id, category, label, amount, color }) => ({ id, category, label, value: amount, color }));
+  const tasks = data.tasks.map((item, i) => {
+    const field = `tasks[${i}]`;
+    checkItem(item, field, ids, ["startMonth", "endMonth"]);
+    for (const key of ["startMonth", "endMonth"] as const) {
+      number(item[key], field + "." + key, 1, 12);
+      if (!Number.isInteger(item[key])) refuse("recipe_data", field + "." + key, "expected a whole month");
+    }
+    if (item.startMonth > item.endMonth) refuse("recipe_data", field + ".endMonth", "precedes the start month");
+    const color = categoryColor(theme, item.category);
+    const cells = Array.from({ length: 12 }, (_, index) => {
+      const month = index + 1;
+      const active = item.startMonth <= month && month <= item.endMonth;
+      return { month, active, label: item.label, color: active ? color : null };
+    });
+    return { ...item, color, cells };
+  });
+  let comparison;
+  const c = data.comparison;
+  if (c !== undefined) {
+    record(c, "comparison", ["before", "after", "beforePercent", "afterPercent"], "recipe_data");
+    for (const key of ["before", "after"] as const) number(c[key], "comparison." + key, -Number.MAX_VALUE);
+    for (const key of ["beforePercent", "afterPercent"] as const) number(c[key], "comparison." + key, 0, 100);
+    const absoluteChange = c.after - c.before;
+    number(absoluteChange, "comparison.absoluteChange", -Number.MAX_VALUE);
+    comparison = { ...c, absoluteChange, percentagePointChange: c.afterPercent - c.beforePercent };
+  }
+  return { budget, total, series, tasks, comparison, warnings };
+}
+
+export type DerivedMemo = ReturnType<typeof deriveMemo>;
