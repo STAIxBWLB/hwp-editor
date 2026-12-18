@@ -20,7 +20,14 @@ async function open(page: Page) {
   await expect(search(page)).toBeFocused();
 }
 
-test("browses the ranked picker and all seven paged designs without a document load", async ({ page }) => {
+// Eight source pages have uncleared illustrations. Keep the source numbers
+// for the remaining 11 pages. News and report have no preview.
+const designPages: Record<string, number[]> = {
+  plan: [2, 3, 4, 5, 6], research: [1, 2], memo: [1, 2], report: [],
+  guide: [2], letter: [1], news: [],
+};
+
+test("browses 11 preview pages and two empty states while leaving the document untouched", async ({ page }) => {
   const unexpected: string[] = [];
   page.on("request", request => {
     const url = new URL(request.url());
@@ -48,21 +55,33 @@ test("browses the ranked picker and all seven paged designs without a document l
   await expect(button(page, en["catalog.sample"])).toHaveCount(0);
   await expect(button(page, en["memo.blank"])).toHaveCount(0);
   await button(page, en["catalog.reset"]).click();
+  let loaded = 0;
   for (const entry of catalog.entries.filter(e => e.variant === "designed")) {
     await row(page, entry.name).click();
     await expect(button(page, en["catalog.blank"])).toHaveCount(0);
     if (entry.id !== "memo") await expect(button(page, en["memo.blank"])).toBeDisabled();
-    for (let number = 1; number <= entry.pageCount!; number++) {
-      if (number > 1) await button(page, en["memo.nextPage"]).click();
+    const pages = designPages[entry.id]!;
+    if (!pages.length) {
+      await expect(page.getByText(en["catalog.noPreview"])).toBeVisible();
+      await expect(page.locator(".hwped-picker-detail img, .hwped-picker-pager, .hwped-picker-zoom")).toHaveCount(0);
+      continue;
+    }
+    for (const [index, number] of pages.entries()) {
+      if (index > 0) await button(page, en["memo.nextPage"]).click();
+      await expect(page.locator(".hwped-picker-pager span")).toHaveText("A4 · " + number + "/" + entry.pageCount);
       await expect(preview).toHaveAttribute("alt", entry.exampleTitle + " · " + number);
       await expect.poll(() => preview.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(500);
+      loaded++;
     }
-    if (entry.pageCount! > 1) {
+    if (pages.length > 1) {
       const next = button(page, en["memo.nextPage"]);
       await expect(next).toBeFocused();
       await expect(next).toBeDisabled();
+    } else {
+      await expect(button(page, en["memo.nextPage"])).toHaveCount(0);
     }
   }
+  expect(loaded).toBe(11);
   await search(page).press("Escape");
   await expect(button(page, en["catalog.entry"])).toBeFocused();
   expect(unexpected).toEqual([]);
@@ -79,6 +98,9 @@ test("keeps the primary action and page accessible at tablet and phone widths", 
     await expect(page.locator(".hwped-picker-paper img")).toBeInViewport();
     if (width < 650) await button(page, en["catalog.back"]).click();
   }
+  await search(page).fill("소식지");
+  await expect(page.getByText(en["catalog.noPreview"])).toBeVisible();
+  await expect(button(page, en["catalog.zoom"])).toHaveCount(0);
   await search(page).fill("품의");
   await search(page).press("ArrowDown");
   await expect(page.locator(".hwped-picker-list [aria-pressed=true]")).toBeFocused();

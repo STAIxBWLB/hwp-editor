@@ -10,7 +10,8 @@ in 용역 발주, 예산 집행 and 지출 정산.
 
 Open **New document → Designed document**. The first preview is 회의록.
 Arrow keys move through results. Select a group to clear a search, or type
-to search across groups. Escape returns to the previous view.
+to search across groups. In a memo opened from the picker, Escape first
+closes the input tools and then returns to the picker. Other drafts stay open.
 
 - **Example HWPX** and **Blank HWPX** download the two original files for a
   fixed form. Their names end in `-sample.hwpx` and `-blank.hwpx`. The
@@ -25,14 +26,34 @@ to search across groups. Escape returns to the previous view.
   selected kind and revision, including its undo history. Closing the
   whole new-document flow discards its drafts. Only explicit creation
   hands the reviewed `-edited.hwpx` to the editor.
-- The seven designed examples have 19 preview pages. The institutional
-  memo opens the [two-page memo editor](designed-memo.md) with plain native
-  tables. The other six designs offer previews only.
+- The seven designed kinds stay in the list. Five have 11 preview pages
+  in total. The institutional memo opens the [two-page memo editor](designed-memo.md)
+  with plain native tables. The other six designs have editing disabled.
+
+## Preview coverage
+
+Eight pages were excluded because the illustrations lacked documented
+redistribution rights. The manifest's `pageCount` retains the length of
+each source document. The picker keeps the original page numbers and
+steps only through the pages available in the package.
+
+| Design | Source pages | Preview pages |
+| --- | ---: | --- |
+| plan | 7 | 2 through 6 |
+| research | 2 | 1, 2 |
+| memo | 2 | 1, 2 |
+| report | 2 | None |
+| guide | 3 | 2 |
+| letter | 1 | 1 |
+| news | 2 | None |
+
+Selecting `news` or `report` shows a no-preview notice. Neither offers
+page navigation or a full-page view.
 
 ## Assets and host requirements
 
 The 29 PNG previews came from the fictional sample HWPX files rendered at
-96 dpi with Noto CJK substitutions. The 19 JPEG pages show the synthetic
+96 dpi with Noto CJK substitutions. The 11 JPEG pages show the synthetic
 designed examples from the v2 preview. These images serve only the picker.
 The [practice values](../packages/react/src/catalog/practice.json) pair a
 field label and sample text with each stable field ID. The package loads
@@ -53,11 +74,11 @@ render report apply to the resulting bytes. A different hash, a stale
 draft or a replacement source prevents handover. Font substitution and
 page count changes require acknowledgement for that specific preview.
 
-## Verification on 2026-12-18
+## Verification on 2026-12-18 and 2026-12-19
 
 | Chromium viewport | Comparison with the v3 picker |
 | --- | --- |
-| 1440 by 1024 | A 975 px dialog with a group rail, ranked results and a sample page. All 19 designed pages loaded. |
+| 1440 by 1024 | A 975 px dialog with a group rail, ranked results and a sample page. All 11 retained pages loaded. News and report showed the no-preview notice. |
 | 800 by 844 | Groups moved into one horizontal strip above results and preview. |
 | 390 by 844 and 320 by 640 | Stacked results and actions with a full-page toggle. The primary action stayed in view without horizontal scrolling inside the dialog. |
 

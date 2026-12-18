@@ -1,10 +1,11 @@
 import { createHash, webcrypto } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { createRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { base64, type Capabilities, type DocumentHandle, type RenderDiagnostics } from "@hwp-editor/core";
-import { HwpEditor } from "../src/HwpEditor.js";
-import { catalog } from "../src/catalog-assets.js";
+import { HwpEditor, type HwpEditorHandle } from "../src/HwpEditor.js";
+import { catalog, previewPage, previewPages } from "../src/catalog-assets.js";
 import { files } from "../src/catalog/files.js";
 import { en, ko } from "../src/messages.js";
 import { createMockEngine, makePage } from "./mock-engine.js";
@@ -65,7 +66,120 @@ const practice = async () => {
 };
 const ready = () => screen.findByText(en["memo.ready"], {}, { timeout: 2500 });
 
+describe("designed previews", () => {
+  it("keeps 11 source pages and omits the eight with uncleared illustrations", async () => {
+    const designs = catalog.entries.filter(entry => entry.variant === "designed");
+    const pages = Object.fromEntries(designs.map(entry => [entry.id, previewPages(entry)]));
+    expect(pages).toEqual({
+      plan: [2, 3, 4, 5, 6], guide: [2], news: [], report: [],
+      letter: [1], memo: [1, 2], research: [1, 2],
+    });
+    expect(Object.values(pages).flat()).toHaveLength(11);
+    for (const entry of designs) {
+      for (let n = 1; n <= entry.pageCount!; n++) {
+        if (!pages[entry.id]!.includes(n)) await expect(previewPage(entry, n)).resolves.toBeNull();
+      }
+    }
+  });
+
+  it("steps through the retained plan pages and shows only page 2 of the guide", async () => {
+    for (const key of ["plan-2", "plan-3", "plan-4", "plan-5", "plan-6", "guide-2"]) {
+      vi.spyOn(files, key).mockResolvedValue({ default: "data:image/jpeg;base64,AAAA" });
+    }
+    render(<HwpEditor engine={host().engine} file={null} />);
+    await open();
+    fireEvent.click(screen.getByText("사업 계획서"));
+    const title = catalog.entries.find(entry => entry.id === "plan")!.exampleTitle;
+    const next = button(en["memo.nextPage"]);
+    const previous = button(en["memo.previousPage"]);
+    expect(previous.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(previous);
+    for (const n of [2, 3, 4, 5, 6]) {
+      expect(await screen.findByAltText(title + " · " + n)).toBeTruthy();
+      expect(screen.getByText("A4 · " + n + "/7")).toBeTruthy();
+      fireEvent.click(next);
+    }
+    expect(next.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(previous);
+    expect(await screen.findByAltText(title + " · 5")).toBeTruthy();
+    fireEvent.click(screen.getByText("행사 안내서"));
+    expect(await screen.findByText("A4 · 2/3")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: en["memo.nextPage"] })).toBeNull();
+    expect(screen.queryByRole("button", { name: en["memo.previousPage"] })).toBeNull();
+  });
+
+  it.each(["news", "report"])("shows an empty state for %s without stale images or controls", async id => {
+    const { engine } = host();
+    render(<HwpEditor engine={engine} file={null} />);
+    await open();
+    await screen.findByAltText(minutes.exampleTitle + " · 1");
+    const entry = catalog.entries.find(item => item.id === id)!;
+    fireEvent.click(screen.getByText(entry.name, { selector: "strong" }));
+    const detail = within(screen.getByRole("region", { name: entry.name }));
+    expect(detail.getByText(en["catalog.noPreview"])).toBeTruthy();
+    expect(detail.queryByRole("img")).toBeNull();
+    expect(detail.queryByText(en["catalog.pageError"])).toBeNull();
+    expect(detail.queryByText(en["catalog.zoom"])).toBeNull();
+    expect(detail.queryByRole("button", { name: en["memo.nextPage"] })).toBeNull();
+    expect(button(en["memo.blank"])).toHaveProperty("disabled", true);
+    expect(engine.calls.read).toHaveLength(0);
+  });
+});
+
 describe("catalogue isolation", () => {
+  it("returns to the picker on memo Escape and preserves the other draft and undo", async () => {
+    const { engine } = host();
+    render(<HwpEditor engine={engine} file={null} />);
+    await practice();
+    const title = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "제목" });
+    const original = title.value;
+    fireEvent.change(title, { target: { value: "다음 회의" } });
+    fireEvent.click(button(en["catalog.choose"]));
+    fireEvent.click(screen.getByText("기관 보고서"));
+    fireEvent.click(button(en["memo.blank"]));
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    expect(document.activeElement).toBe(screen.getByLabelText(en["memo.part"]));
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    expect(document.activeElement).toBe(screen.getByRole("searchbox"));
+    fireEvent.click(screen.getByText("회의록", { selector: ".hwped-picker-list strong" }));
+    fireEvent.click(button(en["catalog.continue"]));
+    expect(title).toHaveProperty("value", "다음 회의");
+    fireEvent.click(within(screen.getByRole("dialog", { name: minutes.name }))
+      .getByRole("button", { name: en["catalog.undo"] }));
+    expect(title).toHaveProperty("value", original);
+  });
+
+  it("explains a switch to read-only while editing on a capable host", async () => {
+    const { engine } = host();
+    const view = render(<HwpEditor engine={engine} file={null} />);
+    await practice();
+    view.rerender(<HwpEditor engine={engine} file={null} readOnly />);
+    expect(screen.getByRole("alert").textContent).toBe(en["catalog.readOnly"]);
+    expect(button(en["memo.createExample"])).toHaveProperty("disabled", true);
+  });
+
+  it("shows an apply in progress separately from read-only mode", async () => {
+    const { engine } = host();
+    const ref = createRef<HwpEditorHandle>();
+    let release!: (doc: DocumentHandle) => void;
+    engine.edit = () => new Promise(resolve => { release = resolve; });
+    render(<HwpEditor engine={engine} ref={ref} file={source} />);
+    await screen.findByLabelText(en["validation.aria"]);
+    fireEvent.click(screen.getByRole("tab", { name: en["tabs.document"] }));
+    fireEvent.change(screen.getByLabelText(en["document.metaTitle"]), { target: { value: "Edited" } });
+    fireEvent.click(screen.getAllByRole("button", { name: en["document.setMeta"] })[0]!);
+    await open();
+    let applying!: Promise<void>;
+    act(() => { applying = ref.current!.apply(); });
+    try {
+      expect(screen.getByText(en["catalog.applying"])).toBeTruthy();
+      expect(screen.queryByText(en["catalog.readOnly"])).toBeNull();
+      expect(button(en["memo.blank"])).toHaveProperty("disabled", true);
+    } finally {
+      await act(async () => { release({ ...source, data: new Uint8Array([8]) }); await applying; });
+    }
+  });
+
   it("offers only browsing and originals when the editor is read-only", async () => {
     const { engine } = host();
     render(<HwpEditor engine={engine} file={source} readOnly />);

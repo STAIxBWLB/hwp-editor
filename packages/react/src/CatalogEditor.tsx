@@ -34,8 +34,9 @@ export function CatalogEditor(props: CatalogEditorProps): JSX.Element {
   const desk = useRef<HTMLButtonElement>(null);
   const blocked = loadInFlight || !loadSettled() ? t("error.loadingReplacement") :
     origin.source !== state.document || origin.engine !== engine || origin.epoch !== loadEpoch() ? t("memo.sourceChanged") :
-    state.pendingOps.length || state.status === "applying" ? t("error.pendingReplacement") :
-    !props.canCreate ? t("catalog.requirements") : formSupport(engine, capabilities, t);
+    state.status === "applying" ? t("catalog.applying") :
+    !props.canCreate ? t("catalog.readOnly") :
+    state.pendingOps.length ? t("error.pendingReplacement") : formSupport(engine, capabilities, t);
   const missing = missingField(entry, draft);
   const produce = useMemo(() => missing ? null : async (active: () => boolean) => ({
     document: await fillDraft(engine, entry, draft, t, active),

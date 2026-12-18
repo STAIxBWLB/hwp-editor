@@ -401,10 +401,14 @@ const fixedForms = [
   "payment", "press", "proposal", "purchase", "quarterly", "request", "response", "review",
   "specification", "travel", "tripreport", "weekly", "worknote",
 ];
-const designs = { plan: 7, research: 2, memo: 2, report: 2, guide: 3, letter: 1, news: 2 };
+// Only the 11 cleared pages ship. Source page numbers are stable across omissions.
+const designedPages = [
+  "plan-2", "plan-3", "plan-4", "plan-5", "plan-6", "research-1", "research-2",
+  "memo-1", "memo-2", "guide-2", "letter-1",
+];
 const catalogChunks = [
   ...fixedForms.flatMap(id => [id, id + "-blank", id + "-sample"]),
-  ...Object.entries(designs).flatMap(([id, pages]) => Array.from({ length: pages }, (_, i) => id + "-" + (i + 1))),
+  ...designedPages,
 ];
 
 // This is the public file surface, not just a minimum-presence list.

@@ -18,6 +18,7 @@ interface MemoEditorProps {
   onComposed: (document: DocumentHandle) => string | void;
   onStart?: (example: boolean) => void;
   onChoose?: () => void;
+  directMemo?: boolean;
   example?: boolean;
   paused?: boolean;
 }
@@ -250,7 +251,8 @@ function Workspace(props: MemoEditorProps & { example: boolean }) {
         setToolOpen(false);
         setMobile("input");
         entry.current?.focus();
-      } else props.onClose();
+      } else if (props.onChoose && !props.directMemo) props.onChoose();
+      else props.onClose();
     } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z") {
       event.preventDefault();
       travel(event.shiftKey);
