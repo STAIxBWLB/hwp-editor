@@ -163,7 +163,7 @@ const MAX_ASSET_PATH_BYTES = 4096;
  * The byte unit is the portable one, and the resulting narrowing is deliberate:
  * NTFS counts a name in 255 UTF-16 code units, so a non-ASCII component it
  * accepts can exceed 255 UTF-8 bytes. A spec is host-independent, so the bound
- * is the strictest host's and is stated in the asset-path schema.
+ * is the strictest host's rather than any one host's.
  */
 const MAX_ASSET_COMPONENT_BYTES = 255;
 
@@ -304,6 +304,13 @@ function collidingAssetPath(path: string, cause: string): never {
  * resolves. Every reference must name exactly one upload and every upload must
  * be named. An `.svg` visual content is refused: an upload cannot be an SVG,
  * and the engine would read that path from the spec directory instead.
+ *
+ * Each path is bounded as a whole, at 4096 Unicode scalars and 4096 UTF-8
+ * bytes, and each of its components is bounded on its own at 255 UTF-8 bytes:
+ * the limit a directory entry accepts. Bytes are the portable unit, because a
+ * filesystem that counts characters instead (NTFS, 255 UTF-16 code units)
+ * accepts a name this bound refuses, while the reverse never happens; a spec
+ * has to mean the same thing on every host, so the strictest count wins.
  *
  * The placements are also bounded and free of collisions: `MAX_COMPOSE_ASSET_PLACEMENTS`
  * paths and `MAX_COMPOSE_STAGED_BYTES` copied bytes, no two paths that differ
