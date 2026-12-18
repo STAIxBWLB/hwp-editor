@@ -3,7 +3,7 @@ import { decodeFormResult, formApplyOptions } from "./form-wire.js";
 import { parsePageLayout } from "./layout.js";
 import { parseEditReport, sanitizeEditReport } from "./edit-report.js";
 import type { EditReport } from "./edit-report.js";
-import { imageAssetMediaType, MAX_PAPER_IMAGES, validateImageAssets } from "./assets.js";
+import { composeAssetPlacements, imageAssetMediaType, MAX_PAPER_IMAGES, requireComposeAssets, validateImageAssets } from "./assets.js";
 /**
  * HwpEngine client for the HTTP route contract defined in protocol.ts.
  * Works in browsers, Node >= 22, and Tauri (all have fetch + FormData).
@@ -11,6 +11,7 @@ import { imageAssetMediaType, MAX_PAPER_IMAGES, validateImageAssets } from "./as
 
 import type {
   Capabilities,
+  ComposeOptions,
   ComposeResult,
   DocumentHandle,
   EditOptions,
@@ -35,6 +36,8 @@ import type { LintProfile } from "./templates.js";
 import { lintOptions, type VenueLint } from "./venue.js";
 import { parseEmbeddedTemplates, parseFillReport, parseLintReport, parseTemplateInputs, parseTemplateMethods, parseTemplateReport, capabilitiesObject, reportObject, reportString } from "./templates.js";
 import { parsePaperMap, parsePaperMethods } from "./paper.js";
+import { renderDiagnosticsFrom } from "./render-diagnostics.js";
+import type { RenderDiagnostics } from "./render-diagnostics.js";
 import { PAPER_BUILD_MIN_VERSION, parsePaperBuildReport, paperBuildVersionSupported } from "./paper-build.js";
 import { blindReviewCopy, normalizePaperNames, parseAnonymizeReport, paperAnonymizeVersionSupported, PAPER_ANONYMIZE_MIN_VERSION } from "./paper-anonymize.js";
 import { EXPORT_MIN_VERSION, exportBytesMatch, isExportFormat, requireExportFormat, supportedExportFormats } from "./export.js";
@@ -47,6 +50,7 @@ import type {
   ComposeResponse,
   EditResponse,
   ErrorResponse,
+  RenderPageWire,
   RenderResponse,
   PaperAnonymizeResponse,
   TemplateRequest,
@@ -389,7 +393,7 @@ export function createHttpEngine(
     const version = typeof raw.version === "string" ? raw.version : "";
     const methods = raw.templateMethods === undefined ? [] : parseTemplateMethods(raw.templateMethods);
     const paperMethods = raw.paperMethods === undefined ? [] : parsePaperMethods(raw.paperMethods);
-    const { formBindings, imageAssets, paperImages, paperFeatures: rawPaperFeatures, styles, exportFormats: rawExportFormats, ...rest } = raw as unknown as Capabilities;
+    const { formBindings, imageAssets, paperImages, composeAssets, renderDiagnostics, paperFeatures: rawPaperFeatures, styles, exportFormats: rawExportFormats, ...rest } = raw as unknown as Capabilities;
     delete rest.paperMethods;
     const exportFormats = supportedExportFormats(rawExportFormats, version);
     const paperFeatures = supportedPaperFeatures(rawPaperFeatures, version);
@@ -405,12 +409,28 @@ export function createHttpEngine(
       ...(formBindings === "v1" && formBindingSupported(version) ? { formBindings: "v1" as const } : {}),
       ...(imageAssets === "v1" ? { imageAssets: "v1" as const } : {}),
       ...(paperImages === "v1" ? { paperImages: "v1" as const } : {}),
+      ...(composeAssets === "v1" ? { composeAssets: "v1" as const } : {}),
+      ...(renderDiagnostics === "v1" ? { renderDiagnostics: "v1" as const } : {}),
       ...(paperFeatures.length > 0 ? { paperFeatures } : {}),
       ...(exportFormats.length > 0 ? { exportFormats } : {}),
       // Narrowed rather than passed through: a host that answers anything
       // else has not advertised the family, and the tab reads this field.
       ...(styles === "v1" ? { styles: "v1" as const } : {}),
     };
+  }
+
+  function decodePages(pages: RenderPageWire[]): PageImage[] {
+    return pages.map(
+      (p): PageImage => ({
+        page: p.page,
+        width: p.width,
+        height: p.height,
+        dpi: p.dpi,
+        format: p.format,
+        ...(p.layout === undefined ? {} : { layout: parsePageLayout(p.layout) }),
+        data: fromBase64(p.dataBase64),
+      }),
+    );
   }
 
   function jsonRequest<T>(path: string, body: unknown): Promise<T> {
@@ -551,17 +571,20 @@ export function createHttpEngine(
         method: "POST",
         body: form,
       });
-      return res.pages.map(
-        (p): PageImage => ({
-          page: p.page,
-          width: p.width,
-          height: p.height,
-          dpi: p.dpi,
-          format: p.format,
-          ...(p.layout === undefined ? {} : { layout: parsePageLayout(p.layout) }),
-          data: fromBase64(p.dataBase64),
-        }),
-      );
+      return decodePages(res.pages);
+    },
+
+    async renderDiagnostics(document, options = {}): Promise<RenderDiagnostics> {
+      const form = fileForm(document);
+      if (options.pages !== undefined) form.append("pages", options.pages);
+      if (options.dpi !== undefined) form.append("dpi", String(options.dpi));
+      if (options.format !== undefined) form.append("format", options.format);
+      form.append("diagnostics", "true");
+      const res = await request<RenderResponse>("/render", {
+        method: "POST",
+        body: form,
+      });
+      return renderDiagnosticsFrom(decodePages(res.pages), res.diagnostics);
     },
 
     async edit(document, ops: EditOp[], options: EditOptions = {}) {
@@ -617,13 +640,26 @@ export function createHttpEngine(
       };
     },
 
-    async compose(spec: DocumentSpecV2, name: string): Promise<ComposeResult> {
-      const body: ComposeRequest = { spec, name };
-      const res = await request<ComposeResponse>("/compose", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(body),
-      });
+    async compose(spec: DocumentSpecV2, name: string, options: ComposeOptions = {}): Promise<ComposeResult> {
+      const assets = options.assets ?? [];
+      let init: RequestInit;
+      if (assets.length === 0) {
+        // No assets is the old request, unchanged: the JSON body, so a host
+        // that predates compose assets answers exactly as it did before.
+        const body: ComposeRequest = { spec, name };
+        init = { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) };
+      } else {
+        // Checked here, before anything is sent: the pairing is the caller's
+        // to get right, and the server stages by the spec's own paths.
+        composeAssetPlacements(spec, assets);
+        requireComposeAssets(await capabilities());
+        const form = new FormData();
+        form.append("spec", JSON.stringify(spec));
+        form.append("name", name);
+        appendImageAssets(form, assets);
+        init = { method: "POST", body: form };
+      }
+      const res = await request<ComposeResponse>("/compose", init);
       return {
         document: { name: decodeDocumentName(res.name), data: fromBase64(res.dataBase64) },
         ...(res.report !== undefined ? { report: res.report } : {}),

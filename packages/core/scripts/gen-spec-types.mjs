@@ -37,11 +37,53 @@ const header = (pin) =>
   ` * ${pin} JSON schemas). Do not edit by hand.\n` +
   " */\n\n";
 
+/**
+ * Keywords that narrow which values pass and never change the TypeScript
+ * type. An `allOf` member made only of these (the schemas use one to add
+ * `minItems` to a `$ref`, or to stack two `pattern`s on a string) is typed by
+ * the compiler as an object with an index signature, and intersecting that
+ * with the real type yields one no array or string is assignable to.
+ */
+const CHECK_ONLY = new Set([
+  "pattern", "minLength", "maxLength", "minItems", "maxItems", "uniqueItems",
+  "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "multipleOf",
+  "format", "description", "$comment",
+]);
+
+/** Drop the check-only `allOf` members, in place, through the whole tree. */
+function dropCheckOnlyAllOf(node) {
+  if (Array.isArray(node)) {
+    for (const item of node) dropCheckOnlyAllOf(item);
+  } else if (node && typeof node === "object") {
+    if (Array.isArray(node.allOf)) {
+      node.allOf = node.allOf.filter(
+        (m) =>
+          !(m && typeof m === "object" && !Array.isArray(m) &&
+            Object.keys(m).every((k) => CHECK_ONLY.has(k))),
+      );
+      if (node.allOf.length === 0) delete node.allOf;
+    }
+    for (const value of Object.values(node)) dropCheckOnlyAllOf(value);
+  }
+  return node;
+}
+
+/**
+ * The same clean-up for a schema the compiler loads itself through a
+ * relative `$ref` (document-spec-v2 -> document-spec-v1). The files on disk
+ * stay the byte-for-byte pinned copies.
+ */
+const pinnedJson = {
+  order: 1,
+  canParse: ".json",
+  parse: (file) => dropCheckOnlyAllOf(JSON.parse(file.data.toString())),
+};
+
 await mkdir(outDir, { recursive: true });
 
 for (const [schemaFile, outFile, typeName, pin] of SPECS) {
-  const schema = JSON.parse(
-    await readFile(join(schemasDir, schemaFile), "utf8"),
+  const schema = dropCheckOnlyAllOf(
+    JSON.parse(await readFile(join(schemasDir, schemaFile), "utf8")),
   );
   // json-schema-to-typescript derives the type name from `title`; override.
   schema.title = typeName;
@@ -52,6 +94,7 @@ for (const [schemaFile, outFile, typeName, pin] of SPECS) {
     // Resolve relative $refs (e.g. document-spec-v2 -> document-spec-v1)
     // against the pinned schemas directory.
     cwd: schemasDir,
+    $refOptions: { parse: { json: pinnedJson } },
   });
   await writeFile(join(outDir, outFile), header(pin) + ts, "utf8");
   console.log(`generated src/generated/${outFile}`);

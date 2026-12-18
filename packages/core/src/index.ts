@@ -1,6 +1,7 @@
 export type {
   Capabilities,
   ComposeResult,
+  ComposeOptions,
   DocumentHandle,
   EditOptions,
   EditResult,
@@ -102,13 +103,33 @@ export {
   imageAssetsMismatch,
   isImageAssetName,
   validateImageAssets,
+  composeAssetPlacements,
+  composeAssetsVersionSupported,
+  requireComposeAssets,
   MAX_IMAGE_ASSET_BYTES,
   MAX_IMAGE_ASSET_MIB,
   MAX_IMAGE_ASSETS,
   MAX_IMAGE_ASSETS_TOTAL_BYTES,
+  MAX_COMPOSE_ASSET_PLACEMENTS,
+  MAX_COMPOSE_STAGED_BYTES,
   MAX_PAPER_IMAGES,
+  COMPOSE_ASSETS_MIN_VERSION,
 } from "./assets.js";
-export type { ImageAssetsMismatch } from "./assets.js";
+export type { ImageAssetsMismatch, ComposeAssetPlacement } from "./assets.js";
+export {
+  parseRenderReport,
+  renderDiagnosticsFrom,
+  renderDiagnosticsVersionSupported,
+  RENDER_DIAGNOSTICS_MIN_VERSION,
+  RENDER_DIAGNOSTICS_NEXT_STEP,
+} from "./render-diagnostics.js";
+export type {
+  RenderDiagnostics,
+  RenderReport,
+  RenderReportFont,
+  RenderReportFontCoverage,
+  RenderReportIssue,
+} from "./render-diagnostics.js";
 export {
   DISTRIBUTION_NEXT_STEP,
   HwpEngineError,
