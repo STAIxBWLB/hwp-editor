@@ -93,12 +93,6 @@ file replacement and rejection of a mismatched report.
   hash for each. Edit text and a table cell in each memo and a data
   value in the chart. Save a copy, reopen it and record the output hash,
   editability, page count and any changes to wrapping or object placement.
-- **Focus after row undo**. Duplicate the first budget row, change its
-  label and undo twice. The original row returns but focus moves to the
-  document body. This differs from undoing a quantity edit in place.
-- **Failure wording**. Changing host capabilities during handover shows
-  "Preview failed". A compose error during preview shows "Creation failed"
-  in the status bar. Both observations came from separate browser probes.
 
 ## Reproduce
 
