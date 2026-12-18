@@ -1790,3 +1790,61 @@ describe("Release CI proof and manual recovery (#45)", () => {
     expect(readFileSync(output, "utf8")).toBe("docs_only=false\n");
   });
 });
+
+/**
+ * #241: the root `AGENTS.md` is read at the start of every agent session, so
+ * its size is a repository property. A client joins each instruction source as
+ * "source path, trimmed body", separated by a blank line, and counts UTF-8
+ * bytes; 32 KiB is the ceiling one client recommends for that total. The
+ * personal file is synthetic: this guard reads nothing outside the checkout.
+ */
+const AGENTS_FILE = join(REPO_ROOT, "AGENTS.md");
+const AGENTS_ROOT_BUDGET = 12_000;
+const AGENTS_COMBINED_BUDGET = 32 * 1024;
+const SYNTHETIC_PERSONAL = "p".repeat(12 * 1024);
+
+function combinedInstructionBytes(sources: [path: string, body: string][]): number {
+  return Buffer.byteLength(sources.map(([path, body]) => `${path}\n${body.trim()}`).join("\n\n"), "utf8");
+}
+
+function agentsBudgetViolations(rootText: string, personalText: string): string[] {
+  const rootBytes = Buffer.byteLength(rootText, "utf8");
+  if (rootBytes === 0) throw new Error("AGENTS.md is empty: the guard did not run");
+  const violations: string[] = [];
+  if (rootBytes > AGENTS_ROOT_BUDGET) {
+    violations.push(`AGENTS.md is ${rootBytes} B, over the ${AGENTS_ROOT_BUDGET} B root budget`);
+  }
+  const combined = combinedInstructionBytes([
+    ["/synthetic/home/.agents/AGENTS.md", personalText],
+    ["/synthetic/checkout/AGENTS.md", rootText],
+  ]);
+  if (combined > AGENTS_COMBINED_BUDGET) {
+    violations.push(`AGENTS.md with the personal file is ${combined} B, over ${AGENTS_COMBINED_BUDGET} B`);
+  }
+  return violations;
+}
+
+describe("the root AGENTS.md stays within its byte budget (#241)", () => {
+  const root = readFileSync(AGENTS_FILE, "utf8");
+
+  it("fits the root budget, and 32 KiB with a 12 KiB personal file", () => {
+    expect(agentsBudgetViolations(root, SYNTHETIC_PERSONAL)).toEqual([]);
+  });
+
+  it("names an oversized root", () => {
+    const oversized = root + "x".repeat(AGENTS_ROOT_BUDGET);
+    expect(agentsBudgetViolations(oversized, "")).toEqual([
+      expect.stringMatching(/over the 12000 B root budget/),
+    ]);
+  });
+
+  it("names a combined input over 32 KiB while the root itself fits", () => {
+    expect(agentsBudgetViolations(root, "p".repeat(AGENTS_COMBINED_BUDGET))).toEqual([
+      expect.stringMatching(/over 32768 B/),
+    ]);
+  });
+
+  it("refuses an empty file rather than passing it", () => {
+    expect(() => agentsBudgetViolations("", SYNTHETIC_PERSONAL)).toThrow(/the guard did not run/);
+  });
+});
