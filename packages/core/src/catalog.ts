@@ -617,6 +617,16 @@ function foldSearchTerm(value: string): string {
   return value.normalize("NFKC").toLowerCase().replace(/[\s\p{P}\p{S}]+/gu, "");
 }
 
+function matchesCompound(aliases: string[], needle: string): boolean {
+  // A phrase can use two words from different aliases of the same form.
+  // For example, 지출 정산 uses 지출 from 지출 결의 and the alias 정산.
+  const words = new Set(aliases.flatMap(alias => alias.split(/\s+/).map(foldSearchTerm)).filter(Boolean));
+  for (const word of words) {
+    if (needle.startsWith(word) && words.has(needle.slice(word.length))) return true;
+  }
+  return false;
+}
+
 /**
  * The entries whose kind, example title, group label or aliases contain
  * `query`, in global rank order.
@@ -643,12 +653,15 @@ export function searchCatalog(manifest: CatalogManifest, query: string): Catalog
   const ordered = catalogOrder(manifest);
   if (needle === "") return ordered;
   const labels = new Map(manifest.groups.map(group => [group.id, group.name]));
-  return ordered.filter(entry =>
+  const matches = ordered.filter(entry =>
     foldSearchTerm(entry.name).includes(needle) ||
     foldSearchTerm(entry.exampleTitle).includes(needle) ||
     foldSearchTerm(labels.get(entry.groupId) ?? "").includes(needle) ||
     entry.aliases.some(alias => foldSearchTerm(alias).includes(needle)),
   );
+  // Preserve established hits such as 대외공문. Only try compound words
+  // when no name, title, group or individual alias contains the phrase.
+  return matches.length ? matches : ordered.filter(entry => matchesCompound(entry.aliases, needle));
 }
 
 /**

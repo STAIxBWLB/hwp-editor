@@ -356,6 +356,14 @@ describe("catalogue search", () => {
     }
   });
 
+  it("matches compound Korean aliases within a single kind, regardless of spacing", () => {
+    expect(found("용역 발주")).toEqual(["specification"]);
+    expect(found("예산·집행")).toEqual(["purchase"]);
+    expect(found("지출 정산")).toEqual(["payment"]);
+    expect(found("지출정산")).toEqual(["payment"]);
+    expect(found("용역 정산")).toEqual([]);
+  });
+
   it("ignores Korean spacing, punctuation and case", () => {
     expect(found("업무노트")).toEqual(found("업무 노트"));
     expect(found("업무·노트")).toEqual(found("업무 노트"));
