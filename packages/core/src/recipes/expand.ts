@@ -118,7 +118,7 @@ export function expand(recipe: Recipe, data: MemoData, memo: DerivedMemo) {
     }
     if (!blocks.length) refuse("recipe_data", field, "no available content in region",
       "Add an available paragraph or supply items for repetition");
-    const filled = guarded(() => substituteParams(validateComponent({
+    const filled: Blocks = guarded(() => substituteParams(validateComponent({
       name: recipe.id, description: "Expanded recipe", params, lists: recipe.lists, blocks,
     }, recipe.id)).blocks);
     // Table ids are a v2.7.0 addition outside the original component grammar.

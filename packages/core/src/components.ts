@@ -39,7 +39,8 @@
  * and everything else is refused while the field and the component that
  * produced it are still known.
  */
-import type { Blocks, List, Style } from "./generated/document-spec-v2.js";
+import type { BlockImage, Blocks, List, Style, Table } from "./generated/document-spec-v2.js";
+import type { TableWithBlocks } from "./ops.js";
 import type { DocumentSpecV2 } from "./spec.js";
 import { deepFreeze, OFFICIAL_PROFILE } from "./profiles.js";
 
@@ -70,12 +71,15 @@ export interface Component {
    * a list is compiled beside the target's numbering, never into it (#176).
    */
   lists?: Record<string, List>;
-  blocks: Blocks;
+  blocks: Block[];
 }
 
-type Block = Blocks[number];
-
 const BLOCK_TYPES = ["paragraph", "table", "image", "equation", "field", "break"] as const;
+type SupportedBlock = Extract<Blocks[number], { type: typeof BLOCK_TYPES[number] }>;
+// The validator rejects these keys even on objects passed through variables.
+type Block = Exclude<SupportedBlock, Table | BlockImage>
+  | ((TableWithBlocks<Block> | BlockImage) & { caption?: never; id?: never });
+
 const RUN_TYPES = ["text", "field", "equation", "image", "line_break"] as const;
 const BREAK_KINDS = ["page", "column", "section"] as const;
 const ALIGNMENTS = ["justify", "left", "right", "center", "distribute"] as const;
@@ -1067,7 +1071,7 @@ function validateBlocks(
   minItems: number,
   depth: number,
   lists: Record<string, List> | undefined,
-): void {
+): asserts raw is Block[] {
   if (depth > MAX_NESTING) {
     refuse(
       source,
@@ -1308,8 +1312,8 @@ export function validateComponent(raw: unknown, source: string): Component {
   const styles = value.styles === undefined ? undefined : validateStyles(value.styles, source);
   const lists = value.lists === undefined ? undefined : validateLists(value.lists, source);
   validateBlocks(value.blocks, source, "blocks", 1, 0, lists);
-  checkPlaceholders(value.blocks as readonly unknown[], params, source);
-  const blocks = structuredClone(value.blocks) as Blocks;
+  checkPlaceholders(value.blocks, params, source);
+  const blocks = structuredClone(value.blocks);
   const component: Component = { name, description, params, blocks };
   if (styles !== undefined) component.styles = styles;
   if (lists !== undefined) component.lists = lists;
@@ -1400,7 +1404,7 @@ export function substituteParams(
       );
     }
     return substituted;
-  }) as Blocks;
+  });
   // A value can push a run past a bound the placeholder itself met, so the
   // result is held to the same contract the component was validated against.
   validateBlocks(blocks, source, "blocks", 1, 0, component.lists);
@@ -1589,7 +1593,7 @@ export function documentSpecFromComponents(
   checkListRefs(filled, lists);
   const blocks: Block[] = [];
   for (const component of filled) {
-    blocks.push(...(structuredClone(component.blocks) as Block[]));
+    blocks.push(...structuredClone(component.blocks));
   }
 
   const document: DocumentSpecV2["document"] = {

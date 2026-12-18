@@ -831,7 +831,7 @@ describe("addressed edit-ops-v1", () => {
    * parser rejects any other spelling before touching the document.
    */
   it("serializes insert-blocks with the blocks and the optional style policy", () => {
-    const blocks: Blocks = [{ type: "paragraph", runs: [{ type: "text", text: "요약" }] }];
+    const blocks = [{ type: "paragraph", runs: [{ type: "text", text: "요약" }] }] satisfies Blocks;
     expect(JSON.parse(opsToJson([{ kind: "insert-blocks", address, position: "after", blocks }]))).toEqual([
       { op: "insert_blocks", address, position: "after", blocks },
     ]);
@@ -850,11 +850,11 @@ describe("addressed edit-ops-v1", () => {
    * left out when there is nothing to send, exactly as `styles` is.
    */
   it("serializes the component's own lists beside insert-blocks", () => {
-    const blocks: Blocks = [{
+    const blocks = [{
       type: "paragraph",
       list: { name: "항목", level: 0 },
       runs: [{ type: "text", text: "요약" }],
-    }];
+    }] satisfies Blocks;
     const lists: Record<string, List> = {
       항목: { kind: "ordered", levels: [{ marker: "{n}.", start: 1 }] },
     };

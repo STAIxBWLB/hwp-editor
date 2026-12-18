@@ -28,10 +28,10 @@ import { BIN, describeBin, sampleSpec } from "./helpers.js";
 
 const engine = createCliEngine({ bin: BIN, timeoutMs: 60_000 });
 
-const BLOCKS: Blocks = [
+const BLOCKS = [
   { type: "paragraph", runs: [{ type: "text", text: "구성 요소 1" }] },
   { type: "paragraph", runs: [{ type: "text", text: "구성 요소 2" }] },
-];
+] satisfies Blocks;
 
 const insertAfter = (position: "before" | "after") => ({
   kind: "insert-blocks" as const,
