@@ -267,7 +267,11 @@ export function renderDiagnosticsFrom(
     if (page.format !== parsed.format) {
       invalid(`report.format is "${parsed.format}", but the returned page ${page.page} has format "${page.format}"`);
     }
-    if (page.dpi !== parsed.dpi) {
+    // agent-hwp validates and serializes dpi as f32, so a request for
+    // 96.000001 is reported back as 96. Comparing at the engine's own
+    // precision keeps that rounding a match, while a report of another
+    // resolution still differs.
+    if (Math.fround(page.dpi) !== Math.fround(parsed.dpi)) {
       invalid(`report.dpi is ${parsed.dpi}, but the returned page ${page.page} is ${page.dpi} dpi`);
     }
   }

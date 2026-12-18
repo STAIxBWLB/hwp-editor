@@ -30,7 +30,7 @@ import path from "node:path";
 import {
   HwpEngineError,
   parseRenderLayouts,
-  parseRenderReport,
+  renderDiagnosticsFrom,
   RENDER_LAYOUT_NEXT_STEP,
   RENDER_DIAGNOSTICS_NEXT_STEP,
   composeAssetPlacements,
@@ -1540,15 +1540,19 @@ export function createCliEngine(opts: CliEngineOptions = {}): CliEngine {
         const outBase = path.join(dir, `page.${format}`);
         const reportPath = path.join(dir, "render-report.json");
         const layoutPath = path.join(dir, "render-layout.json");
-        // A PNG retry must not reuse a partial SVG attempt's geometry.
+        // A PNG retry must not reuse a partial SVG attempt's geometry, nor its
+        // report: the report returned is the one written beside the pages
+        // returned, and neither attempt may read the other's file.
         await rm(layoutPath, { force: true });
+        await rm(reportPath, { force: true });
         await runCliOk(bin, [
           "render", input, "-o", outBase,
           "--format", format, "--pages", pages, "--dpi", String(dpi),
           "--report", reportPath, "--layout-json", layoutPath,
         ], timeoutMs, opts.locale, call?.signal);
         // Multi-page renders land as page-<n>.<ext>; a single selected page
-        // keeps the exact -o name. The report's selected_pages pins numbers.
+        // keeps the exact -o name, so its number comes from the request.
+        // The report's selected_pages pins numbers only for the rest.
         const filePattern = new RegExp(`^page-(\\d+)\\.${format}$`);
         const files = (await readdir(dir))
           .filter((f) => f === `page.${format}` || filePattern.test(f))
@@ -1568,10 +1572,15 @@ export function createCliEngine(opts: CliEngineOptions = {}): CliEngine {
           const file = files[i]!;
           const data = new Uint8Array(await readFile(path.join(dir, file)));
           const suffix = file.match(/^page-(\d+)\./);
+          // A numbered file carries its own page. An unnumbered one belongs to
+          // the page the request selected, read before the report on purpose:
+          // `renderDiagnosticsFrom` compares the report against these numbers,
+          // so a number taken from the report would leave it checking the
+          // report against itself.
           const page =
             suffix !== null
               ? Number(suffix[1])
-              : (selected?.[i] ?? parseSinglePage(options.pages) ?? i + 1);
+              : (parseSinglePage(options.pages) ?? selected?.[i] ?? i + 1);
           const size =
             format === "png"
               ? pngSize(data)
@@ -1885,14 +1894,15 @@ export function createCliEngine(opts: CliEngineOptions = {}): CliEngine {
           `ahwp render wrote no readable render report; ${RENDER_DIAGNOSTICS_NEXT_STEP}`,
         );
       }
-      let parsed: RenderDiagnostics["report"];
+      // The same rule the host transports apply: a report is this render's
+      // diagnostics only if it describes the pages returned beside it, so a
+      // stale or partial one is refused rather than published as theirs.
       try {
-        parsed = parseRenderReport(report);
+        return renderDiagnosticsFrom(pages, { version: 1, report });
       } catch (error) {
         if (error instanceof HwpEngineError) throw new HwpCliError("failed", error.message);
         throw error;
       }
-      return { version: 1, pages, report: parsed };
     },
 
     async edit(document, ops: EditOp[], options: EditOptions = {}, call?: CliCallOptions) {

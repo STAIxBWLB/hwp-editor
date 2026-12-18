@@ -256,4 +256,19 @@ describe("renderDiagnosticsFrom", () => {
     expect(() => renderDiagnosticsFrom([PAGE], { version: 1, report: dpi }))
       .toThrow(/report\.dpi is 300, but the returned page 1 is 96 dpi/);
   });
+
+  it("reads the resolution the engine reports for the dpi it was asked for", () => {
+    // agent-hwp validates and serializes dpi as f32, so a request for
+    // 96.000001 comes back as 96 in its report while the request's double
+    // stays on the page image: the engine rounding its own answer is not
+    // another render, and refusing it fails a caller whose render succeeded.
+    expect(renderDiagnosticsFrom([{ ...PAGE, dpi: 96.000001 }], { version: 1, report: REPORT }).report.dpi)
+      .toBe(96);
+
+    // The same comparison still separates resolutions: one f32 step at 96 is
+    // 7.6e-6, so 96.00001 is a different resolution. A tolerance wide enough
+    // to swallow the engine's rounding would read this as the same one.
+    expect(() => renderDiagnosticsFrom([{ ...PAGE, dpi: 96.00001 }], { version: 1, report: REPORT }))
+      .toThrow(/report\.dpi is 96, but the returned page 1 is 96\.00001 dpi/);
+  });
 });

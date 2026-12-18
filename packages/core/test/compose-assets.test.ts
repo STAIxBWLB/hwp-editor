@@ -197,10 +197,55 @@ describe("compose asset pairing", () => {
 
     // A control at the bound itself, where both units agree: 4096 bytes of
     // ASCII is accepted, so the refusal above is the byte bound and not an
-    // off-by-one in the scalar count.
-    const atBound = `${"a".repeat(4096 - "/photo.png".length)}/photo.png`;
+    // off-by-one in the scalar count. It takes 17 components to reach 4096
+    // without any of them passing the per-name limit below.
+    const atBound = [
+      ...Array.from({ length: 16 }, () => "a".repeat(239)),
+      "a".repeat(246),
+      "photo.png",
+    ].join("/");
     expect(new TextEncoder().encode(atBound).length).toBe(4096);
     expect(composeAssetPlacements(specWith(atBound), [upload("photo.png")])).toHaveLength(1);
+  });
+
+  it("refuses one path component over the 255-byte name limit, in ASCII and in multi-byte characters", () => {
+    // 256 ASCII bytes in one directory component: one past the limit a
+    // directory entry takes, and nowhere near the whole-path bound, so only a
+    // per-component check refuses it. Staging would otherwise fail with
+    // ENAMETOOLONG, which the route reports as its own failure.
+    const ascii = `${"a".repeat(256)}/photo.png`;
+    expect(new TextEncoder().encode(ascii).length).toBe(266);
+    expect(() => composeAssetPlacements(specWith(ascii), [upload("photo.png")]))
+      .toThrow(/component of 256 UTF-8 bytes, over the 255-byte limit/);
+
+    // 128 two-byte characters are 128 scalars and 128 UTF-16 code units, so a
+    // bound counted in either one lets this through; as UTF-8 it is 256 bytes.
+    const wide = `${"é".repeat(128)}/photo.png`;
+    expect(wide.length).toBe(138);
+    expect(new TextEncoder().encode(wide).length).toBe(266);
+    expect(() => composeAssetPlacements(specWith(wide), [upload("photo.png")]))
+      .toThrow(/component of 256 UTF-8 bytes, over the 255-byte limit/);
+
+    // Controls at the bound, in both widths: 255 ASCII bytes and 85 three-byte
+    // characters are staged, so the refusals above are the limit and not an
+    // off-by-one.
+    expect(composeAssetPlacements(specWith(`${"a".repeat(255)}/photo.png`), [upload("photo.png")])).toHaveLength(1);
+    expect(composeAssetPlacements(specWith(`${"가".repeat(85)}/photo.png`), [upload("photo.png")])).toHaveLength(1);
+  });
+
+  it("refuses a component NTFS would accept, which is why the asset-path schema states the byte bound", () => {
+    // 86 Korean characters are 86 UTF-16 code units and 258 UTF-8 bytes: a
+    // valid name on NTFS, exFAT and FAT32, which count 255 characters, and
+    // over this bound. The narrowing is deliberate rather than a prediction of
+    // one filesystem's refusal, because a spec carries no host: what is
+    // accepted here has to stage on every supported one. Pinned here so the
+    // schema's per-component sentence has a case behind it; the bound itself
+    // is already red-first covered by the case above.
+    const korean = `${"가".repeat(86)}/photo.png`;
+    expect(korean.split("/")[0]).toHaveLength(86);
+    expect(new TextEncoder().encode(korean).length).toBe(268);
+    expect(() => composeAssetPlacements(specWith(korean), [upload("photo.png")]))
+      .toThrow(/component of 258 UTF-8 bytes, over the 255-byte limit/);
   });
 
   it("refuses a path that would make the composed document's own output a directory", () => {

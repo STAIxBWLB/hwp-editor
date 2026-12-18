@@ -154,6 +154,18 @@ export function requireComposeAssets(capabilities: Capabilities): void {
  */
 const MAX_ASSET_PATH_CHARS = 4096;
 const MAX_ASSET_PATH_BYTES = 4096;
+/**
+ * The per-name bound, in the unit a directory entry counts it in: 255 UTF-8
+ * bytes. A whole path inside the bound above can still hold one component the
+ * filesystem refuses, and staging then fails with ENAMETOOLONG: an internal
+ * failure instead of a refusal the caller can act on.
+ *
+ * The byte unit is the portable one, and the resulting narrowing is deliberate:
+ * NTFS counts a name in 255 UTF-16 code units, so a non-ASCII component it
+ * accepts can exceed 255 UTF-8 bytes. A spec is host-independent, so the bound
+ * is the strictest host's rather than any one host's.
+ */
+const MAX_ASSET_COMPONENT_BYTES = 255;
 
 /** UTF-8 length without a TextEncoder, so this module stays isomorphic. */
 function utf8Length(value: string): number {
@@ -260,6 +272,13 @@ function unsafeAssetPath(path: string): never {
   );
 }
 
+function overlongAssetComponent(path: string, bytes: number): never {
+  throw new HwpEngineError(
+    "bad_request",
+    `compose image path "${path}" names a component of ${bytes} UTF-8 bytes, over the 255-byte limit a directory entry accepts; shorten that component, then retry.`,
+  );
+}
+
 /**
  * The spec file the caller writes beside the staged images. A path that
  * reaches it as a directory would be created first and then block that write,
@@ -285,6 +304,13 @@ function collidingAssetPath(path: string, cause: string): never {
  * resolves. Every reference must name exactly one upload and every upload must
  * be named. An `.svg` visual content is refused: an upload cannot be an SVG,
  * and the engine would read that path from the spec directory instead.
+ *
+ * Each path is bounded as a whole, at 4096 Unicode scalars and 4096 UTF-8
+ * bytes, and each of its components is bounded on its own at 255 UTF-8 bytes:
+ * the limit a directory entry accepts. Bytes are the portable unit, because a
+ * filesystem that counts characters instead (NTFS, 255 UTF-16 code units)
+ * accepts a name this bound refuses, while the reverse never happens; a spec
+ * has to mean the same thing on every host, so the strictest count wins.
  *
  * The placements are also bounded and free of collisions: `MAX_COMPOSE_ASSET_PLACEMENTS`
  * paths and `MAX_COMPOSE_STAGED_BYTES` copied bytes, no two paths that differ
@@ -322,6 +348,13 @@ export function composeAssetPlacements(
       /^[A-Za-z]:/.test(path) ||
       path.split("/").some(part => part === "" || part === "." || part === "..");
     if (unsafe) unsafeAssetPath(path);
+    // An uploaded basename cannot reach this one: `SAFE_NAME` bounds it at 128
+    // ASCII characters. A spec path's own components can, and staging a
+    // directory entry of that length fails with ENAMETOOLONG.
+    for (const part of path.split("/")) {
+      const bytes = utf8Length(part);
+      if (bytes > MAX_ASSET_COMPONENT_BYTES) overlongAssetComponent(path, bytes);
+    }
   }
   if (paths.length > MAX_COMPOSE_ASSET_PLACEMENTS) {
     throw new HwpEngineError(
