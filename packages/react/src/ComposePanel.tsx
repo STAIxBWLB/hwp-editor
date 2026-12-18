@@ -3,7 +3,7 @@ import type { JSX } from "react";
 import type { Capabilities, Component, DocumentHandle, EditorError, EmbeddedTemplate } from "@hwp-editor/core";
 import { STARTER_COMPONENTS, documentSpecFromComponents } from "@hwp-editor/core";
 import { ErrorLine } from "./ErrorLine.js";
-import { MemoEditor } from "./MemoEditor.js";
+import { CatalogPicker } from "./CatalogPicker.js";
 import { memoSupport } from "./memo-preview.js";
 import { toEditorError } from "./errors.js";
 import { COMPOSE_PRESETS, buildDocumentSpec } from "./presets.js";
@@ -98,13 +98,14 @@ export function ComposePanel(props: ComposePanelProps): JSX.Element {
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const [capabilities, setCapabilities] = useState<Capabilities | null>(null);
-  const [designed, setDesigned] = useState(false);
+  const [designed, setDesigned] = useState<"catalog" | "memo" | null>(null);
   const designTrigger = useRef<HTMLButtonElement>(null);
-  const restoreFocus = useRef(false);
+  const memoTrigger = useRef<HTMLButtonElement>(null);
+  const restoreFocus = useRef<typeof designed>(null);
   useEffect(() => {
     if (!designed && restoreFocus.current) {
-      restoreFocus.current = false;
-      designTrigger.current?.focus();
+      (restoreFocus.current === "memo" ? memoTrigger : designTrigger).current?.focus();
+      restoreFocus.current = null;
     }
   }, [designed]);
   const [templates, setTemplates] = useState<EmbeddedTemplate[]>([]);
@@ -308,8 +309,8 @@ export function ComposePanel(props: ComposePanelProps): JSX.Element {
 
   const reason = memoSupport(engine, capabilities, t);
   if (designed) return (
-    <MemoEditor capabilities={capabilities} canCreate={canCreate} onClose={onClose} onComposed={props.onComposed}
-      onBack={() => { restoreFocus.current = true; setDesigned(false); }} />
+    <CatalogPicker capabilities={capabilities} canCreate={canCreate} onClose={onClose} onComposed={props.onComposed}
+      directMemo={designed === "memo"} onBack={() => { restoreFocus.current = designed; setDesigned(null); }} />
   );
 
   return (
@@ -331,7 +332,11 @@ export function ComposePanel(props: ComposePanelProps): JSX.Element {
         <h2 className="hwped-dialog-title">{t("compose.title")}</h2>
         <div className="hwped-field">
           <button type="button" ref={designTrigger} className="hwped-btn hwped-memo-entry"
-            disabled={locked || !!reason} onClick={() => setDesigned(true)}>
+            disabled={busy} onClick={() => setDesigned("catalog")}>
+            {t("catalog.entry")}
+          </button>
+          <button type="button" ref={memoTrigger} className="hwped-btn hwped-memo-entry"
+            disabled={locked || !!reason} onClick={() => setDesigned("memo")}>
             {t("memo.entry")}
           </button>
           {reason && <span className="hwped-hint">{reason}</span>}
