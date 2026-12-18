@@ -701,4 +701,21 @@ describe("compose staging cleanup (fake binary)", () => {
     expect(Object.hasOwn(capabilities, "composeAssets")).toBe(false);
     expect(Object.hasOwn(capabilities, "renderDiagnostics")).toBe(false);
   }, 30_000);
+
+  it("refuses assets to a direct caller of the CLI engine below the floor", async () => {
+    // The route's capability read already refuses such a host, so this pins
+    // the engine's own floor for a caller that never goes through the route.
+    const { bin, log } = createFakeBin({ version: "2.6.0" });
+    const root = ownRoot();
+    const cli = createCliEngine({ bin, workRoot: root });
+    const before = workDirs(root);
+
+    await expect(cli.compose(imageSpec() as unknown as DocumentSpecV2, "stale.hwpx", { assets: [png()] }))
+      .rejects.toMatchObject({
+        reason: "unavailable",
+        message: expect.stringContaining(`${COMPOSE_ASSETS_MIN_VERSION} or newer`),
+      });
+    expect(log().split("\n").some((line) => line.startsWith("compose"))).toBe(false);
+    expect(newWorkDirs(root, before)).toEqual([]);
+  }, 30_000);
 });
