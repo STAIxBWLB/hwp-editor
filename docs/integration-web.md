@@ -77,6 +77,62 @@ Notes:
   playground app) needs no auth story at all and is the cheapest way to
   pilot the UI.
 
+## Compose images and render diagnostics
+
+Two fields carry image staging for `POST /compose` and the engine's render
+report for `POST /render`. Both are gated on a capability flag, and a request
+that does not use them is byte for byte the request an older host already
+serves.
+
+### `POST /compose` with image assets
+
+A compose request whose spec names local images sends multipart instead of the
+JSON body:
+
+```
+spec=<DocumentSpecV2 JSON>
+name=report.hwpx
+asset=photo.png                      (one image/png or image/jpeg part per image)
+asset=logo.jpeg
+```
+
+Each part's filename is the upload's own safe basename, and the spec may
+reference it from a subdirectory: `assets/photo.png` is supplied by
+`photo.png`. Every image path the spec names must be supplied and every upload
+must be referenced. PNG and JPEG only, by signature as well as extension; no
+SVG, no duplicate or path-like names, no file over the per-image or per-request
+size bound. All of it is checked before the host stages anything, and the
+server repeats the same checks with typed refusals (`400 bad_request`).
+
+Through `createHttpEngine`, this is `engine.compose(spec, name, { assets })`.
+The client refuses the call before sending when the host does not advertise
+`composeAssets: "v1"`, and a host that answers without staging the files fails
+the compose rather than embedding an image from anywhere else. A compose
+without assets keeps the plain `{ spec, name }` JSON body, unchanged.
+
+### `POST /render` with diagnostics
+
+Add `diagnostics=true` to the same multipart render request to ask for the
+engine's `hwp-render-report-v1` beside the pages:
+
+```ts
+const { version, pages, report } = await engine.renderDiagnostics(document, {
+  pages: "1",
+  dpi: 96,
+});
+report.font_coverage.substitution_free; // whether any face was substituted
+report.issues;                          // engine diagnostics with sample hashes
+```
+
+The answer is the ordinary `RenderResponse` plus
+`diagnostics: { version: 1, report }`. `version` is that field's own version:
+an answer with a version this client does not read is refused rather than read
+partially, and the report is validated before it reaches a caller. Without the
+field the host answers pages alone, unchanged; `engine.render()` never sends
+it, so an older host keeps rendering. A host advertises
+`renderDiagnostics: "v1"` only when it can produce the report, so the editor
+disables that path alone and leaves page rendering intact.
+
 ## Endpoint
 
 Self-host `@hwp-editor/server`. Run `createHwpEditorHandler()`
