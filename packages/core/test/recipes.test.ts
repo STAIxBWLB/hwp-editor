@@ -5,6 +5,7 @@ import {
   type MemoData, type Recipe, type RecipeErrorCode,
 } from "../src/recipes.js";
 import { deriveTheme, DOCUMENT_PALETTES } from "../src/themes.js";
+import { readRecipe } from "../src/recipes/contract.js";
 import { STARTER_COMPONENTS, validateComponent } from "../src/components.js";
 
 const { navy, teal } = DOCUMENT_PALETTES;
@@ -153,40 +154,58 @@ describe("actionable recipe errors", () => {
     expect(matchesSpec(resolveRecipe(recipe, sample(), navy).spec)).toBe(true);
   });
 
-  it("warns instead of refusing when a visual lands on a numbered section strip heading", () => {
+  // U+FEFF is part of the text under the engine's Unicode White_Space rule.
+  const bom = "﻿";
+  it.each([
+    ["1. Overview", true],
+    [" 1. Overview", true],
+    ["1.\tOverview", false],
+    ["1. ", false],
+    [bom + "1. Overview", false],
+    ["1. " + bom, true],
+  ] as const)("checks a literal strip target before and after expansion (case %#)", (text, strips) => {
     const recipe = minimal();
     recipe.sectionStrips = true;
+    recipe.sections[0]!.parts = [{ id: "strip", type: "paragraph", content: { text, style: "개요 3" } }];
+    recipe.assets = ["photo.png"];
+    recipe.visuals = [{ id: "photo", target: "strip", asset: "photo.png", alt: "Team", width_mm: 12, height_mm: 9 }];
+    const expected = strips ? [{ code: "visual_on_strip_heading", field: "visuals[0].target" }] : [];
+    expect(resolveRecipe(recipe, sample(), navy).warnings).toEqual(expected);
+    expect(readRecipe(recipe, theme).warnings).toEqual(expected);
+  });
+
+  it("checks the strip option, style and rendered text of the targeted item", () => {
+    const recipe = minimal();
     recipe.sections[0]!.parts = [{ id: "strip", type: "paragraph", content: { text: "1. Overview", style: "개요 3" } }];
     recipe.assets = ["photo.png"];
     recipe.visuals = [{ id: "photo", target: "strip", asset: "photo.png", alt: "Team", width_mm: 12, height_mm: 9 }];
     const warned = { code: "visual_on_strip_heading", field: "visuals[0].target" };
-    expect(resolveRecipe(recipe, sample(), navy).warnings).toContainEqual(warned);
-    // The engine trims the heading before splitting it, so a leading space still strips.
-    recipe.sections[0]!.parts = [{ id: "strip", type: "paragraph", content: { text: " 1. Overview", style: "개요 3" } }];
-    expect(resolveRecipe(recipe, sample(), navy).warnings).toContainEqual(warned);
-    // The separator is a literal dot and space with a title after it: a tab after the dot, and
-    // a number with no title, leave the heading unstripped and the warning silent.
-    recipe.sections[0]!.parts = [{ id: "strip", type: "paragraph", content: { text: "1.\tOverview", style: "개요 3" } }];
-    expect(resolveRecipe(recipe, sample(), navy).warnings).not.toContainEqual(warned);
-    recipe.sections[0]!.parts = [{ id: "strip", type: "paragraph", content: { text: "1. ", style: "개요 3" } }];
-    expect(resolveRecipe(recipe, sample(), navy).warnings).not.toContainEqual(warned);
-    recipe.sections[0]!.parts = [{ id: "strip", type: "paragraph", content: { text: "1. Overview", style: "개요 3" } }];
-    // Without section strips the engine draws no strip, so the same visual is silent.
-    delete recipe.sectionStrips;
+    expect(readRecipe(recipe, theme).warnings).toEqual([]);
     expect(resolveRecipe(recipe, sample(), navy).warnings).not.toContainEqual(warned);
     // A heading style alone strips nothing: the text has to carry the numbering too.
     recipe.sectionStrips = true;
     recipe.styles = [{ name: "Heading" }];
     recipe.sections[0]!.parts = [{ id: "strip", type: "paragraph", content: { text: "1. Overview", style: "Heading" } }];
+    expect(readRecipe(recipe, theme).warnings).toEqual([]);
     expect(resolveRecipe(recipe, sample(), navy).warnings).not.toContainEqual(warned);
     // A repeated heading is addressed as partId:itemId, and each instance is judged by its own text.
     recipe.sections[0]!.parts = [{ id: "strip", type: "paragraph", repeat: "tasks", content: { field: "label", style: "개요 3" } }];
     recipe.visuals[0]!.target = "strip:setup";
+    expect(readRecipe(recipe, theme).warnings).toEqual([]);
     expect(resolveRecipe(recipe, sample(), navy).warnings).not.toContainEqual(warned);
     recipe.sections[0]!.parts = [{
       id: "strip", type: "paragraph", repeat: "tasks", content: { field: "label", prefix: "1. ", style: "개요 3" },
     }];
-    expect(resolveRecipe(recipe, sample(), navy).warnings).toContainEqual(warned);
+    expect(readRecipe(recipe, theme).warnings).toEqual([]);
+    expect(resolveRecipe(recipe, sample(), navy).warnings).toEqual([warned]);
+    // A literal target is known early, but both warnings follow visual order at resolution.
+    recipe.sections[0]!.parts.unshift({
+      id: "intro", type: "paragraph", content: { text: "1. Introduction", style: "개요 3" },
+    });
+    recipe.visuals.push({ ...recipe.visuals[0]!, id: "cover", target: "intro" });
+    const intro = { code: "visual_on_strip_heading", field: "visuals[1].target" };
+    expect(readRecipe(recipe, theme).warnings).toEqual([intro]);
+    expect(resolveRecipe(recipe, sample(), navy).warnings).toEqual([warned, intro]);
   });
 
   it("normalises a negative zero read from JSON before any formatter prints it", () => {

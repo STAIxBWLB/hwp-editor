@@ -3,7 +3,7 @@ import type { DocumentSpecV2 } from "./spec.js";
 import type { Style, Visual } from "./generated/document-spec-v2.js";
 import { deepFreeze } from "./profiles.js";
 import { checkContrast, deriveTheme, type DocumentPalette, type ThemeWarning } from "./themes.js";
-import { readRecipe, RECIPE_LIMITS, validateRecipe, type Recipe, type UnavailablePart } from "./recipes/contract.js";
+import { readRecipe, RECIPE_LIMITS, stripWarnings, validateRecipe, type Recipe, type UnavailablePart } from "./recipes/contract.js";
 import { deriveMemo, type DerivedMemo, type MemoData, type MemoWarning } from "./recipes/data.js";
 import { expand } from "./recipes/expand.js";
 import { refuse } from "./recipes/guards.js";
@@ -55,13 +55,6 @@ export function resolveRecipe(
   const { recipe, declarations } = readRecipe(input, theme);
   const derived = deriveMemo(data, theme);
   const { sections, targets, stripHeadings, objectIds, unavailable } = expand(recipe, data, derived);
-  // The engine attaches visuals before it applies strips and then skips every heading that
-  // carries a picture, so a visual on a would-be strip suppresses that strip. Only a numbered
-  // heading strips at all, so this reads the rendered text that expand() saw.
-  const recipeWarnings: MemoWarning[] = recipe.sectionStrips === true
-    ? (recipe.visuals ?? []).flatMap((visual, index) => stripHeadings.has(visual.target)
-      ? [{ code: "visual_on_strip_heading" as const, field: `visuals[${index}].target` }] : [])
-    : [];
   const visuals = recipe.visuals?.map((visual, index): Visual => {
     const location = targets.get(visual.target);
     if (!location) refuse("recipe_reference", `visuals[${index}].target`, "no such expanded body paragraph",
@@ -89,7 +82,7 @@ export function resolveRecipe(
   return {
     spec, derived, objectIds, unavailable,
     warnings: [
-      ...recipeWarnings, ...derived.warnings, ...theme.warnings,
+      ...stripWarnings(recipe, stripHeadings), ...derived.warnings, ...theme.warnings,
       ...styleWarnings(declarations.styles ?? {}, availableFonts),
     ],
   };
