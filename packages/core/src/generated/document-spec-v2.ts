@@ -350,16 +350,12 @@ y_label?: string
  */
 series: [{
 name: string
-values: (ChartValues & {
-[k: string]: unknown | undefined
-})
+values: ChartValues
 x_values?: ChartValues
 color?: (string | null)
 }, ...({
 name: string
-values: (ChartValues & {
-[k: string]: unknown | undefined
-})
+values: ChartValues
 x_values?: ChartValues
 color?: (string | null)
 })[]]
@@ -387,9 +383,7 @@ id: string
 location: Location
 policy?: Policy
 title?: string
-alt: ({
-[k: string]: unknown | undefined
-} & string)
+alt: string
 width_mm: VisualDimension
 height_mm: VisualDimension
 placement?: "inline"
@@ -424,9 +418,7 @@ path: AssetPath
 }
 export interface TextBox {
 type: "text_box"
-text: ({
-[k: string]: unknown | undefined
-} & string)
+text: string
 fill?: string
 border?: string
 }
