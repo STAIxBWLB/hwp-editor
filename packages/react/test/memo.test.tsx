@@ -161,6 +161,36 @@ describe("isolated new document flow", () => {
     expect(restored.selectionStart).toBe(1);
   });
 
+  it("keeps the caret when the toolbar undoes and redoes a row reorder", async () => {
+    const { engine } = host();
+    render(<HwpEditor file={null} engine={engine} />);
+    await start();
+    pick("budget");
+    change(screen.getByLabelText(en["memo.quantity"]), "55");
+    fireEvent.click(button(en["memo.down"]));
+    const moved = screen.getByLabelText(en["memo.quantity"]) as HTMLInputElement;
+    expect(moved).toHaveProperty("value", "55");
+    moved.focus();
+    moved.setSelectionRange(1, 1);
+    // Chromium focuses the button on pointerdown, before onClick calls travel.
+    const undo = button(en["memo.undo"]);
+    fireEvent.pointerDown(undo);
+    undo.focus();
+    fireEvent.click(undo);
+    const restored = screen.getByLabelText(en["memo.quantity"]) as HTMLInputElement;
+    expect(document.activeElement).toBe(restored);
+    expect(restored.selectionStart).toBe(1);
+    restored.setSelectionRange(1, 1);
+    const redo = button(en["memo.redo"]);
+    fireEvent.pointerDown(redo);
+    redo.focus();
+    fireEvent.click(redo);
+    const again = screen.getByLabelText(en["memo.quantity"]) as HTMLInputElement;
+    expect(document.activeElement).toBe(again);
+    expect(again).toHaveProperty("value", "55");
+    expect(again.selectionStart).toBe(1);
+  });
+
   it("returns to the part picker when the undone change removed the focused row", async () => {
     const { engine } = host();
     render(<HwpEditor file={null} engine={engine} />);
@@ -305,6 +335,10 @@ describe("isolated new document flow", () => {
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).not.toBe(en["memo.failed"]({ message: "engine closed" }));
     expect(alert.textContent).toBe(en["memo.createFailed"]({ message: "engine closed" }));
+    // The failure retires the candidate and disables Create, so the sentence has to
+    // name the preview retry that brings a fresh draft back.
+    expect(alert.textContent).toContain("retry the preview");
+    expect(ko["memo.createFailed"]({ message: "engine closed" })).toContain("미리보기를 다시 시도");
     expect(chip().textContent).toBe(en["memo.failure"]);
     expect(changed).not.toHaveBeenCalled();
   });
