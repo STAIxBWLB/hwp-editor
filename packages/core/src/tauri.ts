@@ -632,12 +632,16 @@ export function createTauriEngine(
 
     async compose(spec: DocumentSpecV2, name: string, options: ComposeOptions = {}): Promise<ComposeResult> {
       const assets = options.assets ?? [];
-      // The configured workspace travels on both shapes: a host that resolves
-      // images below its own root needs it for the uploads, and the same host
-      // refuses a path outside it, so dropping it here would resolve the spec
-      // against a different root than every other command uses.
-      let args: Record<string, unknown> = { spec, name, ...scope() };
+      // A payload without uploads keeps the pre-assets shape byte for byte
+      // (docs/integration-maru.md, compose): a host that decodes its arguments
+      // strictly refuses a key it has never seen, and the root is not needed
+      // to resolve a spec the host already resolved one against.
+      let args: Record<string, unknown> = { spec, name };
       if (assets.length > 0) {
+        // The upload shape is new, so it carries the configured root from the
+        // start: this host resolves the uploads below the root it resolved the
+        // spec against, and refuses a path outside it.
+        //
         // The bridge has no staging rules of its own, so the pairing is
         // checked here, exactly as the HTTP client checks it. The host then
         // writes each asset under the path the spec names.

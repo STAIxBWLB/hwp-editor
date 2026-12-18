@@ -757,8 +757,12 @@ function sniffExtension(document: DocumentHandle): ".hwp" | ".hwpx" {
   return sniffDocumentFormat(document.data) === "hwp" ? ".hwp" : ".hwpx";
 }
 
-/** Basename + validated extension, so a hostile name can never escape tmp. */
-function safeOutputName(name: string, fallbackExt: ".hwp" | ".hwpx"): string {
+/**
+ * Basename + validated extension, so a hostile name can never escape tmp.
+ * Exported for the HTTP route, which reserves the same file name before it
+ * hands a compose with uploads to this engine.
+ */
+export function safeOutputName(name: string, fallbackExt: ".hwp" | ".hwpx"): string {
   const base = path.basename(name).replace(/[^\w.가-힣-]/g, "_") || `document${fallbackExt}`;
   const ext = path.extname(base).toLowerCase();
   if (ext === ".hwp" || ext === ".hwpx") return base;
@@ -2098,8 +2102,9 @@ export function createCliEngine(opts: CliEngineOptions = {}): CliEngine {
       const assets = options?.assets ?? [];
       // Paired before the host is asked anything, and before the version
       // floor: a caller's own mistake is answered by name, not by a version.
-      // No assets is the old call exactly, so it is never gated.
-      const placements = assets.length === 0 ? [] : composeAssetPlacements(spec, assets);
+      // No assets is the old call exactly, so it is never gated. The output
+      // name is reserved here because it is written into the same directory.
+      const placements = assets.length === 0 ? [] : composeAssetPlacements(spec, assets, { outputName: outName });
       if (placements.length > 0 && !composeAssetsVersionSupported(version)) {
         throw new HwpCliError(
           "unavailable",

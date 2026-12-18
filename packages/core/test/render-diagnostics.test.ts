@@ -109,6 +109,55 @@ describe("parseRenderReport", () => {
     expect(() => parseRenderReport(info)).toThrow(/report\.info must be an array/);
   });
 
+  it("requires the fields the schema requires, and reads null as the engine's own ''not resolved''", () => {
+    // `hwp-render-report-v1` lists all three resolved font fields and both
+    // sampling fields as required, and writes an unresolved face as null
+    // rather than dropping the key. An absent key is therefore a host that did
+    // not send the field, which must not read as a font it could not resolve.
+    for (const key of ["resolved_family_sha256", "resolved_sha256", "resolved_face_index"]) {
+      const gone = clone();
+      delete (((gone.fonts as unknown[])[0] as Record<string, unknown>))[key];
+      expect(() => parseRenderReport(gone), key)
+        .toThrow(new RegExp(`report\\.fonts\\[0\\]\\.${key} is required by hwp-render-report-v1`));
+    }
+    for (const key of ["sample_sha256", "samples_complete"]) {
+      const gone = clone();
+      delete (((gone.issues as unknown[])[0] as Record<string, unknown>))[key];
+      expect(() => parseRenderReport(gone), key)
+        .toThrow(new RegExp(`report\\.issues\\[0\\]\\.${key} is required by hwp-render-report-v1`));
+    }
+
+    const resolved = clone();
+    const font = (resolved.fonts as unknown[])[0] as Record<string, unknown>;
+    font.resolved_family_sha256 = null;
+    font.resolved_sha256 = null;
+    font.resolved_face_index = null;
+    // Accepted, and published as the null the engine wrote: a reader that
+    // checks `resolved_sha256 === null` must see the unresolved face.
+    expect((parseRenderReport(resolved).fonts[0] as Record<string, unknown>).resolved_sha256).toBeNull();
+
+    const mistyped = clone();
+    (mistyped.fonts as unknown[])[0] = {
+      ...((mistyped.fonts as unknown[])[0] as Record<string, unknown>),
+      resolved_family_sha256: "xyz",
+      resolved_face_index: -1,
+    };
+    expect(() => parseRenderReport(mistyped)).toThrow(/report\.fonts\[0\]\.resolved_family_sha256 must be a lowercase SHA-256 hex digest/);
+
+    const face = clone();
+    (((face.fonts as unknown[])[0] as Record<string, unknown>)).resolved_face_index = -1;
+    expect(() => parseRenderReport(face)).toThrow(/report\.fonts\[0\]\.resolved_face_index must be a nonnegative integer/);
+
+    const flagless = clone();
+    (((flagless.issues as unknown[])[0] as Record<string, unknown>)).samples_complete = "yes";
+    expect(() => parseRenderReport(flagless)).toThrow(/report\.issues\[0\]\.samples_complete must be a boolean/);
+
+    // An empty sampling list is the engine's "it sampled none", not a refusal.
+    const unsampled = clone();
+    (((unsampled.issues as unknown[])[0] as Record<string, unknown>)).sample_sha256 = [];
+    expect(parseRenderReport(unsampled).issues[0]!.sample_sha256).toEqual([]);
+  });
+
   it("carries the pinned next step on the engine error, so a caller can act on it", () => {
     const broken = clone();
     broken.contract = "other";

@@ -146,7 +146,24 @@ export function requireComposeAssets(capabilities: Capabilities): void {
   );
 }
 
+/**
+ * The document spec's asset-path bound, in both units it states it in: 4096
+ * Unicode scalars and 4096 UTF-8 bytes. The byte bound is the one a filesystem
+ * refuses, so a path of 4096 two-byte characters passes the scalar count and
+ * fails the write; refusing it here keeps that a typed refusal.
+ */
 const MAX_ASSET_PATH_CHARS = 4096;
+const MAX_ASSET_PATH_BYTES = 4096;
+
+/** UTF-8 length without a TextEncoder, so this module stays isomorphic. */
+function utf8Length(value: string): number {
+  let bytes = 0;
+  for (const char of value) {
+    const point = char.codePointAt(0)!;
+    bytes += point < 0x80 ? 1 : point < 0x800 ? 2 : point < 0x10000 ? 3 : 4;
+  }
+  return bytes;
+}
 
 function* blocksIn(value: unknown): Generator<Record<string, unknown>> {
   if (!Array.isArray(value)) return;
@@ -272,7 +289,11 @@ function collidingAssetPath(path: string, cause: string): never {
  * The placements are also bounded and free of collisions: `MAX_COMPOSE_ASSET_PLACEMENTS`
  * paths and `MAX_COMPOSE_STAGED_BYTES` copied bytes, no two paths that differ
  * only by letter case, no path that is both a file and a directory of another,
- * and nothing that reaches the spec file's own name.
+ * and nothing that reaches the spec file's own name or the composed document's.
+ *
+ * `outputName` is the file name the caller will have written into the same
+ * directory. A path below it would turn the document's own output path into a
+ * directory, so the engine could not write its result at all.
  *
  * Throws `HwpEngineError("bad_request")`; asset problems are reported before
  * path problems, matching the order the server checks them in.
@@ -280,9 +301,9 @@ function collidingAssetPath(path: string, cause: string): never {
 export function composeAssetPlacements(
   spec: unknown,
   assets: readonly ImageAsset[],
-  maxCount: number = MAX_IMAGE_ASSETS,
+  options: { maxCount?: number; outputName?: string } = {},
 ): ComposeAssetPlacement[] {
-  validateImageAssets(assets, maxCount);
+  validateImageAssets(assets, options.maxCount ?? MAX_IMAGE_ASSETS);
   const svgs = composeSvgPaths(spec);
   if (svgs.length > 0 && assets.length > 0) {
     throw new HwpEngineError(
@@ -294,6 +315,7 @@ export function composeAssetPlacements(
   for (const path of paths) {
     const unsafe =
       path.length > MAX_ASSET_PATH_CHARS ||
+      utf8Length(path) > MAX_ASSET_PATH_BYTES ||
       path.includes("\u0000") ||
       path.includes("\\") ||
       path.startsWith("/") ||
@@ -312,11 +334,15 @@ export function composeAssetPlacements(
   // `Photo.png` and `photo.png` from two uploads would otherwise be written
   // over each other, and the second silently wins.
   const byPath = new Map<string, string>();
+  const outputRoot = options.outputName?.toLowerCase();
   for (const path of paths) {
     const key = path.toLowerCase();
     const separator = key.indexOf("/");
     const root = separator === -1 ? key : key.slice(0, separator);
     if (root === RESERVED_STAGED_NAME) collidingAssetPath(path, `the staged spec file "${RESERVED_STAGED_NAME}"`);
+    if (outputRoot !== undefined && root === outputRoot) {
+      collidingAssetPath(path, `the composed document "${options.outputName}"`);
+    }
     const earlier = byPath.get(key);
     if (earlier !== undefined) collidingAssetPath(path, `"${earlier}", which differs only by letter case`);
     byPath.set(key, path);

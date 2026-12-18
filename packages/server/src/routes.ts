@@ -91,7 +91,7 @@ import type {
   RenderResponse,
 } from "@hwp-editor/core";
 
-import { createCliEngine, HwpCliError, type CliEngine } from "./cli-engine.js";
+import { createCliEngine, HwpCliError, safeOutputName, type CliEngine } from "./cli-engine.js";
 import { createSessionStore, SessionNotFoundError, type SessionStore } from "./session.js";
 import { assertPaperBuildImages } from "./template-engine.js";
 
@@ -739,8 +739,10 @@ export function createHwpEditorHandler(opts: RoutesOptions = {}): HwpEditorHandl
       const assets = await formImageAssets(form, MAX_IMAGE_ASSETS);
       if (assets.length > 0) {
         // Paired before the capability read: a caller's own mistake is answered
-        // by name rather than by a version, exactly as the CLI engine does.
-        try { composeAssetPlacements(spec, assets); }
+        // by name rather than by a version, exactly as the CLI engine does. The
+        // output name is reserved with the engine's own sanitizer, because a
+        // path below it would leave the composed document nowhere to be written.
+        try { composeAssetPlacements(spec, assets, { outputName: safeOutputName(name, ".hwpx") }); }
         catch (err) {
           if (err instanceof HwpEngineError && err.code === "bad_request") throw new HwpCliError("bad_request", err.message);
           throw err;

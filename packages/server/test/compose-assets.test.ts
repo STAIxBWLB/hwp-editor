@@ -332,6 +332,56 @@ describe("compose assets (stub engine)", () => {
     expect((await res.json()).error.message).toMatch(/must be a relative path of normal components/);
   });
 
+  it("refuses a spec path that would become the composed document's own directory", async () => {
+    // The route writes the spec and the images into a private directory and
+    // then writes the composed document there too, so a path below the name it
+    // was given would leave the result nowhere to be written. Reserved here
+    // with the engine's own sanitizer, before the capability read for the same
+    // reason a pairing mistake is.
+    const engine = stubEngine({
+      async capabilities() {
+        throw new Error("a path mistake is answered by name, not by a version");
+      },
+    });
+    const handler = createHwpEditorHandler({ engine, sessions: false });
+
+    const res = await handler(
+      multipartRequest(`${BASE}/compose`, {
+        spec: JSON.stringify(imageSpec("assets.hwpx/photo.png")),
+        name: "assets.hwpx",
+        asset: png(),
+      }),
+    );
+
+    expect(res.status).toBe(400);
+    const body = await res.json();
+    expect(body.error.code).toBe("bad_request");
+    expect(body.error.message).toContain('collides with the composed document "assets.hwpx"');
+
+    // Case-folded, as the staged paths themselves are.
+    const folded = await handler(
+      multipartRequest(`${BASE}/compose`, {
+        spec: JSON.stringify(imageSpec("ASSETS.HWPX/photo.png")),
+        name: "assets.hwpx",
+        asset: png(),
+      }),
+    );
+    expect(folded.status).toBe(400);
+    expect((await folded.json()).error.message).toContain('collides with the composed document "assets.hwpx"');
+
+    // A directory of another name is composed normally, so the refusal above
+    // is the reserved name and not every subdirectory.
+    const normal = createHwpEditorHandler({ engine: stubEngine(), sessions: false });
+    const other = await normal(
+      multipartRequest(`${BASE}/compose`, {
+        spec: JSON.stringify(imageSpec("assets/photo.png")),
+        name: "assets.hwpx",
+        asset: png(),
+      }),
+    );
+    expect(other.status).toBe(200);
+  });
+
   it("refuses an upload whose bytes do not match its extension", async () => {
     const handler = createHwpEditorHandler({ engine: stubEngine(), sessions: false });
 
@@ -744,6 +794,24 @@ describe("compose staging cleanup (fake binary)", () => {
       .rejects.toMatchObject({
         reason: "unavailable",
         message: expect.stringContaining(`${COMPOSE_ASSETS_MIN_VERSION} or newer`),
+      });
+    expect(log().split("\n").some((line) => line.startsWith("compose"))).toBe(false);
+    expect(newWorkDirs(root, before)).toEqual([]);
+  }, 30_000);
+
+  it("refuses a spec path that would become the composed document's own directory, without composing", async () => {
+    // The engine writes the composed document into the staging directory under
+    // the sanitized name, so a path below that name would take the place the
+    // document is written to.
+    const { bin, log } = createFakeBin({ version: "2.7.0" });
+    const root = ownRoot();
+    const cli = createCliEngine({ bin, workRoot: root });
+    const before = workDirs(root);
+
+    await expect(cli.compose(imageSpec("out.hwpx/photo.png") as unknown as DocumentSpecV2, "out.hwpx", { assets: [png()] }))
+      .rejects.toMatchObject({
+        code: "bad_request",
+        message: expect.stringContaining('collides with the composed document "out.hwpx"'),
       });
     expect(log().split("\n").some((line) => line.startsWith("compose"))).toBe(false);
     expect(newWorkDirs(root, before)).toEqual([]);

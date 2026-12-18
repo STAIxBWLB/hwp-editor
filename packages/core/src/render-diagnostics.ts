@@ -25,15 +25,19 @@ export interface RenderReportIssue {
   severity: string;
   stage: string;
   count: number;
-  /** SHA-256 of each sampled diagnostic, when the engine sampled any. */
-  sample_sha256?: string[];
-  samples_complete?: boolean;
+  /** SHA-256 of each sampled diagnostic; empty when the engine sampled none. */
+  sample_sha256: string[];
+  samples_complete: boolean;
   [field: string]: unknown;
 }
 
 export interface RenderReportFont {
   requested_sha256: string;
   requested_bold: boolean;
+  /** Null when the engine resolved no family, as 2.7.0 writes it, never absent. */
+  resolved_family_sha256: string | null;
+  resolved_sha256: string | null;
+  resolved_face_index: number | null;
   outcome: string;
   [field: string]: unknown;
 }
@@ -123,6 +127,24 @@ function flag(value: unknown, field: string): boolean {
   if (typeof value !== "boolean") invalid(`${field} must be a boolean`);
   return value;
 }
+/**
+ * A field `hwp-render-report-v1` requires on every row of its kind. The engine
+ * writes an unresolved value as `null` rather than dropping the key, so an
+ * absent key is a host that did not send the field, not a font it could not
+ * resolve.
+ */
+function present(row: Record<string, unknown>, key: string, field: string): unknown {
+  if (!Object.prototype.hasOwnProperty.call(row, key)) invalid(`${field}.${key} is required by hwp-render-report-v1`);
+  return row[key];
+}
+/** A required field the schema allows to be `null`, refused when it is neither. */
+function nullable<T>(value: unknown, parse: (value: unknown, field: string) => T, field: string): T | null {
+  return value === null ? null : parse(value, field);
+}
+function digests(value: unknown, field: string): string[] {
+  if (!Array.isArray(value)) invalid(`${field} must be an array`);
+  return value.map((entry, index) => digest(entry, `${field}[${index}]`));
+}
 function issue(value: unknown, field: string): RenderReportIssue {
   const row = object(value, field);
   const parsed: RenderReportIssue = {
@@ -130,12 +152,9 @@ function issue(value: unknown, field: string): RenderReportIssue {
     severity: text(row.severity, `${field}.severity`),
     stage: text(row.stage, `${field}.stage`),
     count: count(row.count, `${field}.count`),
+    sample_sha256: digests(present(row, "sample_sha256", field), `${field}.sample_sha256`),
+    samples_complete: flag(present(row, "samples_complete", field), `${field}.samples_complete`),
   };
-  if (row.samples_complete !== undefined) parsed.samples_complete = flag(row.samples_complete, `${field}.samples_complete`);
-  if (row.sample_sha256 !== undefined) {
-    if (!Array.isArray(row.sample_sha256)) invalid(`${field}.sample_sha256 must be an array`);
-    parsed.sample_sha256 = row.sample_sha256.map((entry, index) => digest(entry, `${field}.sample_sha256[${index}]`));
-  }
   return { ...row, ...parsed };
 }
 function font(value: unknown, field: string): RenderReportFont {
@@ -143,6 +162,9 @@ function font(value: unknown, field: string): RenderReportFont {
   const parsed: RenderReportFont = {
     requested_sha256: digest(row.requested_sha256, `${field}.requested_sha256`),
     requested_bold: flag(row.requested_bold, `${field}.requested_bold`),
+    resolved_family_sha256: nullable(present(row, "resolved_family_sha256", field), digest, `${field}.resolved_family_sha256`),
+    resolved_sha256: nullable(present(row, "resolved_sha256", field), digest, `${field}.resolved_sha256`),
+    resolved_face_index: nullable(present(row, "resolved_face_index", field), count, `${field}.resolved_face_index`),
     outcome: text(row.outcome, `${field}.outcome`),
   };
   return { ...row, ...parsed };

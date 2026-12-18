@@ -183,6 +183,40 @@ describe("compose asset pairing", () => {
     expect(composeAssetPlacements(specWith(...paths.slice(0, 64)), [upload("photo.png")])).toHaveLength(64);
   });
 
+  it("refuses a path over the contract's UTF-8 byte bound that the scalar count alone lets through", () => {
+    // Three-byte characters: 1366 of them in the directory, then "photo.png".
+    // 1376 scalars, well inside the 4096-scalar bound, and 4108 UTF-8 bytes,
+    // past the byte one a filesystem refuses. The fixture is sized by its byte
+    // length, not by a character count, so it cannot pass whatever the byte
+    // bound became.
+    const wide = `${"가".repeat(1366)}/photo.png`;
+    expect(wide.length).toBe(1376);
+    expect(new TextEncoder().encode(wide).length).toBe(4108);
+    expect(() => composeAssetPlacements(specWith(wide), [upload("photo.png")]))
+      .toThrow(/must be a relative path of normal components/);
+
+    // A control at the bound itself, where both units agree: 4096 bytes of
+    // ASCII is accepted, so the refusal above is the byte bound and not an
+    // off-by-one in the scalar count.
+    const atBound = `${"a".repeat(4096 - "/photo.png".length)}/photo.png`;
+    expect(new TextEncoder().encode(atBound).length).toBe(4096);
+    expect(composeAssetPlacements(specWith(atBound), [upload("photo.png")])).toHaveLength(1);
+  });
+
+  it("refuses a path that would make the composed document's own output a directory", () => {
+    // The caller writes the composed document into the same staged directory,
+    // under the sanitized name it asked for. A path below that name creates a
+    // directory there, and the engine has nowhere to write its result.
+    expect(() => composeAssetPlacements(specWith("assets.hwpx/photo.png"), [upload("photo.png")], { outputName: "assets.hwpx" }))
+      .toThrow(/collides with the composed document "assets\.hwpx"/);
+    // Case-folded for the same reason staged paths are: on a case-insensitive
+    // filesystem the two spellings are one name.
+    expect(() => composeAssetPlacements(specWith("ASSETS.HWPX/photo.png"), [upload("photo.png")], { outputName: "assets.hwpx" }))
+      .toThrow(/collides with the composed document "assets\.hwpx"/);
+    // Without the output name the same path is an ordinary subdirectory.
+    expect(composeAssetPlacements(specWith("assets.hwpx/photo.png"), [upload("photo.png")])).toHaveLength(1);
+  });
+
   it("bounds the bytes staging copies, which one bounded upload can repeat at every path", () => {
     const big = new Uint8Array(10 * 1024 * 1024);
     big.set(PNG);
@@ -392,11 +426,13 @@ describe("the Tauri compose transport", () => {
       .not.toHaveProperty("composeAssets");
   });
 
-  it("sends the configured workspace root on both compose shapes, uploads included", async () => {
+  it("adds the configured workspace root to the upload shape only, leaving the older payload byte for byte", async () => {
     const { engine, calls } = bridge(modern, { workspaceRoot: "/workspace" });
     await engine.compose(SPEC as unknown as DocumentSpecV2, "composed.hwpx");
     await engine.compose(SPEC as unknown as DocumentSpecV2, "composed.hwpx", { assets: [upload("photo.png")] });
-    expect(calls[0]!.args).toEqual({ spec: SPEC, name: "composed.hwpx", workspaceRoot: "/workspace" });
+    // A host that decodes its arguments strictly refuses a key it has never
+    // seen, so a payload without uploads keeps the pre-assets shape exactly.
+    expect(calls[0]!.args).toEqual({ spec: SPEC, name: "composed.hwpx" });
     // The same host resolves the uploads below the root it resolved the spec
     // against, so the capability branch must not build its arguments afresh.
     expect(calls[2]!.args).toEqual({
