@@ -665,7 +665,7 @@ describe("scope isolation", () => {
         record("edit", call);
         return { name: doc.name, data: new Uint8Array([9, 9, 9]) };
       },
-      async compose(_spec: unknown, name: string, call?: { scope?: string }) {
+      async compose(_spec: unknown, name: string, _o?: unknown, call?: { scope?: string }) {
         record("compose", call);
         return { document: { name, data: new Uint8Array([7, 7]) } };
       },
