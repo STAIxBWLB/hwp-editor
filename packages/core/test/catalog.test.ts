@@ -418,6 +418,14 @@ describe("catalogue search", () => {
       // report it describes. Searching titles is what finds a kind by the
       // document a user remembers rather than by the form's own name.
       ["낭독회", ["eventplan", "eventreport"]],
+      // The review's own example of a word the picker offers and the manifest
+      // answered with nothing: the place every example document is about, so
+      // it reaches most of the catalogue, in rank order.
+      ["제주", [
+        "minutes", "operation", "memo", "plan", "proposal", "eventplan", "request", "research",
+        "specification", "agreement", "notice", "report", "agenda", "tripreport", "travel", "labnote",
+        "press", "evaluation", "guide", "interim", "mouproposal", "letter", "news",
+      ]],
     ];
     for (const [query, ids] of expected) {
       expect(found(query), query).toEqual([...ids]);
