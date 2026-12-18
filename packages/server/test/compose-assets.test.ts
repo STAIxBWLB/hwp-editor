@@ -677,6 +677,26 @@ describeReal("compose assets and render diagnostics (released binary)", () => {
     expect(report.total_pages).toBeGreaterThanOrEqual(1);
   }, 60_000);
 
+  it("reads the report of a fractional dpi render instead of failing the call", async () => {
+    // The finding's repro, on the engine that writes it: 2.7.0 answers a
+    // --dpi 96.000001 request with dpi 96 in its report. Read as an exact
+    // inequality, that rounded report was refused as another resolution's
+    // after the render had already succeeded.
+    const document: DocumentHandle = {
+      name: "textbox-table.hwpx",
+      data: new Uint8Array(readFileSync(new URL("./fixtures/textbox-table.hwpx", import.meta.url))),
+    };
+    const diagnostics = await createCliEngine({ bin: BIN }).renderDiagnostics(document, {
+      pages: "1",
+      format: "png",
+      dpi: 96.000001,
+    });
+
+    expect(diagnostics.pages).toHaveLength(1);
+    expect(diagnostics.pages[0]?.dpi).toBe(96.000001);
+    expect(diagnostics.report.dpi).toBe(96);
+  }, 60_000);
+
   it("renders the same document without a report when the request does not ask", async () => {
     const cli = createCliEngine({ bin: BIN });
     const composed = await cli.compose(sampleSpec() as unknown as DocumentSpecV2, "plain.hwpx");
@@ -907,6 +927,19 @@ describe("render diagnostics consistency (fake binary)", () => {
     const diagnostics = await createCliEngine({ bin }).renderDiagnostics(DOC, { format: "png" });
     expect(diagnostics.pages.map((image) => image.page)).toEqual([1]);
     expect(diagnostics.report.selected_pages).toEqual([1]);
+  }, 20_000);
+
+  it("accepts the resolution 2.7.0 reports for a fractional dpi request", async () => {
+    // The request's double stays on the page image, while the engine
+    // validates and serializes the report's dpi through f32: 96.000001 comes
+    // back as 96. The report of that render is this render's, so a caller
+    // whose render succeeded must not be failed as another resolution's.
+    const bin = renderBin({
+      png: { files: ["page-1.png"], report: { ...REPORT, selected_pages: [1], total_pages: 1 } },
+    });
+    const diagnostics = await createCliEngine({ bin }).renderDiagnostics(DOC, { format: "png", dpi: 96.000001 });
+    expect(diagnostics.pages[0]?.dpi).toBe(96.000001);
+    expect(diagnostics.report.dpi).toBe(96);
   }, 20_000);
 
   it("refuses a report whose pages disagree with the images it came with", async () => {
