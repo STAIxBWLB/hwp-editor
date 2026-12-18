@@ -161,6 +161,16 @@ describe("actionable recipe errors", () => {
     recipe.visuals = [{ id: "photo", target: "strip", asset: "photo.png", alt: "Team", width_mm: 12, height_mm: 9 }];
     const warned = { code: "visual_on_strip_heading", field: "visuals[0].target" };
     expect(resolveRecipe(recipe, sample(), navy).warnings).toContainEqual(warned);
+    // The engine trims the heading before splitting it, so a leading space still strips.
+    recipe.sections[0]!.parts = [{ id: "strip", type: "paragraph", content: { text: " 1. Overview", style: "개요 3" } }];
+    expect(resolveRecipe(recipe, sample(), navy).warnings).toContainEqual(warned);
+    // The separator is a literal dot and space with a title after it: a tab after the dot, and
+    // a number with no title, leave the heading unstripped and the warning silent.
+    recipe.sections[0]!.parts = [{ id: "strip", type: "paragraph", content: { text: "1.\tOverview", style: "개요 3" } }];
+    expect(resolveRecipe(recipe, sample(), navy).warnings).not.toContainEqual(warned);
+    recipe.sections[0]!.parts = [{ id: "strip", type: "paragraph", content: { text: "1. ", style: "개요 3" } }];
+    expect(resolveRecipe(recipe, sample(), navy).warnings).not.toContainEqual(warned);
+    recipe.sections[0]!.parts = [{ id: "strip", type: "paragraph", content: { text: "1. Overview", style: "개요 3" } }];
     // Without section strips the engine draws no strip, so the same visual is silent.
     delete recipe.sectionStrips;
     expect(resolveRecipe(recipe, sample(), navy).warnings).not.toContainEqual(warned);

@@ -8,7 +8,18 @@ type Item = DerivedMemo["budget"][number] | DerivedMemo["tasks"][number];
 const percent = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
 /** The engine turns only a 개요 3 heading of the form "N. Title" into a section strip. */
 const STRIP_HEADING_STYLE = "개요 3";
-const NUMBERED_HEADING = /^\d+\.\s/u;
+
+/**
+ * The engine's own `split_numbered(text.trim())`: ASCII digits, then a literal ". ".
+ * A leading space still strips; a tab after the dot, or a bare "1.", does not. The
+ * engine also wants a title after the separator, which trimming already guarantees
+ * here, so only the separator itself has to be checked.
+ */
+function numberedHeading(text: string): boolean {
+  const trimmed = text.trim();
+  const digits = /^\d+/u.exec(trimmed)?.[0].length ?? 0;
+  return digits > 0 && trimmed.slice(digits).startsWith(". ");
+}
 
 function display(content: Content, values: Record<string, unknown>, item?: Item): string {
   if (typeof content === "string") return content;
@@ -55,8 +66,9 @@ export function expand(recipe: Recipe, data: MemoData, memo: DerivedMemo) {
   const targets = new Map<string, Location>();
   const unavailable: UnavailablePart[] = [];
   const objectIds: string[] = [];
-  // Only a heading the engine really strips can suppress a visual, so the form
-  // is decided on the rendered text, after field substitution.
+  // The engine attaches visuals before it applies strips and then skips every heading that
+  // carries a picture, so a visual on a would-be strip suppresses that strip. Which headings
+  // would have stripped is decided on the rendered text, after field substitution.
   const stripHeadings = new Set<string>();
   const values = Object.fromEntries(proseFields.map(key => [key, data[key]]));
   Object.assign(values, memo.comparison, { total: memo.total });
@@ -76,7 +88,7 @@ export function expand(recipe: Recipe, data: MemoData, memo: DerivedMemo) {
       // A line break may create both a break run and a new text run.
       for (const c of text) if (c === "\n") charge("runs", 2);
       const style = typeof content === "string" ? undefined : content.style;
-      if (id && style === STRIP_HEADING_STYLE && NUMBERED_HEADING.test(text)) stripHeadings.add(id);
+      if (id && style === STRIP_HEADING_STYLE && numberedHeading(text)) stripHeadings.add(id);
       // Insert both authored and literal text as values. Neither is parsed as a template.
       const name = "v" + sequence++;
       params[name] = text;

@@ -178,12 +178,14 @@ function probe(bin: string): { runs: boolean; absent: boolean } {
 
 const BIN = resolveTestBin();
 
-/** What the engine answered to `--version`, or "" when no engine answered. */
-function engineReport(): string {
+/** What the engine answered to `--version`, or why it did not answer. */
+function engineReport(runner: typeof run = run): string {
   try {
-    return run(BIN, ["--version"], { encoding: "utf8", timeout: PROBE_TIMEOUT });
-  } catch {
-    return "";
+    return runner(BIN, ["--version"], { encoding: "utf8", timeout: PROBE_TIMEOUT });
+  } catch (error) {
+    // Dropping the cause is what made a wedged engine read as an uninstalled one: run()
+    // already names the command and the bound it was killed after.
+    return (error as Error).message;
   }
 }
 
@@ -295,6 +297,14 @@ describe("engine gate", () => {
     expect(missing.fatal).toContain("HWP_EDITOR_REQUIRE_BIN=1");
     expect(engineGate("ahwp 2.6.0\n", true).fatal).toContain("ahwp 2.6.0");
     expect(engineGate("ahwp 2.7.0\n", true).fatal).toBeNull();
+  });
+
+  it("carries a hung probe's own sentence into the gate", () => {
+    const hung = "`ahwp --version` was killed after 10000 ms without finishing";
+    expect(engineReport(() => { throw Object.assign(new Error(hung), { code: "ETIMEDOUT" }); })).toBe(hung);
+    const required = engineGate(hung, true);
+    expect(required.skip).toContain(hung);
+    expect(required.fatal).toContain(hung);
   });
 
   it("skips with the probe's own line when the engine is optional", () => {
