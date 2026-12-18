@@ -1,0 +1,51 @@
+{
+  "schema_version": "1.0",
+  "contract": "hwp-render-report-v1",
+  "input": {
+    "format": "hwpx",
+    "bytes": 5983,
+    "sha256": "47a63569c7b2c40b8d2a5be20fe752f030c46245361075dc98bd610234a8e8c9"
+  },
+  "format": "png",
+  "dpi": 96.0,
+  "total_pages": 1,
+  "selected_pages": [
+    1
+  ],
+  "font_coverage": {
+    "matched": 0,
+    "substituted": 1,
+    "missing": 0,
+    "subset_fallback": 0,
+    "substitution_free": false
+  },
+  "font_resolution_complete": true,
+  "fonts": [
+    {
+      "requested_sha256": "ef76cfbdcdcd4ae7009cbc8bc4865eca30eb3a49ce62f02f2260f944679714aa",
+      "requested_bold": false,
+      "resolved_family_sha256": "d3e629ccef103d3260ccbe99949dd03b436b7de006fcb7b9df6f526cc130eb2c",
+      "resolved_sha256": "f7fc7fe54e30d1898a127e17c4debcdd6108a1f06775e983a57883f06a0ff692",
+      "resolved_face_index": 0,
+      "outcome": "substituted"
+    }
+  ],
+  "issues": [
+    {
+      "code": "font_substituted",
+      "severity": "warning",
+      "stage": "font_resolution",
+      "count": 1,
+      "sample_sha256": [
+        "559d71d94f070b998f0004acff73cb22949f7ad28cfad197c801526cf0db312f"
+      ],
+      "samples_complete": true
+    }
+  ],
+  "info": [],
+  "issue_count": 1,
+  "info_count": 0,
+  "issue_log_complete": true,
+  "issue_sha256": "af70d523594b6744b77fce22bf4a4e1aa6611ee332b19e46813a5224d049df73",
+  "complete": true
+}

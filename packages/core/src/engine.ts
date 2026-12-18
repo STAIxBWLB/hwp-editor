@@ -12,6 +12,7 @@ import type { PaperBuildRequest, PaperBuildResult } from "./paper-build.js";
 import type { PaperAnonymizeRequest, PaperAnonymizeResult } from "./paper-anonymize.js";
 import type { ExportFormat, ExportResult } from "./export.js";
 import type { PaperFeature } from "./bibliography.js";
+import type { RenderDiagnostics } from "./render-diagnostics.js";
 
 export interface ImageAsset {
   name: string;
@@ -104,6 +105,10 @@ export interface Capabilities {
   imageAssets?: "v1";
   /** A paper build accepts the manuscript's images as uploaded PNG/JPEG assets. */
   paperImages?: "v1";
+  /** Compose accepts the spec's images as uploaded PNG/JPEG assets (ahwp 2.7.0+). */
+  composeAssets?: "v1";
+  /** `renderDiagnostics` returns the engine's render report (ahwp 2.7.0+). */
+  renderDiagnostics?: "v1";
   /** `hwp styles` + style ops + `--style-tables` are supported (hwp-cli 1.4.0+). */
   styles?: "v1";
   /** Paper inspect/build commands supported by this host. */
@@ -136,6 +141,21 @@ export interface ComposeResult {
   document: DocumentHandle;
   /** Raw compile/validation report JSON, when the engine provides one. */
   report?: unknown;
+}
+
+/**
+ * Everything a compose call needs beyond the spec itself. Omitted entirely, a
+ * call keeps the older shape: the spec is sent as-is and every local path in
+ * it is the engine's own business.
+ */
+export interface ComposeOptions {
+  /**
+   * The spec's PNG/JPEG images as uploaded bytes. When present, every image
+   * path in the spec must name exactly one of these by basename, and both
+   * sides are checked before anything is sent (`composeAssetPlacements`). An
+   * empty array is "no uploads", not "an upload with no bytes".
+   */
+  assets?: ImageAsset[];
 }
 
 /**
@@ -172,6 +192,12 @@ export interface HwpEngine {
   read(document: DocumentHandle): Promise<CatEnvelope>;
   /** Rasterize pages (`hwp render`). */
   render(document: DocumentHandle, options?: RenderOptions): Promise<PageImage[]>;
+  /**
+   * The same page images plus the engine's own render report, in the versioned
+   * `RenderDiagnostics` shape. Optional: an older host has no report to give,
+   * and `render` keeps answering without one.
+   */
+  renderDiagnostics?(document: DocumentHandle, options?: RenderOptions): Promise<RenderDiagnostics>;
   /** Apply edit ops (`hwp edit`), returning the edited document. */
   edit(
     document: DocumentHandle,
@@ -179,7 +205,7 @@ export interface HwpEngine {
     options?: EditOptions,
   ): Promise<EditResult>;
   /** Compose a document from DocumentSpec v2 (`hwp compose`). */
-  compose(spec: DocumentSpecV2, name: string): Promise<ComposeResult>;
+  compose(spec: DocumentSpecV2, name: string, options?: ComposeOptions): Promise<ComposeResult>;
   /** Structural validation (`hwp validate`). */
   validate(document: DocumentHandle): Promise<ValidationReport>;
   /** Engine capabilities, including editability of protected documents. */

@@ -28,6 +28,7 @@ import type { EditRefusalKind } from "./refusals.js";
 
 import type {
   Capabilities,
+  ComposeOptions,
   ComposeResult,
   DocumentHandle,
   EditOptions,
@@ -47,8 +48,10 @@ import type { TemplateDataV1, TemplateSpecV1 } from "./spec.js";
 import type { LintProfile } from "./templates.js";
 import { lintOptions, type VenueLint } from "./venue.js";
 import { parseEmbeddedTemplates, parseFillReport, parseLintReport, parseTemplateInputs, parseTemplateMethods, parseTemplateReport, capabilitiesObject, reportObject, reportString } from "./templates.js";
-import { MAX_PAPER_IMAGES, validateImageAssets } from "./assets.js";
+import { composeAssetPlacements, MAX_PAPER_IMAGES, requireComposeAssets, validateImageAssets } from "./assets.js";
 import { parsePaperMap, parsePaperMethods } from "./paper.js";
+import { renderDiagnosticsFrom } from "./render-diagnostics.js";
+import type { RenderDiagnostics } from "./render-diagnostics.js";
 import { PAPER_BUILD_MIN_VERSION, paperBuildVersionSupported } from "./paper-build.js";
 import { normalizePaperNames, paperAnonymizeVersionSupported, PAPER_ANONYMIZE_MIN_VERSION } from "./paper-anonymize.js";
 import type { PaperBuildRequest } from "./paper-build.js";
@@ -378,6 +381,20 @@ export function createTauriEngine(
       : {};
   }
 
+  function decodePages(pages: RenderResponse["pages"]): PageImage[] {
+    return pages.map(
+      (p): PageImage => ({
+        page: p.page,
+        width: p.width,
+        height: p.height,
+        dpi: p.dpi,
+        format: p.format,
+        ...(p.layout === undefined ? {} : { layout: parsePageLayout(p.layout) }),
+        data: base64.decode(p.dataBase64),
+      }),
+    );
+  }
+
   async function call<T>(cmd: string, args: Record<string, unknown>, insertion = false, context?: EditFailureContext): Promise<T> {
     try {
       return await invoke<T>(cmd, args);
@@ -416,7 +433,7 @@ export function createTauriEngine(
     const version = typeof raw.version === "string" ? raw.version : "";
     const methods = raw.templateMethods === undefined ? [] : parseTemplateMethods(raw.templateMethods);
     const paperMethods = raw.paperMethods === undefined ? [] : parsePaperMethods(raw.paperMethods);
-    const { formBindings, editOps, paperImages, paperFeatures: rawPaperFeatures, styles, exportFormats: rawExportFormats, ...rest } = raw as unknown as Capabilities;
+    const { formBindings, editOps, paperImages, composeAssets, renderDiagnostics, paperFeatures: rawPaperFeatures, styles, exportFormats: rawExportFormats, ...rest } = raw as unknown as Capabilities;
     delete rest.paperMethods;
     const exportFormats = supportedExportFormats(rawExportFormats, version);
     const paperFeatures = supportedPaperFeatures(rawPaperFeatures, version);
@@ -433,6 +450,8 @@ export function createTauriEngine(
           : paperAnonymizeVersionSupported(version)),
       ...(formBindings === "v1" && formBindingSupported(version) ? { formBindings: "v1" as const } : {}),
       ...(paperImages === "v1" ? { paperImages: "v1" as const } : {}),
+      ...(composeAssets === "v1" ? { composeAssets: "v1" as const } : {}),
+      ...(renderDiagnostics === "v1" ? { renderDiagnostics: "v1" as const } : {}),
       ...(paperFeatures.length > 0 ? { paperFeatures } : {}),
       ...(exportFormats.length > 0 ? { exportFormats } : {}),
       ...(editOps === "v1" ? { editOps: "v1" as const } : {}),
@@ -536,17 +555,19 @@ export function createTauriEngine(
         options,
         ...scope(),
       });
-      return res.pages.map(
-        (p): PageImage => ({
-          page: p.page,
-          width: p.width,
-          height: p.height,
-          dpi: p.dpi,
-          format: p.format,
-          ...(p.layout === undefined ? {} : { layout: parsePageLayout(p.layout) }),
-          data: base64.decode(p.dataBase64),
-        }),
-      );
+      return decodePages(res.pages);
+    },
+
+    async renderDiagnostics(document, options: RenderOptions = {}): Promise<RenderDiagnostics> {
+      // One command, one answer shape: the report is an option on the render
+      // request and a field on the render answer, so a host that has not
+      // learned it answers pages alone, which `renderDiagnosticsFrom` refuses.
+      const res = await call<RenderResponse>("hwped_render", {
+        document: ref(document),
+        options: { ...options, diagnostics: true },
+        ...scope(),
+      });
+      return renderDiagnosticsFrom(decodePages(res.pages), res.diagnostics);
     },
 
     async edit(document, ops: EditOp[], options: EditOptions = {}) {
@@ -609,8 +630,18 @@ export function createTauriEngine(
       return { name: decodeDocumentName(res.name), data: base64.decode(res.dataBase64), ...(named === undefined ? {} : { report: named }) };
     },
 
-    async compose(spec: DocumentSpecV2, name: string): Promise<ComposeResult> {
-      const res = await call<ComposeResponse>("hwped_compose", { spec, name });
+    async compose(spec: DocumentSpecV2, name: string, options: ComposeOptions = {}): Promise<ComposeResult> {
+      const assets = options.assets ?? [];
+      let args: Record<string, unknown> = { spec, name };
+      if (assets.length > 0) {
+        // The bridge has no staging rules of its own, so the pairing is
+        // checked here, exactly as the HTTP client checks it. The host then
+        // writes each asset under the path the spec names.
+        composeAssetPlacements(spec, assets);
+        requireComposeAssets(await capabilities());
+        args = { spec, name, assets: assets.map(asset => ({ name: asset.name, dataBase64: base64.encode(asset.data) })) };
+      }
+      const res = await call<ComposeResponse>("hwped_compose", args);
       return {
         document: { name: decodeDocumentName(res.name), data: base64.decode(res.dataBase64) },
         ...(res.report !== undefined ? { report: res.report } : {}),
