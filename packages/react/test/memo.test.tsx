@@ -42,6 +42,9 @@ function host() {
 }
 
 const button = (name: string) => screen.getByRole("button", { name });
+// The memo chip is the only status element this flow owns, and the paragraph hint
+// shares role="status", so the chip is selected by its class.
+const chip = () => document.querySelector<HTMLElement>(".hwped-memo-status")!;
 const pick = (part: string, table: MessageTable = en) =>
   fireEvent.change(screen.getByLabelText(table["memo.part"]), { target: { value: part } });
 const change = (field: HTMLElement, value: string) => fireEvent.change(field, { target: { value } });
@@ -138,6 +141,37 @@ describe("isolated new document flow", () => {
     fireEvent.click(screen.getByRole("button", { name: /Go to the field/ }));
     expect(document.activeElement).toBe(screen.getByLabelText(en["memo.quantity"]));
     expect(document.activeElement?.getAttribute("aria-invalid")).toBe("true");
+  });
+
+  it("returns the caret to the matching row after undoing a reorder", async () => {
+    const { engine } = host();
+    render(<HwpEditor file={null} engine={engine} />);
+    await start();
+    pick("budget");
+    change(screen.getByLabelText(en["memo.quantity"]), "55");
+    fireEvent.click(button(en["memo.down"]));
+    const moved = screen.getByLabelText(en["memo.quantity"]) as HTMLInputElement;
+    expect(moved).toHaveProperty("value", "55");
+    moved.focus();
+    moved.setSelectionRange(1, 1);
+    fireEvent.keyDown(moved, { key: "z", ctrlKey: true });
+    const restored = screen.getByLabelText(en["memo.quantity"]) as HTMLInputElement;
+    expect(restored).toHaveProperty("value", "55");
+    expect(document.activeElement).toBe(restored);
+    expect(restored.selectionStart).toBe(1);
+  });
+
+  it("returns to the part picker when the undone change removed the focused row", async () => {
+    const { engine } = host();
+    render(<HwpEditor file={null} engine={engine} />);
+    await start();
+    pick("budget");
+    fireEvent.click(screen.getByRole("button", { name: /Add row/ }));
+    const added = screen.getByLabelText(en["memo.quantity"]) as HTMLInputElement;
+    expect(added).toHaveProperty("value", "");
+    added.focus();
+    fireEvent.keyDown(added, { key: "z", ctrlKey: true });
+    expect(document.activeElement).toBe(screen.getByLabelText(en["memo.part"]));
   });
 
   it("retains row edits across reordering, palette and unsupported format changes", async () => {
@@ -258,6 +292,33 @@ describe("isolated new document flow", () => {
     fireEvent.click(button(en["memo.createExample"]));
     expect((await screen.findByRole("alert")).textContent).toContain(en["memo.hostChanged"]);
     expect(changed).not.toHaveBeenCalled();
+  });
+
+  it("names a hand-over failure as a creation failure with its own next step", async () => {
+    const { engine } = host();
+    const changed = vi.fn();
+    render(<HwpEditor file={null} engine={engine} onChange={changed} />);
+    await start();
+    await ready();
+    engine.capabilities = async () => { throw new Error("engine closed"); };
+    fireEvent.click(button(en["memo.createExample"]));
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).not.toBe(en["memo.failed"]({ message: "engine closed" }));
+    expect(alert.textContent).toBe(en["memo.createFailed"]({ message: "engine closed" }));
+    expect(chip().textContent).toBe(en["memo.failure"]);
+    expect(changed).not.toHaveBeenCalled();
+  });
+
+  it("names a preview failure as a preview failure, not a creation failure", async () => {
+    const { engine } = host();
+    render(<HwpEditor file={null} engine={engine} />);
+    await start();
+    await ready();
+    fireEvent.error(screen.getByRole("img", { name: en["page.label"]({ page: 1 }) }));
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain(en["memo.failed"]({ message: en["memo.invalidPreview"] }));
+    expect(chip().textContent).not.toBe(en["memo.failure"]);
+    expect(chip().textContent).toBe(en["memo.previewFailed"]);
   });
 
   it("refuses a broken page image and recovers with a fresh preview", async () => {
