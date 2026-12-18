@@ -93,8 +93,10 @@ export function ComposePanel(props: ComposePanelProps): JSX.Element {
    * would replace the file the host has just chosen. Disabled here, with the
    * sentence that says why; the flow's own guards still compare the captured
    * epoch, because this flag is a render hint and can lag a started load.
+   * A switch to read-only still permits browsing and downloading originals.
    */
-  const locked = !canCreate || busy || loadInFlight;
+  const browseLocked = busy || loadInFlight;
+  const locked = !canCreate || browseLocked;
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const [capabilities, setCapabilities] = useState<Capabilities | null>(null);
@@ -336,11 +338,11 @@ export function ComposePanel(props: ComposePanelProps): JSX.Element {
         <h2 className="hwped-dialog-title">{t("compose.title")}</h2>
         <div className="hwped-field">
           <button type="button" ref={designTrigger} className="hwped-btn hwped-memo-entry"
-            disabled={busy} onClick={() => setDesigned("catalog")}>
+            disabled={browseLocked} onClick={() => loadSettled() ? setDesigned("catalog") : refuseLoading()}>
             {t("catalog.entry")}
           </button>
           <button type="button" ref={memoTrigger} className="hwped-btn hwped-memo-entry"
-            disabled={locked || !!reason} onClick={() => setDesigned("memo")}>
+            disabled={locked || !!reason} onClick={() => loadSettled() ? setDesigned("memo") : refuseLoading()}>
             {t("memo.entry")}
           </button>
           {reason && <span className="hwped-hint">{reason}</span>}

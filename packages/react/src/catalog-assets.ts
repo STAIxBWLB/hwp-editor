@@ -1,10 +1,18 @@
 import {
-  base64, validateCatalog, verifyCatalogAsset, type CatalogEntry, type DocumentHandle,
+  base64, validateCatalog, verifyCatalogAsset, type CatalogEntry, type CatalogManifest, type DocumentHandle,
 } from "@hwp-editor/core";
-import manifest from "@hwp-editor/core/catalog/manifest.json";
 import { files } from "./catalog/files.js";
 
-export const catalog = validateCatalog(manifest);
+// Share the first request across editors. A failed request can be retried on reopen.
+let pending: Promise<CatalogManifest> | undefined;
+export function loadCatalog(): Promise<CatalogManifest> {
+  return pending ??= import("@hwp-editor/core/catalog/manifest.json")
+    .then(module => validateCatalog(module.default))
+    .catch(error => {
+      pending = undefined;
+      throw error;
+    });
+}
 
 export async function catalogAsset(entry: CatalogEntry, role: "sample" | "blank"): Promise<DocumentHandle> {
   const asset = entry.assets?.[role];

@@ -2,13 +2,14 @@ import { webcrypto } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { base64, type CatalogEntry, type TemplateInput } from "@hwp-editor/core";
-import { catalog, catalogAsset } from "../src/catalog-assets.js";
+import { catalogAsset, loadCatalog } from "../src/catalog-assets.js";
 import { files } from "../src/catalog/files.js";
 import { fieldInfo, fillDraft, formSupport, missingField, startDraft } from "../src/catalog-draft.js";
 import { createT, en } from "../src/messages.js";
 import { createMockEngine } from "./mock-engine.js";
 
 const t = createT("en");
+const catalog = await loadCatalog();
 const minutes = catalog.entries[0]!;
 const bytes = (entry: CatalogEntry, role: "sample" | "blank") =>
   new Uint8Array(readFileSync(new URL("../../core/" + entry.assets![role].path, import.meta.url)));

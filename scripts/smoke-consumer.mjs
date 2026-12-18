@@ -18,6 +18,7 @@
 
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { hash } from "node:crypto";
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -45,7 +46,7 @@ function assertTarballSurface(pkg, files, expected) {
 // Exercise the actual comparison, including multiplicity after normalization.
 const surfaceFixture = [
   "package/dist/chunk-AAAAAAAA.js", "package/dist/chunk-AAAAAAAA.js.map", "package/dist/index.js",
-  "package/dist/minutes-blank-AAAAAAAA.cjs", "package/dist/plan-1-AAAAAAAA.cjs.map",
+  "package/dist/minutes-blank-AAAAAAAA.cjs", "package/dist/plan-2-AAAAAAAA.cjs.map",
 ];
 const renamedFixture = surfaceFixture.map((file) => file.replace("AAAAAAAA", "B1234567"));
 assert.doesNotThrow(() => assertTarballSurface("self-check", renamedFixture.toReversed(), surfaceFixture));
@@ -55,7 +56,7 @@ for (const changed of [
   [...renamedFixture, renamedFixture[0]],
   renamedFixture.map((file) => file.replace("index.js", "other.js")),
   renamedFixture.map((file) => file.replace("minutes-blank", "minutes-sample")),
-  renamedFixture.map((file) => file.replace("plan-1", "plan-2")),
+  renamedFixture.map((file) => file.replace("plan-2", "plan-3")),
   renamedFixture.map((file) => file.replace("B1234567", "unexpected-name")),
 ]) {
   assert.throws(() => assertTarballSurface("self-check", changed, surfaceFixture), /file surface changed/);
@@ -215,6 +216,15 @@ const ESM_SUBPATHS = [
   ["@hwp-editor/server/next", "createHwpEditorRoutes"],
 ];
 
+// Only the 11 cleared pages ship. Source page numbers are stable across omissions.
+const designedPages = [
+  "plan-2", "plan-3", "plan-4", "plan-5", "plan-6", "research-1", "research-2",
+  "memo-1", "memo-2", "guide-2", "letter-1",
+];
+const pageHashes = Object.fromEntries(designedPages.map(page => [
+  page, hash("sha256", readFileSync(join(repoRoot, "packages/react/src/catalog", page + ".jpg"))),
+]));
+
 write(
   appDir,
   "probe.mjs",
@@ -240,6 +250,8 @@ write(
     `}`,
     `console.log("  ESM resolve ok: @hwp-editor/react/style.css");`,
     ``,
+    `import assert from "node:assert/strict";`,
+    `import { hash } from "node:crypto";`,
     `import { createRequire } from "node:module";`,
     `import { fileURLToPath } from "node:url";`,
     `import { readdirSync, readFileSync } from "node:fs";`,
@@ -248,6 +260,31 @@ write(
     `const dist = new URL(".", css);`,
     `const chunks = readdirSync(dist);`,
     `const catalog = validateCatalog(require("@hwp-editor/core/catalog/manifest.json"));`,
+    `function chunk(stem, ext) {`,
+    `  const file = chunks.find(n => n.startsWith(stem + "-") && n.endsWith(ext));`,
+    `  if (!file) throw new Error("Missing " + stem + " chunk " + ext);`,
+    `  return file;`,
+    `}`,
+    `async function load(file) {`,
+    `  const url = new URL(file, dist);`,
+    `  const mod = file.endsWith(".js") ? await import(url) : require(fileURLToPath(url));`,
+    `  return mod.default;`,
+    `}`,
+    `for (const ext of [".js", ".cjs"]) {`,
+    `  const entry = readFileSync(new URL("index" + ext, dist), "utf8");`,
+    `  const manifest = chunk("manifest", ext);`,
+    `  assert(!entry.includes(catalog.contract) && entry.includes(manifest), "Expected a separate manifest for " + ext);`,
+    `  assert.deepEqual(validateCatalog(await load(manifest)), catalog);`,
+    `  for (const [page, expected] of Object.entries(${JSON.stringify(pageHashes)})) {`,
+    `    const file = chunk(page, ext);`,
+    `    const image = await load(file);`,
+    `    const prefix = "data:image/jpeg;base64,";`,
+    `    assert(image.startsWith(prefix), "Invalid JPEG in " + file);`,
+    `    assert.equal(hash("sha256", base64.decode(image.slice(prefix.length))), expected, file);`,
+    `  }`,
+    `}`,
+    `console.log("  Both module formats load the catalogue manifest and 11 designed pages");`,
+    `let originals = 0;`,
     `for (const entry of catalog.entries) {`,
     `  if (!entry.assets) continue;`,
     `  for (const role of ["blank", "sample"]) {`,
@@ -255,15 +292,14 @@ write(
     `    const original = readFileSync(require.resolve("@hwp-editor/core/" + asset.path));`,
     `    if (!await verifyCatalogAsset(asset, original)) throw new Error(asset.path);`,
     `    for (const ext of [".js", ".cjs"]) {`,
-    `      const file = chunks.find(n => n.startsWith(entry.id + "-" + role + "-") && n.endsWith(ext));`,
-    `      if (!file) throw new Error("Missing " + asset.path + " chunk " + ext);`,
-    `      const url = new URL(file, dist);`,
-    `      const mod = ext === ".js" ? await import(url) : require(fileURLToPath(url));`,
-    `      if (!original.equals(base64.decode(mod.default))) throw new Error("Wrong bytes in " + file);`,
+    `      const file = chunk(entry.id + "-" + role, ext);`,
+    `      if (!original.equals(base64.decode(await load(file)))) throw new Error("Wrong bytes in " + file);`,
     `    }`,
+    `    originals++;`,
     `  }`,
     `}`,
-    `console.log("  Installed catalogue originals match both module formats");`,
+    `assert.equal(originals, 58);`,
+    `console.log("  All 58 installed catalogue originals match both module formats");`,
   ].join("\n"),
 );
 
@@ -401,12 +437,8 @@ const fixedForms = [
   "payment", "press", "proposal", "purchase", "quarterly", "request", "response", "review",
   "specification", "travel", "tripreport", "weekly", "worknote",
 ];
-// Only the 11 cleared pages ship. Source page numbers are stable across omissions.
-const designedPages = [
-  "plan-2", "plan-3", "plan-4", "plan-5", "plan-6", "research-1", "research-2",
-  "memo-1", "memo-2", "guide-2", "letter-1",
-];
 const catalogChunks = [
+  "manifest",
   ...fixedForms.flatMap(id => [id, id + "-blank", id + "-sample"]),
   ...designedPages,
 ];
