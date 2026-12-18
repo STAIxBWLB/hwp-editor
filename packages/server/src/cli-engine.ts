@@ -1308,19 +1308,25 @@ function pageLayoutFields(layouts: Map<number, PageLayout> | undefined, page: nu
 }
 
 /**
- * The page an unnumbered render output belongs to, read from a request that
- * selected exactly one page. `N` and the equal-endpoint range `N-N` both
- * select one page and both keep the exact `-o` name, so both answer N here;
- * every other range form selects more than one page, whose outputs carry
- * their own numbers, and `all` names none in particular.
+ * The page an unnumbered render output belongs to, read from the request.
+ * 2.7.0 keeps the exact `-o` name only when the request selected one page, and
+ * `A-B` with A <= B selects `A..min(B, pageCount)`: that is one page only when
+ * `A` is its only page, and then the page is `A`. A wider range writes numbered
+ * outputs, each carrying its own page, so nothing reads this answer for them;
+ * `all` and `undefined` name no page in particular and answer null.
+ *
+ * Read from the request on purpose, never from the report: the agreement check
+ * compares the report against these numbers, so a number taken from the report
+ * would leave it checking the report against itself.
  */
-function parseSinglePage(pages: string | undefined): number | null {
+function unnumberedOutputPage(pages: string | undefined): number | null {
   if (pages === undefined) return null;
   const digits = /^(\d+)$/.exec(pages);
   if (digits !== null) return Number(digits[1]);
   const range = /^(\d+)-(\d+)$/.exec(pages);
-  // Compared as numbers, so `2-02` and `02-2` are the single page 2 too.
-  if (range !== null && Number(range[1]) === Number(range[2])) return Number(range[1]);
+  // Compared as numbers, so `7-9` on a seven-page document (clamped to 7..7)
+  // and `02-2` both answer the page they select.
+  if (range !== null && Number(range[1]) <= Number(range[2])) return Number(range[1]);
   return null;
 }
 
@@ -1592,7 +1598,7 @@ export function createCliEngine(opts: CliEngineOptions = {}): CliEngine {
           const page =
             suffix !== null
               ? Number(suffix[1])
-              : (parseSinglePage(options.pages) ?? selected?.[i] ?? i + 1);
+              : (unnumberedOutputPage(options.pages) ?? selected?.[i] ?? i + 1);
           const size =
             format === "png"
               ? pngSize(data)

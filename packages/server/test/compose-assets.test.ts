@@ -1032,17 +1032,31 @@ describe("render diagnostics consistency (fake binary)", () => {
     expect(pages.map((image) => image.page)).toEqual([2]);
   }, 20_000);
 
-  it("does not read the first page of a longer range as a single page", async () => {
-    // Control (passes before and after): it keeps the two cases above honest
-    // about their equal-endpoint form. A range with two different endpoints
-    // selects two pages, so no page of the request stands for an unnumbered
-    // file; this producer writes one anyway, which leaves the report as the
-    // only number it can carry. Reading "2-3" as page 2 would refuse a report
-    // naming the page this file is, so only "N-N" may answer from the request.
+  it("reads the start of a range the engine clamps to one page, and refuses a report naming another page", async () => {
+    // 2.7.0 clamps a range end to the document's page count, so "2-9" on a
+    // two-page document selects page 2 alone and keeps the exact -o name, just
+    // as "2" and "2-2" do. A report taken as that page's number would agree
+    // with itself; the report below names page 3, which this render did not
+    // return.
     const bin = renderBin({
       png: { files: ["page.png"], report: { ...REPORT, selected_pages: [3], total_pages: 3 } },
     });
-    const diagnostics = await createCliEngine({ bin }).renderDiagnostics(DOC, { format: "png", pages: "2-3" });
-    expect(diagnostics.pages.map((image) => image.page)).toEqual([3]);
+    await expect(createCliEngine({ bin }).renderDiagnostics(DOC, { format: "png", pages: "2-9" }))
+      .rejects.toMatchObject({
+        reason: "failed",
+        message: expect.stringMatching(/names page 3, which the host returned no image for; .*render-report-v1/),
+      });
+  }, 20_000);
+
+  it("keeps the start of a clamped range through a retry that wrote no report", async () => {
+    // Same request with the PNG attempt writing no report: nothing but the
+    // request says which page `page.png` is, and the page index would turn a
+    // request for page 2 into page 1.
+    const bin = renderBin({
+      svg: { files: ["page.svg"], report: REPORT, svg: "<svg></svg>" },
+      png: { files: ["page.png"], report: null },
+    });
+    const pages = await createCliEngine({ bin }).render(DOC, { pages: "2-9" });
+    expect(pages.map((image) => image.page)).toEqual([2]);
   }, 20_000);
 });
