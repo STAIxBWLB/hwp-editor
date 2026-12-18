@@ -233,13 +233,14 @@ describe("compose asset pairing", () => {
     expect(composeAssetPlacements(specWith(`${"가".repeat(85)}/photo.png`), [upload("photo.png")])).toHaveLength(1);
   });
 
-  it("refuses a component NTFS would accept, which is why the asset-path schema states the byte bound", () => {
+  it("refuses a component NTFS would accept, which is why the code's own per-component bound is narrower", () => {
     // 86 Korean characters are 86 UTF-16 code units and 258 UTF-8 bytes: a
     // valid name on NTFS, exFAT and FAT32, which count 255 characters, and
     // over this bound. The narrowing is deliberate rather than a prediction of
     // one filesystem's refusal, because a spec carries no host: what is
     // accepted here has to stage on every supported one. Pinned here so the
-    // schema's per-component sentence has a case behind it; the bound itself
+    // bound the doc comments of `composeAssetPlacements` and
+    // `MAX_ASSET_COMPONENT_BYTES` state has a case behind it; the bound itself
     // is already red-first covered by the case above.
     const korean = `${"가".repeat(86)}/photo.png`;
     expect(korean.split("/")[0]).toHaveLength(86);

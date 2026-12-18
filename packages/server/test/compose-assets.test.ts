@@ -996,4 +996,53 @@ describe("render diagnostics consistency (fake binary)", () => {
         message: expect.stringContaining("wrote no readable render report"),
       });
   }, 20_000);
+
+  it("reads an equal-endpoint range as the one page it selects, so a report naming another page is refused", async () => {
+    // `pages: "2-2"` selects one page, and 2.7.0 writes the unnumbered output
+    // for it exactly as it does for "2". Taken from the report, that number
+    // agreed with the report by construction; the request's page is the
+    // independent number, so the report below names a page this render did
+    // not return.
+    const bin = renderBin({
+      png: { files: ["page.png"], report: { ...REPORT, selected_pages: [3], total_pages: 3 } },
+    });
+    await expect(createCliEngine({ bin }).renderDiagnostics(DOC, { format: "png", pages: "2-2" }))
+      .rejects.toMatchObject({
+        reason: "failed",
+        message: expect.stringMatching(/names page 3, which the host returned no image for; .*render-report-v1/),
+      });
+    // The endpoints compare as numbers, so a zero-padded request is the same
+    // single page; compared as text it would fall back to the report.
+    await expect(createCliEngine({ bin }).renderDiagnostics(DOC, { format: "png", pages: "02-2" }))
+      .rejects.toMatchObject({
+        reason: "failed",
+        message: expect.stringMatching(/names page 3, which the host returned no image for; .*render-report-v1/),
+      });
+  }, 20_000);
+
+  it("keeps the requested page through a retry that wrote no report", async () => {
+    // Nothing but the request says which page `page.png` is once the PNG
+    // attempt writes no report: the number cannot fall back to the page index
+    // without turning a request for page 2 into page 1.
+    const bin = renderBin({
+      svg: { files: ["page.svg"], report: REPORT, svg: "<svg></svg>" },
+      png: { files: ["page.png"], report: null },
+    });
+    const pages = await createCliEngine({ bin }).render(DOC, { pages: "2-2" });
+    expect(pages.map((image) => image.page)).toEqual([2]);
+  }, 20_000);
+
+  it("does not read the first page of a longer range as a single page", async () => {
+    // Control (passes before and after): it keeps the two cases above honest
+    // about their equal-endpoint form. A range with two different endpoints
+    // selects two pages, so no page of the request stands for an unnumbered
+    // file; this producer writes one anyway, which leaves the report as the
+    // only number it can carry. Reading "2-3" as page 2 would refuse a report
+    // naming the page this file is, so only "N-N" may answer from the request.
+    const bin = renderBin({
+      png: { files: ["page.png"], report: { ...REPORT, selected_pages: [3], total_pages: 3 } },
+    });
+    const diagnostics = await createCliEngine({ bin }).renderDiagnostics(DOC, { format: "png", pages: "2-3" });
+    expect(diagnostics.pages.map((image) => image.page)).toEqual([3]);
+  }, 20_000);
 });

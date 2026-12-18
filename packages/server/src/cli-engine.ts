@@ -1307,8 +1307,20 @@ function pageLayoutFields(layouts: Map<number, PageLayout> | undefined, page: nu
   return { layout };
 }
 
+/**
+ * The page an unnumbered render output belongs to, read from a request that
+ * selected exactly one page. `N` and the equal-endpoint range `N-N` both
+ * select one page and both keep the exact `-o` name, so both answer N here;
+ * every other range form selects more than one page, whose outputs carry
+ * their own numbers, and `all` names none in particular.
+ */
 function parseSinglePage(pages: string | undefined): number | null {
-  if (pages !== undefined && /^\d+$/.test(pages)) return Number(pages);
+  if (pages === undefined) return null;
+  const digits = /^(\d+)$/.exec(pages);
+  if (digits !== null) return Number(digits[1]);
+  const range = /^(\d+)-(\d+)$/.exec(pages);
+  // Compared as numbers, so `2-02` and `02-2` are the single page 2 too.
+  if (range !== null && Number(range[1]) === Number(range[2])) return Number(range[1]);
   return null;
 }
 
