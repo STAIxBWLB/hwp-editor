@@ -1,15 +1,17 @@
 import { createHash, webcrypto } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { createRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { base64, type Capabilities, type DocumentHandle, type RenderDiagnostics } from "@hwp-editor/core";
+import { base64, type Capabilities, type CatalogManifest, type DocumentHandle, type RenderDiagnostics } from "@hwp-editor/core";
 import { HwpEditor, type HwpEditorHandle } from "../src/HwpEditor.js";
-import { catalog, previewPage, previewPages } from "../src/catalog-assets.js";
+import { previewPage, previewPages } from "../src/catalog-assets.js";
 import { files } from "../src/catalog/files.js";
 import { en, ko } from "../src/messages.js";
 import { createMockEngine, makePage } from "./mock-engine.js";
 
+const catalog: CatalogManifest = createRequire(import.meta.url)("@hwp-editor/core/catalog/manifest.json");
 const minutes = catalog.entries[0]!;
 const blank = minutes.assets!.blank;
 const template = new Uint8Array(readFileSync(new URL("../../core/" + blank.path, import.meta.url)));
@@ -65,6 +67,125 @@ const practice = async () => {
   return trigger;
 };
 const ready = () => screen.findByText(en["memo.ready"], {}, { timeout: 2500 });
+
+describe("opening the catalogue", () => {
+  it("loads and validates once on first browse, independently of package import and direct memo", async () => {
+    vi.resetModules();
+    const core = await import("@hwp-editor/core");
+    const validate = vi.fn(core.validateCatalog);
+    let delay: Promise<void> | undefined;
+    const load = vi.fn(async () => { await delay; return { default: catalog }; });
+    vi.doMock("@hwp-editor/core", () => ({ ...core, validateCatalog: validate }));
+    vi.doMock("@hwp-editor/core/catalog/manifest.json", load);
+    try {
+      const { HwpEditor: Editor } = await import("../src/index.js");
+      expect(load).not.toHaveBeenCalled();
+      expect(validate).not.toHaveBeenCalled();
+      render(<Editor engine={host().engine} file={null} />);
+      fireEvent.click(button(en["toolbar.newDocument"]));
+      await waitFor(() => expect(button(en["memo.entry"])).toHaveProperty("disabled", false));
+      fireEvent.click(button(en["memo.entry"]));
+      fireEvent.click(button(en["memo.blank"]));
+      const title = screen.getByRole("textbox", { name: en["memo.title"] });
+      fireEvent.change(title, { target: { value: "첫 보고서" } });
+      expect(load).not.toHaveBeenCalled();
+      let release!: () => void;
+      delay = new Promise(resolve => { release = resolve; });
+      fireEvent.click(button(en["catalog.choose"]));
+      await waitFor(() => expect(load).toHaveBeenCalledTimes(1));
+      fireEvent.keyDown(button(en["catalog.close"]), { key: "Escape" });
+      await act(async () => { release(); await delay; });
+      expect(screen.queryByRole("searchbox")).toBeNull();
+      expect(screen.getByRole("textbox", { name: en["memo.title"] })).toBe(title);
+      fireEvent.click(button(en["catalog.choose"]));
+      await screen.findByRole("searchbox");
+      fireEvent.click(button(en["catalog.continue"]));
+      expect(screen.getByRole("textbox", { name: en["memo.title"] })).toHaveProperty("value", "첫 보고서");
+      fireEvent.click(button(en["catalog.choose"]));
+      await screen.findByRole("searchbox");
+      expect(load).toHaveBeenCalledTimes(1);
+      expect(validate).toHaveBeenCalledExactlyOnceWith(catalog);
+    } finally {
+      vi.doUnmock("@hwp-editor/core/catalog/manifest.json");
+      vi.doUnmock("@hwp-editor/core");
+      vi.resetModules();
+    }
+  });
+
+  it.each(["missing", "invalid"])("shows a dismissible picker error when the manifest is %s", async failure => {
+    vi.resetModules();
+    vi.doMock("@hwp-editor/core/catalog/manifest.json", () => {
+      if (failure === "missing") throw new Error("Missing manifest chunk");
+      return { default: { ...catalog, entries: [] } };
+    });
+    try {
+      const entry = import("../src/index.js");
+      await expect(entry).resolves.toHaveProperty("HwpEditor");
+      const { HwpEditor: Editor } = await entry;
+      render(<Editor engine={host().engine} file={null} />);
+      fireEvent.click(button(en["toolbar.newDocument"]));
+      fireEvent.click(button(en["catalog.entry"]));
+      expect(await screen.findByRole("alert")).toHaveProperty("textContent", en["catalog.assetError"]);
+      expect(screen.queryByRole("searchbox")).toBeNull();
+      fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+      expect(document.activeElement).toBe(button(en["catalog.entry"]));
+      expect(button(en["compose.submit"])).toHaveProperty("disabled", false);
+    } finally {
+      vi.doUnmock("@hwp-editor/core/catalog/manifest.json");
+      vi.resetModules();
+    }
+  });
+
+  it.each(["entry", "minutes", "memo", "shortcut"])("blocks %s starts through a host load and recovers", async stage => {
+    const { engine } = host();
+    let release!: () => void;
+    const wait = new Promise<void>(resolve => { release = resolve; });
+    const read = engine.read;
+    engine.read = async file => { await wait; return read(file); };
+    const view = render(<HwpEditor engine={engine} file={null} />);
+    fireEvent.click(button(en["toolbar.newDocument"]));
+    await waitFor(() => expect(button(en["memo.entry"])).toHaveProperty("disabled", false));
+    if (stage === "shortcut") fireEvent.click(button(en["memo.entry"]));
+    if (stage === "minutes" || stage === "memo") {
+      fireEvent.click(button(en["catalog.entry"]));
+      await screen.findByRole("searchbox");
+      if (stage === "memo") fireEvent.click(screen.getByText("기관 보고서"));
+    }
+    view.rerender(<HwpEditor engine={engine} file={source} />);
+    try {
+      if (stage === "entry") {
+        expect(button(en["catalog.entry"])).toHaveProperty("disabled", true);
+      } else {
+        if (stage === "shortcut") expect(screen.queryByRole("button", { name: en["memo.blank"] })).toBeNull();
+        else expect(button(en["memo.blank"])).toHaveProperty("disabled", true);
+        expect(screen.queryByRole("button", { name: en["memo.practice"] })).toBeNull();
+        expect(screen.getByText(en["compose.loadingInFlight"])).toBeTruthy();
+      }
+    } finally {
+      await act(async () => { release(); await wait; });
+    }
+    await screen.findByText(source.name);
+    if (stage === "entry") fireEvent.click(button(en["catalog.entry"]));
+    fireEvent.click(await screen.findByRole("button", { name: en["memo.practice"] }));
+    expect(screen.queryByText(en["memo.sourceChanged"])).toBeNull();
+    if (stage === "minutes" || stage === "entry") await ready();
+    else expect(screen.getByRole("textbox", { name: en["memo.title"] })).toBeTruthy();
+  });
+
+  it("prioritizes permanent design limits over read-only and digest conditions", async () => {
+    const { engine } = host();
+    render(<HwpEditor engine={engine} file={null} readOnly />);
+    fireEvent.click(button(en["catalog.browse"]));
+    await screen.findByRole("searchbox");
+    for (const entry of catalog.entries.filter(e => e.variant === "designed" && e.id !== "memo")) {
+      fireEvent.click(screen.getByText(entry.name, { selector: ".hwped-picker-list strong" }));
+      expect(screen.getByText(en["catalog.unavailable"])).toBeTruthy();
+      expect(screen.queryByText(en["catalog.readOnly"])).toBeNull();
+      vi.stubGlobal("crypto", {});
+    }
+    expect(screen.queryByText(en["memo.noDigest"])).toBeNull();
+  });
+});
 
 describe("designed previews", () => {
   it("keeps 11 source pages and omits the eight with uncleared illustrations", async () => {
@@ -175,6 +296,9 @@ describe("catalogue isolation", () => {
       expect(screen.getByText(en["catalog.applying"])).toBeTruthy();
       expect(screen.queryByText(en["catalog.readOnly"])).toBeNull();
       expect(button(en["memo.blank"])).toHaveProperty("disabled", true);
+      fireEvent.click(screen.getByText("사업 계획서"));
+      expect(screen.getByText(en["catalog.unavailable"])).toBeTruthy();
+      expect(screen.queryByText(en["catalog.applying"])).toBeNull();
     } finally {
       await act(async () => { release({ ...source, data: new Uint8Array([8]) }); await applying; });
     }
@@ -186,7 +310,7 @@ describe("catalogue isolation", () => {
     await screen.findByLabelText(en["validation.aria"]);
     const browse = button(en["catalog.browse"]);
     fireEvent.click(browse);
-    expect(screen.getByText(en["catalog.readOnly"])).toBeTruthy();
+    expect(await screen.findByText(en["catalog.readOnly"])).toBeTruthy();
     expect(button(en["catalog.sample"])).toHaveProperty("disabled", false);
     expect(button(en["catalog.blank"])).toHaveProperty("disabled", false);
     expect(button(en["memo.blank"])).toHaveProperty("disabled", true);
@@ -202,7 +326,7 @@ describe("catalogue isolation", () => {
     render(<HwpEditor engine={engine} file={null} />);
     fireEvent.click(button(en["toolbar.newDocument"]));
     fireEvent.click(button(en["catalog.entry"]));
-    expect(screen.getByText(en["memo.noDigest"])).toBeTruthy();
+    expect(await screen.findByText(en["memo.noDigest"])).toBeTruthy();
     expect(button(en["catalog.blank"])).toHaveProperty("disabled", true);
     expect(button(en["catalog.sample"])).toHaveProperty("disabled", true);
     expect(button(en["memo.blank"])).toHaveProperty("disabled", true);
@@ -215,7 +339,7 @@ describe("catalogue isolation", () => {
     fireEvent.click(button(ko["toolbar.newDocument"]));
     const trigger = button(ko["catalog.entry"]);
     fireEvent.click(trigger);
-    const search = screen.getByRole("searchbox");
+    const search = await screen.findByRole("searchbox");
     expect(document.activeElement).toBe(search);
     expect(button(ko["catalog.blank"])).toHaveProperty("disabled", false);
     expect(button(ko["memo.blank"])).toHaveProperty("disabled", true);

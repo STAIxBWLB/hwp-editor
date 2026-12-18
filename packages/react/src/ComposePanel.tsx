@@ -336,11 +336,11 @@ export function ComposePanel(props: ComposePanelProps): JSX.Element {
         <h2 className="hwped-dialog-title">{t("compose.title")}</h2>
         <div className="hwped-field">
           <button type="button" ref={designTrigger} className="hwped-btn hwped-memo-entry"
-            disabled={busy} onClick={() => setDesigned("catalog")}>
+            disabled={locked} onClick={() => loadSettled() ? setDesigned("catalog") : refuseLoading()}>
             {t("catalog.entry")}
           </button>
           <button type="button" ref={memoTrigger} className="hwped-btn hwped-memo-entry"
-            disabled={locked || !!reason} onClick={() => setDesigned("memo")}>
+            disabled={locked || !!reason} onClick={() => loadSettled() ? setDesigned("memo") : refuseLoading()}>
             {t("memo.entry")}
           </button>
           {reason && <span className="hwped-hint">{reason}</span>}

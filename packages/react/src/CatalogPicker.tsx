@@ -1,8 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState, type JSX, type KeyboardEvent } from "react";
 import {
-  catalogOrder, searchCatalog, type Capabilities, type CatalogEntry, type DocumentHandle,
+  catalogOrder, searchCatalog, type Capabilities, type CatalogEntry, type CatalogManifest, type DocumentHandle,
 } from "@hwp-editor/core";
-import { catalog, catalogAsset, downloadOriginal, previewPage, previewPages } from "./catalog-assets.js";
+import { catalogAsset, downloadOriginal, loadCatalog, previewPage, previewPages } from "./catalog-assets.js";
 import { formSupport, sessionKey } from "./catalog-draft.js";
 import { useHwpEditorContext } from "./context.js";
 import { memoSupport } from "./memo-preview.js";
@@ -17,8 +17,13 @@ export interface CatalogProps {
 }
 
 interface Session {
-  entry: CatalogEntry;
+  // The memo shortcut can start a draft before the first catalogue request.
+  entry: CatalogEntry | "memo";
   example: boolean;
+}
+
+function findSession(sessions: Session[], entry: CatalogEntry) {
+  return sessions.find(s => s.entry === "memo" ? entry.id === "memo" : sessionKey(s.entry) === sessionKey(entry));
 }
 
 interface CatalogPickerProps extends CatalogProps {
@@ -29,48 +34,85 @@ interface CatalogPickerProps extends CatalogProps {
 // A session stays mounted only for the lifetime of this new-document dialog.
 // Pause hidden sessions, including handover, before showing another kind.
 export function CatalogPicker(props: CatalogPickerProps): JSX.Element {
+  const { t, state, loadInFlight, loadSettled } = useHwpEditorContext();
   const [sessions, setSessions] = useState<Session[]>([]);
-  const [active, setActive] = useState<CatalogEntry | null>(null);
+  const [active, setActive] = useState<Session>();
   const [browsing, browse] = useState(!props.directMemo);
-  const choose = () => browse(true);
-  const open = (entry: CatalogEntry, example: boolean) => {
-    if (!sessions.some(s => sessionKey(s.entry) === sessionKey(entry))) {
-      setSessions(old => [...old, { entry, example }]);
-    }
-    setActive(entry);
+  const [catalog, setCatalog] = useState<CatalogManifest>();
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (!browsing || catalog) return;
+    let live = true;
+    void loadCatalog().then(
+      result => { if (live) setCatalog(result); },
+      () => { if (live) setFailed(true); },
+    );
+    return () => { live = false; };
+  }, [browsing, catalog]);
+  const choose = () => { setFailed(false); browse(true); };
+  const close = () => active ? browse(false) : props.onBack();
+  const blocked = loadInFlight ? t("compose.loadingInFlight") :
+    state.status === "applying" ? t("catalog.applying") : !props.canCreate ? t("catalog.readOnly") : "";
+  const open = (entry: Session["entry"], example: boolean) => {
+    // A host load can start before the render that disables these buttons.
+    if (blocked || !loadSettled()) return;
+    const existing = entry === "memo" ? undefined : findSession(sessions, entry);
+    const next = existing ?? { entry, example };
+    if (!existing) setSessions(old => [...old, next]);
+    setActive(next);
     browse(false);
   };
-  const memo = catalog.entries.find(e => e.id === "memo")!;
   return <>
-    {props.directMemo && !active && !browsing &&
-      <MemoEditor {...props} onStart={example => open(memo, example)} />}
-    {sessions.map(({ entry, example }) => {
-      const paused = browsing || entry !== active;
+    {props.directMemo && !active && !browsing && (blocked ?
+      <PickerNotice message={blocked} close={close} /> :
+      <MemoEditor {...props} onStart={example => open("memo", example)} />)}
+    {sessions.map(session => {
+      const { entry, example } = session;
+      const paused = browsing || session !== active;
       const shared = { ...props, paused, example, onChoose: choose };
-      return <div key={sessionKey(entry)} hidden={paused} className="hwped-catalog-session">
-        {entry.id === "memo" ? <MemoEditor {...shared} directMemo={props.directMemo && sessions.length === 1} /> :
+      return <div key={entry === "memo" ? entry : sessionKey(entry)} hidden={paused} className="hwped-catalog-session">
+        {entry === "memo" || entry.id === "memo" ? <MemoEditor {...shared} directMemo={props.directMemo && sessions.length === 1} /> :
           <CatalogEditor {...shared} entry={entry} />}
       </div>;
     })}
-    {browsing && <Picker capabilities={props.capabilities} canCreate={props.canCreate} sessions={sessions} active={active}
-      onSelect={open} close={() => active ? browse(false) : props.onBack()} />}
+    {browsing && (catalog ?
+      <Picker catalog={catalog} capabilities={props.capabilities} blocked={blocked} sessions={sessions}
+        activeId={active?.entry === "memo" ? "memo" : active?.entry.id} onSelect={open} close={close} /> :
+      <PickerNotice message={t(failed ? "catalog.assetError" : "catalog.loading")} failed={failed} close={close} />)}
   </>;
 }
 
+function PickerNotice({ message, failed, close }: { message: string; failed?: boolean; close: () => void }) {
+  const { t } = useHwpEditorContext();
+  return <div className="hwped-overlay">
+    <section role="dialog" aria-modal="true" aria-label={t("catalog.picker")} className="hwped-dialog"
+      onKeyDown={event => {
+        event.stopPropagation();
+        if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+        trap(event);
+        if (event.key === "Escape") { event.preventDefault(); close(); }
+      }}>
+      <p role={failed ? "alert" : "status"}>{message}</p>
+      <button type="button" className="hwped-btn" autoFocus onClick={close}>{t("catalog.close")}</button>
+    </section>
+  </div>;
+}
+
 interface PickerProps {
-  canCreate: boolean;
-  active: CatalogEntry | null;
+  catalog: CatalogManifest;
+  blocked: string;
+  activeId: string | undefined;
   capabilities: Capabilities | null;
   sessions: Session[];
   close: () => void;
   onSelect: (entry: CatalogEntry, example: boolean) => void;
 }
 
-function Picker({ active, capabilities, canCreate, sessions, close, onSelect }: PickerProps) {
-  const { engine, state, t } = useHwpEditorContext();
+function Picker({ catalog, activeId, capabilities, blocked, sessions, close, onSelect }: PickerProps) {
+  const { engine, t } = useHwpEditorContext();
   const [group, setGroup] = useState<string>();
   const [query, setQuery] = useState("");
-  const [id, setId] = useState(active?.id);
+  const [id, setId] = useState(activeId);
   const [large, enlarge] = useState(false);
   const search = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -78,12 +120,12 @@ function Picker({ active, capabilities, canCreate, sessions, close, onSelect }: 
   const entries = group ? catalogOrder(catalog, group) : searchCatalog(catalog, query);
   const selected = entries.find(e => e.id === id) ?? entries[0];
   const groups = new Map(catalog.groups.map(g => [g.id, g.name]));
-  const resume = sessions.find(s => selected && sessionKey(s.entry) === sessionKey(selected));
+  const resume = selected && findSession(sessions, selected);
   const canVerify = !!globalThis.crypto?.subtle;
-  const reason = !selected ? "" : !canVerify ? t("memo.noDigest") :
-    state.status === "applying" ? t("catalog.applying") : !canCreate ? t("catalog.readOnly") :
-    selected.id === "memo" ? memoSupport(engine, capabilities, t) :
-    selected.variant === "designed" ? t("catalog.unavailable") : formSupport(engine, capabilities, t);
+  const reason = !selected ? "" :
+    selected.variant === "designed" && selected.id !== "memo" ? t("catalog.unavailable") :
+    !canVerify ? t("memo.noDigest") : blocked ||
+    (selected.id === "memo" ? memoSupport(engine, capabilities, t) : formSupport(engine, capabilities, t));
 
   useLayoutEffect(() => { search.current?.focus(); }, []);
   useLayoutEffect(() => { enlarge(false); }, [selected?.id]);
@@ -135,7 +177,7 @@ function Picker({ active, capabilities, canCreate, sessions, close, onSelect }: 
               aria-pressed={entry === selected} onClick={() => setId(entry.id)}>
               <span>{String(entry.rank).padStart(2, "0")}</span>
               <span><strong>{entry.name}</strong><small>{groups.get(entry.groupId)}</small></span>
-              {sessions.some(s => s.entry === entry) && <small>{t("catalog.continue")}</small>}
+              {findSession(sessions, entry) && <small>{t("catalog.continue")}</small>}
             </button>)}
           </div>
           {!selected && <><span>{t("catalog.none")}</span><button className="hwped-btn" type="button"
