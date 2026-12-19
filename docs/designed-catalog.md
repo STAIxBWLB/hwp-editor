@@ -209,12 +209,15 @@ page. Reopening left the file hash unchanged.
 The 29 samples went through the same cycle in the same environment.
 Each sample copy matched its manifest hash before the application opened
 it. The text `한글 확인 2026-12-19` was typed at the caret in one cell of
-the first table, next to the cell's existing text. Often that cell was a
-header cell. An attempt in which the text landed outside a table was
-discarded, and the form was repeated from a fresh copy. On readback
-with released `ahwp` 2.7.0, every saved copy passed validation with no
-errors or warnings. Exactly one cell differed from the original. It held
-the original text and the entered text once, and nothing else changed.
+the first table. In 26 samples that cell already held text, often a
+header label, and the entered text went beside it. In `approval`,
+`change` and `travel` the edited cell A2 was empty. An attempt in which
+the text landed outside a table was discarded, and the form was repeated
+from a fresh copy. On readback with released `ahwp` 2.7.0, every saved
+copy passed validation with no errors or warnings. Exactly one cell
+differed from the original. It held the entered text once. In the 26
+populated cells the earlier text was kept unchanged beside it, and no
+other cell or line changed.
 A new process opened each saved copy. A screenshot of every reopened
 document showed the entered text in that cell, and the status bar
 reported the cell address and one page. Reopening left the file hash
@@ -264,9 +267,14 @@ These limits apply:
   so there was no designed file to open. The memo files are covered in
   [the memo document](designed-memo.md).
 - **Desktop host**. The packaged desktop application was not run. The
-  installed desktop host bundles an earlier editor release, and no
-  release yet contains this catalogue, so a packaged check needs a
-  release first.
+  installed desktop host bundles editor packages 1.5.0, and no released
+  editor version contains this catalogue. A local host build could take
+  packed editor packages before a release. Editing a catalogue form still
+  needs host support that the desktop host lacks today. Its bridge
+  registers no slot, fill or lint command. Its capability report carries
+  no template methods or render diagnostics, and the catalogue refuses to
+  edit without them. A packaged check therefore needs that host support
+  and a host build with these packages.
 - **Saved copies**. Hangul writes the author's name into each saved file,
   so the saved copies and screenshots stay out of the repository. The
   hashes above identify the copies from this run only, because they
