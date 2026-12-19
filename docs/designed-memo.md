@@ -4,7 +4,9 @@ Part of #244, P0-d. Checked on 2026-12-18 with the editor at
 `85455469285355528929ade30c49254a892965ae` and released `ahwp` 2.7.0.
 The synthetic Jeju classroom memo writes two HWPX pages with native text,
 plain tables and numbered section strips. Direct HWP stays disabled.
-Hangul application checks and visual equivalence remain open.
+Hangul opened, edited, saved and reopened all four files on 2026-12-19,
+and Save As passed once. A packaged desktop host, an OS input method and
+visual equivalence remain open.
 
 ## File evidence
 
@@ -86,13 +88,54 @@ the earlier applied edit restored the source hash. The [React tests](../packages
 also cover a pending host check, replacement during a read, same-name
 file replacement and rejection of a mismatched report.
 
+## Hangul application
+
+Checked on 2026-12-19 with Hancom Office HWP 12.30.0 on macOS 27.2.1
+arm64, driven through the accessibility interface. Each run opened a
+scratch copy of an input file listed above, edited it and saved it with
+Command-S. The saved file passed `ahwp validate` with no errors or
+warnings. Hangul then closed and reopened the saved file, and its hash
+stayed the same. Saved copies carry the application's author metadata,
+so only their hashes are kept here.
+
+- In each memo a marker was inserted before 담당 in the first cell of
+  the approval table, and a second marker was appended to the closing
+  source line. Readback differed from the input only by those two
+  insertions. After reopening, Hangul showed two pages, both markers and
+  the unchanged quantities 60, 55 and 0.
+- In the chart's data editor, 인쇄 changed from 300 to 500.
+  `Chart/chart1.xml` then held 500 with the other values unchanged, and
+  Hangul added `BinData/ole1.ole`. After reopening, the bar stood at 500
+  on one page.
+
+| Input | Saved SHA-256 | Pages |
+| --- | --- | ---: |
+| Navy, 60 | `bfb4e63ef22705ca7a3df2ee018b977dd54ac4359bd22a14414abf076f889192` | 2 |
+| Teal, 55 | `e97becb62a84371742c7c7ae0027cf8de85f1088ce8c3f93926b7452082238f4` | 2 |
+| Navy, 0 | `ef673978689a98006b479b0427f6d7380cea9093fade11f4d952caf50110100e` | 2 |
+| Separate bar chart | `6b80265e31d949a751ff65d6e54d5e623a14678525ebe629398df9acee388c18` | 1 |
+
+At 96 dpi, using the 함초롬 faces bundled with the application, inputs
+and saved copies had the same page counts, no issues and complete font
+resolution. The saved memos also requested one more regular face. It
+resolved to the application's `malgun.ttf` (SHA-256
+`6706a05313c7fafb3fd8fda9538c9ecabac7cede30076b3ea85be7716f356702`).
+The renders were not compared pixel by pixel. Wrapping and object
+placement were checked by eye on the reopened screens only.
+
+Save As was run once, on an unedited copy of the navy 60 memo, into the
+same folder under a new name. The input hash stayed the same. The new
+file passed validation and read back the same text as the input.
+Hangul reopened it as a two-page document with hash
+`f6b59e5a12577793a57e7bc5e241a0f80ec0f18edf91c69c8124289fcba4dcd5`.
+At 96 dpi it rendered two pages with no issues.
+
 ## Remaining evidence and findings
 
-- **Hangul application**. Open, edit, save and reopen are unverified for
-  all four files. Record the application version, OS, fonts and input
-  hash for each. Edit text and a table cell in each memo and a data
-  value in the chart. Save a copy, reopen it and record the output hash,
-  editability, page count and any changes to wrapping or object placement.
+- **Input method**. The Hangul markers came from synthetic accessibility
+  text input, not from an OS input method.
+- **Desktop host**. The packaged desktop application was not run. Its
+  installed build bundles editor packages 1.5.0.
 
 ## Reproduce
 
