@@ -114,13 +114,42 @@ single pages with two substituted faces each on Linux. With matching fonts
 on macOS, the purchase practice copy rendered on one page with two matched
 faces and no issues. Its SHA-256 was
 `15945b87c895c263af8c6bbe39da85a57c13a427375b10454a881e4b9d125967`.
-The full matching-font run remains outstanding.
+
+### Matching-font run
+
+The full matching-font run covered 87 files on macOS with released `ahwp`
+2.7.0: the 29 samples, the 29 blanks, and a practice copy of each blank.
+Each practice copy was made the way the product makes it, with
+`ahwp fill --forms` and the practice values. All 485 values were replaced
+once. The purchase practice copy again had the SHA-256 above. The run
+passed two font folders to `ahwp render --font-dir`: the TrueType folder
+shipped inside Hancom Office HWP 12.30.0 and the Malgun Gothic folder
+shipped inside Microsoft Word. Every file passed validation and strict
+lint and rendered on one page. Each report listed two requested faces,
+both matched, with no substitution, missing face, subset fallback or
+issue. Every report showed font resolution as complete. The resolved
+files were these:
+
+| Face | Files | Font file SHA-256 |
+| --- | --- | --- |
+| 함초롬돋움 bold | 87 | `5b0b9fa5f3ba2f7b2e3576c6c2e2f2a7a92f68c98f8270e10791ceb363ce1e51` |
+| 함초롬바탕 | 75 | `c5d544769d832477d48b7318222b9c3c2eced25455f7ba9acb23060dcecac104` |
+| 맑은 고딕 | 12 | `6706a05313c7fafb3fd8fda9538c9ecabac7cede30076b3ea85be7716f356702` |
+
+The 맑은 고딕 rows are the three files of `dispatch`, `notice`, `request` and
+`response`. Both folders contain a `malgun.ttf`, and the reports resolved
+the copy whose hash is shown, which is the one in the Hancom folder. Two
+rendered pages, the purchase practice copy and the notice sample, were
+inspected by eye. They showed the title, tables, body text and page
+number with no missing glyphs. The font files belong to those
+applications and are not part of this repository.
 
 A packaged desktop application and a physical Korean input method remain
-unverified. Native Hangul open, cell edit, save and reopen are recorded
-below for all 29 blanks. For further application evidence, record
-the version, fonts, original hash, edited cell, saved copy hash, reopened
-value and page count separately.
+unverified; the reasons are listed under the native Hangul limits.
+Native Hangul open, cell edit, save and reopen are recorded below for
+all 29 blanks and all 29 samples. For further application evidence,
+record the version, fonts, original hash, edited cell, saved copy hash,
+reopened value and page count separately.
 
 ### Native Hangul evidence
 
@@ -177,26 +206,91 @@ page. Reopening left the file hash unchanged.
 | `weekly` | B2 | `b7b8bc98b75cf337b7464933396cd494800cb0449d1434260649b35d6df10f72` |
 | `worknote` | B2 | `aec7b00905fb0fc9dd7381acc93ea51d787de913826cd556f0bb3addee762511` |
 
+The 29 samples went through the same cycle in the same environment.
+Each sample copy matched its manifest hash before the application opened
+it. The text `한글 확인 2026-12-19` was typed at the caret in one cell of
+the first table. In 26 samples that cell already held text, often a
+header label, and the entered text went beside it. In `approval`,
+`change` and `travel` the edited cell A2 was empty. An attempt in which
+the text landed outside a table was discarded, and the form was repeated
+from a fresh copy. On readback with released `ahwp` 2.7.0, every saved
+copy passed validation with no errors or warnings. Exactly one cell
+differed from the original. It held the entered text once. In the 26
+populated cells the earlier text was kept unchanged beside it, and no
+other cell or line changed.
+A new process opened each saved copy. A screenshot of every reopened
+document showed the entered text in that cell, and the status bar
+reported the cell address and one page. Reopening left the file hash
+unchanged.
+
+| Sample | Edited cell | Saved copy SHA-256 |
+| --- | --- | --- |
+| `agenda` | A3 | `9b8f109bf9ad27a89ec1adb3f6b02874327d9de3395ab2c9a531efd31837580b` |
+| `agreement` | A2 | `b2f08d49d43e8dec6174b3a1e8045f216db9114e37649d60143324700e464dce` |
+| `approval` | A2 | `95bca831534f8f26fb9e4d3e6eb6a9a4bc7a5b897dcc2721a51185f02d494ca3` |
+| `change` | A2 | `326097238a4c49d107ca57bc29a498cd26fd9114ae733986c12ead00046c6a3a` |
+| `dispatch` | A1 | `8b6695a1172c3f2172d18bc6ea2ababe34cc3a85a8e52a76d485101a01ff8c73` |
+| `evaluation` | A1 | `edd609eb20ba163d4c98fcc6d3cd7b48b9ca450461a0d60fb693ce54462452a5` |
+| `eventplan` | A2 | `637091f15149d3ba098e48134383647a9c76bcc2d1b87bc19b9421d4b711f824` |
+| `eventreport` | A1 | `0ca1857a9b970f87199c0272ea4c04d455485a931734051579456bc150bfff36` |
+| `interim` | A1 | `ce2f779c714c606e5fd405d5cf2a6661139038f7b718f710b17a1b0b543d6bc0` |
+| `internal` | A1 | `adf66cb4ddda263c6bac518762de3188e26253eb18c87f344d2e9ca86a836efb` |
+| `labnote` | A1 | `06f9130df1c89633cf442fedf78a6b8e6467725e8ae18d1b1e2b34caa3c3ca78` |
+| `minutes` | A3 | `0b8f1889e9f031a4ab98268e067c031793b13876a32d3b1799b1412eb0ebfd2f` |
+| `monthly` | A1 | `1b17f97686f7bfda445ef249ee9d10de05783d4172acc42ac8f9b129a53c29f6` |
+| `mouproposal` | A2 | `6f9a64651bc621c781ea29254d4f9c95548cc2b93d02eeec4090c8bbe10c0a6a` |
+| `notice` | A1 | `df15023e0dfe62c8d41d29bac5a36a0316683a612c12a1ee470cda50720b95d9` |
+| `operation` | A2 | `e864f6eb32a7df489157cfd56d3f3934418187f5838e382dc9781d96346db2d6` |
+| `payment` | A1 | `f1c4d25467e54f67beeacdb3a122ca6d91f691138eafab630b2ef6d7db2c9ceb` |
+| `press` | A1 | `1ff5a51214c993e6d153692668633553b6f752e6b25dc57be1653a2b850efc45` |
+| `proposal` | A1 | `9566a9369d814b9db0ca931a0f0d0fd9e037d006b859db7ca03f57d4b273a6c7` |
+| `purchase` | A1 | `dfe8ee2ddcf60e08233267e247f3043ece35fce9a97f836fce7d959b9a38791f` |
+| `quarterly` | B1 | `3226c3d1c3b5e6e3051fc13de096d21df69b0bdb76179e43c096e94bb65b5dab` |
+| `request` | A1 | `0c2048af760353b004f565e62486d9d4f96091621a2f27040bcba766f4b6d38c` |
+| `response` | A1 | `98643538296707b372ad312863fb23d307adb43f048915f95280ed5308c572c6` |
+| `review` | A2 | `b8003a8e82073f8de3fd80f12073fd93fed5b5193762e8ba06ded172b5f43992` |
+| `specification` | A2 | `54a1c1b4d576a84bec9e44a86eac8d4b3fa45cf20af4a7908825f093648f9a62` |
+| `travel` | A2 | `0bb13352f977e7a4d0c5cfc28508481a500c269bf37e4b06ad37731a4433e053` |
+| `tripreport` | A1 | `8b774fa88696424df4a4195889b971c3934b8784d8e5ba70882f9d53de87682f` |
+| `weekly` | A1 | `980d327ad800e731912cf58052e0ba042ee012ca4f9bf716547fad56cd52942a` |
+| `worknote` | A2 | `5dbcebac93100cc048cab0f75423c9faddc9599a48fad363dfe0f814e32e9e4d` |
+
 These limits apply:
 
-- **Input**. Keyboard events and one clipboard paste (`minutes`) went to
-  a background window. No physical Korean input method took part.
+- **Input**. Keyboard events and one clipboard paste (`minutes` blank)
+  went to a background window. No physical Korean input method took
+  part. Testing one would mean switching the system input source and
+  typing at the keyboard, which needs a person at the machine.
 - **Save**. The plain save command overwrote the working copy. The Save
   As dialog was not exercised.
-- **Coverage**. The 29 samples and the designed files were not run.
+- **Coverage**. The designed entries ship preview pages and no HWPX file,
+  so there was no designed file to open. The memo files are covered in
+  [the memo document](designed-memo.md).
+- **Desktop host**. The packaged desktop application was not run. The
+  installed desktop host bundles editor packages 1.5.0, and no released
+  editor version contains this catalogue. A local host build could take
+  packed editor packages before a release. Editing a catalogue form still
+  needs host support that the desktop host lacks today. Its bridge
+  registers no slot, fill or lint command. Its capability report carries
+  no template methods or render diagnostics, and the catalogue refuses to
+  edit without them. A packaged check therefore needs that host support
+  and a host build with these packages.
 - **Saved copies**. Hangul writes the author's name into each saved file,
   so the saved copies and screenshots stay out of the repository. The
   hashes above identify the copies from this run only, because they
   depend on that metadata and on the save time.
-- **Temporary folder**. In the first 25 forms the application quit
+- **Temporary folder**. In the first 25 blanks the application quit
   normally. Each quit coincided with the removal of other programs'
   entries from the user's temporary folder. The cause was not isolated.
   Starting the application with another `TMPDIR` did not move its
-  temporary files. For the reopen of `travel` and for `tripreport`,
-  `weekly` and `worknote`, the run ended the application process directly
-  once the saved copy was confirmed on disk. A marker entry in the
-  temporary folder survived each of those eight terminations. Do not quit
-  the application normally while another job depends on that folder.
+  temporary files. For the reopen of the `travel` blank and for the
+  `tripreport`, `weekly` and `worknote` blanks, the run ended the
+  application process directly once the saved copy was confirmed on
+  disk. A marker entry in the
+  temporary folder survived each of those eight terminations. The sample
+  run ended every process the same way, and the marker survived all 81
+  terminations. Do not quit the application normally while another job
+  depends on that folder.
 
 ## Repeat the checks
 
