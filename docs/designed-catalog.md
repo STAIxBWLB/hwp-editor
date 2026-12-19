@@ -118,7 +118,7 @@ The full matching-font run remains outstanding.
 
 A packaged desktop application and a physical Korean input method remain
 unverified. Native Hangul open, cell edit, save and reopen are recorded
-below for 25 of the 29 blanks. For further application evidence, record
+below for all 29 blanks. For further application evidence, record
 the version, fonts, original hash, edited cell, saved copy hash, reopened
 value and page count separately.
 
@@ -140,10 +140,10 @@ passed validation with no errors or warnings. Exactly one cell differed
 from the original, and it held the entered text. In `payment` the text
 wrapped onto two lines inside its narrow cell.
 
-After a quit, a new application process opened each saved copy. A
-screenshot of every reopened document showed the entered text in the
-edited cell. The status bar reported that cell's address and one page.
-Reopening left the file hash unchanged.
+The application process then ended, and a new process opened each saved
+copy. A screenshot of every reopened document showed the entered text in
+the edited cell. The status bar reported that cell's address and one
+page. Reopening left the file hash unchanged.
 
 | Form | Edited cell | Saved copy SHA-256 |
 | --- | --- | --- |
@@ -172,6 +172,10 @@ Reopening left the file hash unchanged.
 | `response` | B2 | `0ea7bde8af6691989f64259744317747a346fc1a3c4ad772f36494769af9efd1` |
 | `review` | B2 | `e6f0895304090527a3639757c2486c9b613373f2b127396467b858424fa176d1` |
 | `specification` | B2 | `331d519b5586f09b8a237ea3fecf4e872b5a53c9ab5ffcff8b3032a157bfab48` |
+| `travel` | B2 | `5a33b54f02e0485a61dd5064f1ec8c2077cf59f51fe7e029df6f4c34f3380f95` |
+| `tripreport` | B2 | `20967006d3455baae69ee8a8673be077c0f97da20a605699c28015d3cb91007f` |
+| `weekly` | B2 | `b7b8bc98b75cf337b7464933396cd494800cb0449d1434260649b35d6df10f72` |
+| `worknote` | B2 | `aec7b00905fb0fc9dd7381acc93ea51d787de913826cd556f0bb3addee762511` |
 
 These limits apply:
 
@@ -179,17 +183,20 @@ These limits apply:
   a background window. No physical Korean input method took part.
 - **Save**. The plain save command overwrote the working copy. The Save
   As dialog was not exercised.
-- **Coverage**. `travel` was edited, saved and read back the same way but
-  not reopened. `tripreport`, `weekly` and `worknote` were not run. The
-  29 samples and the designed files were not run.
+- **Coverage**. The 29 samples and the designed files were not run.
 - **Saved copies**. Hangul writes the author's name into each saved file,
   so the saved copies and screenshots stay out of the repository. The
   hashes above identify the copies from this run only, because they
   depend on that metadata and on the save time.
-- **Temporary folder**. During this run, each quit of the application
-  coincided with the removal of other programs' entries from the user's
-  temporary folder. The cause was not isolated. Repeat the run only while
-  no other job depends on that folder.
+- **Temporary folder**. In the first 25 forms the application quit
+  normally. Each quit coincided with the removal of other programs'
+  entries from the user's temporary folder. The cause was not isolated.
+  Starting the application with another `TMPDIR` did not move its
+  temporary files. For the reopen of `travel` and for `tripreport`,
+  `weekly` and `worknote`, the run ended the application process directly
+  once the saved copy was confirmed on disk. A marker entry in the
+  temporary folder survived each of those eight terminations. Do not quit
+  the application normally while another job depends on that folder.
 
 ## Repeat the checks
 
