@@ -24,6 +24,14 @@ export interface DocumentColors extends DocumentPalette {
 }
 
 export type ThemeToken = keyof DocumentColors;
+
+export function themeColor(value: unknown, field: string, theme: DocumentTheme): string {
+  if (typeof value !== "string" || !value.startsWith("$") || !Object.hasOwn(theme.colors, value.slice(1))) {
+    refuse("recipe_theme", field, "unknown theme colour", "Use a palette token such as $main or $accent");
+  }
+  return theme.colors[value.slice(1) as ThemeToken];
+}
+
 export interface ThemeWarning {
   code: "low_contrast" | "missing_font";
   field: string;

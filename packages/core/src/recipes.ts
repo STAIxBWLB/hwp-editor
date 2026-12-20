@@ -47,15 +47,17 @@ function styleWarnings(
   return warnings;
 }
 
-/** The caller may supply the host's font inventory. Omission means availability is unknown. */
+/** Supply capabilities().version for gated parts. Unknown hosts get only ungated parts. */
 export function resolveRecipe(
-  input: Recipe, data: MemoData, palette: DocumentPalette, availableFonts?: readonly string[],
+  input: Recipe, data: MemoData, palette: DocumentPalette, availableFonts?: readonly string[], engineVersion?: string,
 ): ResolvedRecipe {
   const theme = deriveTheme(palette);
-  const { recipe, declarations } = readRecipe(input, theme);
+  const checked = readRecipe(input, theme, engineVersion);
+  const { recipe, declarations } = checked;
   const derived = deriveMemo(data, theme);
-  const { sections, targets, stripHeadings, objectIds, unavailable } = expand(recipe, data, derived);
-  const visuals = recipe.visuals?.map((visual, index): Visual => {
+  const { sections, targets, stripHeadings, objectIds, unavailable } = expand(checked, data, derived);
+  const visuals = recipe.visuals?.flatMap((visual, index): Visual | [] => {
+    if (checked.blocked.has(visual.target.split(":")[0]!)) return [];
     const location = targets.get(visual.target);
     if (!location) refuse("recipe_reference", `visuals[${index}].target`, "no such expanded body paragraph",
       "Choose a body paragraph id or a partId:itemId pair present after repetition");
