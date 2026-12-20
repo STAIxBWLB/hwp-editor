@@ -175,8 +175,7 @@ function cellFormat(raw: Record<string, unknown>, field: string, theme: Document
   return result;
 }
 
-// Only the legacy fields go through the component grammar. Reattach validated
-// typography to the resolved declarations after inheritance checks.
+// The component grammar checks legacy fields. Validate the additional typography here.
 function typography(style: Record<string, unknown>, field: string): Style {
   const result: Style = {};
   if (style.charWidthPercent !== undefined) {
@@ -511,7 +510,14 @@ export function readRecipe(raw: unknown, theme: DocumentTheme, engineVersion?: s
       name: raw.id, description: "Recipe", params: {}, styles, lists: raw.lists,
       blocks: references.length ? references : [{ type: "break", kind: "page" }],
     }, "recipe");
-    return documentSpecFromComponents([component]).document;
+    // Assembly compares complete styles against the official profile on every
+    // host. Only after that check may older hosts receive the legacy fields.
+    for (const [name, extra] of extras) Object.assign(component.styles![name]!, extra);
+    const document = documentSpecFromComponents([component]).document;
+    if (!supports(engineVersion, FORMATTING_MIN_VERSION)) {
+      for (const name of extras.keys()) document.styles![name] = styles[name]!;
+    }
+    return document;
   }, sources);
   const recipe = raw as unknown as Recipe;
   const blocked = new Map<string, UnavailablePart>();
@@ -522,9 +528,6 @@ export function readRecipe(raw: unknown, theme: DocumentTheme, engineVersion?: s
       if (disabled) blocked.set(part.id, disabled);
     }
   }
-  if (supports(engineVersion, FORMATTING_MIN_VERSION)) {
-    for (const [name, style] of extras) Object.assign(declarations.styles![name]!, style);
-  }
   return { recipe, declarations, formats, blocked, warnings: stripWarnings(recipe, literalHeadings) };
 }
 
@@ -533,12 +536,12 @@ function partRequirements(
   part: Exclude<RecipePart, UnavailablePart>, recipe: Recipe, styles: Record<string, Style | undefined>,
   extras: Map<string, Style>, formats: Map<object, CellDefaults>, host?: string,
 ): UnavailablePart | undefined {
-  const styled = (content: Content) => {
-    if (typeof content === "string") return false;
+  const usesTypography = (style: string | undefined) => {
     // The component resolver has already checked the inheritance graph.
-    for (let name = content.style; name; name = styles[name]?.based_on) if (extras.has(name)) return true;
+    for (let name = style; name; name = styles[name]?.based_on) if (extras.has(name)) return true;
     return false;
   };
+  const styled = (content: Content) => typeof content !== "string" && usesTypography(content.style);
   let feature: string | undefined;
   let issue: UnavailablePart["issue"] = "agent-hwp#878";
   if (part.type === "bars") feature = "table bars";
@@ -556,10 +559,12 @@ function partRequirements(
     }
   }
   if (part.type === "paragraph") {
+    // Recipe paragraphs emit a list name without a level, which selects level zero.
+    const listStyle = part.list ? recipe.lists?.[part.list]?.levels[0].style : undefined;
     if (part.keepLines !== undefined || part.keepWithNext !== undefined) {
       feature = "paragraph keeps";
       issue = "agent-hwp#884";
-    } else if (styled(part.content)) {
+    } else if (styled(part.content) || usesTypography(listStyle)) {
       feature = "style typography";
       issue = "agent-hwp#882";
     }

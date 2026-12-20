@@ -70,6 +70,7 @@ export function expand(checked: ReturnType<typeof readRecipe>, data: MemoData, m
     // Restore only recipe-specific fields after component validation and text substitution.
     const finish: ((filled: Blocks) => void)[] = [];
     let disabled: UnavailablePart | undefined;
+    let hasAvailablePart = false;
     let sequence = 0;
     function paragraph(content: Content, item?: Item, list?: string, id?: string): Paragraph {
       charge("blocks");
@@ -99,6 +100,7 @@ export function expand(checked: ReturnType<typeof readRecipe>, data: MemoData, m
         disabled ??= blocked;
         continue;
       }
+      hasAvailablePart = true;
       const at = `${field}[${index}]`;
       if (part.type === "paragraph") {
         for (const item of instances(part.repeat)) {
@@ -207,7 +209,7 @@ export function expand(checked: ReturnType<typeof readRecipe>, data: MemoData, m
         table.rows.forEach((row, i) => formatRows[i]!(row));
       });
     }
-    if (!blocks.length && disabled) refuse("recipe_version", field, disabled.reason, "Choose an available part");
+    if (!hasAvailablePart && disabled) refuse("recipe_version", field, disabled.reason.replace(/\.$/, ""), "Choose an available part");
     if (!blocks.length) refuse("recipe_data", field, "no available content in region",
       "Add an available paragraph or supply items for repetition");
     const filled: Blocks = guarded(() => substituteParams(validateComponent({

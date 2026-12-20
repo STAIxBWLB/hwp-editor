@@ -8,6 +8,7 @@ import {
 import { deriveTheme, DOCUMENT_PALETTES } from "../src/themes.js";
 import { readRecipe } from "../src/recipes/contract.js";
 import { STARTER_COMPONENTS, validateComponent } from "../src/components.js";
+import { OFFICIAL_PROFILE } from "../src/profiles.js";
 
 const { navy, teal } = DOCUMENT_PALETTES;
 const theme = deriveTheme(navy);
@@ -730,6 +731,62 @@ describe("2.8 recipe formatting", () => {
     const supported = resolveRecipe(input, sample(), navy, undefined, "2.8.0");
     expect(supported.spec.visuals?.[0]?.id).toBe("photo");
     expect(supported.objectIds).toContain("photo");
+  });
+
+  it.each(["Compact", "Child"])("gates level-zero list typography through %s", name => {
+    const input = validateRecipe({
+      ...recipe({ id: "item", type: "paragraph", list: "Points", content: "First" }),
+      styles: [style, { name: "Child", based_on: "Compact" }],
+      lists: { Points: { kind: "bullet", levels: [{ marker: "-", style: name }] } },
+    });
+    const old = resolveRecipe(input, sample(), navy, undefined, "2.7.0");
+    expect(old.unavailable).toMatchObject([{ id: "item", reason: expect.stringMatching(/item.*typography.*2[.]8[.]0/) }]);
+    expect(old.spec.document.sections[0].blocks).toHaveLength(1);
+    const supported = resolveRecipe(input, sample(), navy, undefined, "2.8.0");
+    expect(supported.unavailable).toEqual([]);
+    expect(supported.spec.document.sections[0].blocks[1]).toMatchObject({ list: { name: "Points" } });
+    expect(supported.spec.document.styles?.Compact?.char_width_percent).toBe(94);
+  });
+
+  it("does not gate a plain list item for typography on an unused level", () => {
+    const input = validateRecipe({
+      ...recipe({ id: "item", type: "paragraph", list: "Points", content: "First" }),
+      styles: [style],
+      lists: { Points: { kind: "bullet", levels: [{ marker: "-" }, { marker: "*", style: "Compact" }] } },
+    });
+    const old = resolveRecipe(input, sample(), navy, undefined, "2.7.0");
+    expect(old.unavailable).toEqual([]);
+    expect(old.spec.document.sections[0].blocks[1]).toMatchObject({ list: { name: "Points" } });
+  });
+
+  it("checks typography against official profiles before filtering for the host", () => {
+    const body = { name: "바탕글", ...OFFICIAL_PROFILE["바탕글"] };
+    const input = { ...minimal(), styles: [body] };
+    expect(validateRecipe(input).styles).toEqual([body]);
+    for (const change of [{ charWidthPercent: 90 }, { tabStops: [{ positionMm: 10 }] }]) {
+      const redefined = { ...input, styles: [{ ...body, ...change }] };
+      refuses(() => validateRecipe(redefined), "recipe_component", "styles[0]");
+      for (const version of ["2.7.0", "2.8.0"]) {
+        expect(() => readRecipe(redefined, theme, version)).toThrow(/redefines.*바탕글.*based_on 바탕글/);
+      }
+    }
+    const derived = validateRecipe({ ...input, styles: [{ name: "Custom", based_on: "바탕글", charWidthPercent: 90 }] });
+    const { spec } = resolveRecipe(derived, sample(), navy, undefined, "2.8.0");
+    expect(spec.document.styles?.Custom?.char_width_percent).toBe(90);
+    expect(spec.document.styles?.["바탕글"]).toEqual(OFFICIAL_PROFILE["바탕글"]);
+  });
+
+  it("asks for data when an available repetition is empty beside a gated part", () => {
+    const repeated = { id: "line", type: "paragraph", repeat: "tasks", content: { field: "label" } };
+    for (const parts of [[bars, repeated], [repeated, bars]]) {
+      const input = validateRecipe({ ...minimal(), sections: [{ id: "body", parts }] });
+      const run = () => resolveRecipe(input, { ...sample(), tasks: [] }, navy, undefined, "2.7.0");
+      refuses(run, "recipe_data", "sections[0].parts");
+      expect(run).toThrow(/supply items for repetition/);
+      const result = resolveRecipe(input, sample(), navy, undefined, "2.7.0");
+      expect(result.spec.document.sections[0].blocks).toHaveLength(sample().tasks.length);
+      expect(result.unavailable.map(part => part.id)).toEqual(["chart"]);
+    }
   });
 
   it("gates a single formatted part and never returns an empty region", () => {
