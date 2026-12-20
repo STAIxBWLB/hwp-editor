@@ -9,7 +9,7 @@
  */
 
 import { afterEach, describe, expect, it } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createRef } from "react";
 import type { Blocks, Component, DocumentHandle } from "@hwp-editor/core";
 import { HwpEditor } from "../src/HwpEditor.js";
@@ -55,6 +55,51 @@ function paragraphText(block: Blocks[number]): string {
 }
 
 describe("ComposePanel component assembly (AC9)", () => {
+  it("waits for the host version before sending the first spec", async () => {
+    const engine = createMockEngine();
+    let ready!: () => void;
+    const pending = new Promise<void>(resolve => { ready = resolve; });
+    engine.capabilities = async () => {
+      await pending;
+      return { version: "2.8.0", editable: true, formats: ["hwpx"] };
+    };
+    render(<HwpEditor engine={engine} file={null} />);
+    await openCompose();
+    fireEvent.click(screen.getByRole("button", { name: en["compose.submit"] }));
+    expect(engine.calls.compose).toHaveLength(0);
+    ready();
+    await waitFor(() => expect(engine.calls.compose[0]?.spec.document.styles?.heading?.spacing_before_pt).toBe(6.5));
+  });
+
+  it("keeps quick compose available in the original units if discovery fails", async () => {
+    const engine = createMockEngine();
+    engine.capabilities = async () => { throw new Error("Version unavailable"); };
+    render(<HwpEditor engine={engine} file={null} />);
+    await openCompose();
+    await screen.findByText(/Version unavailable/);
+    fireEvent.click(screen.getByRole("button", { name: en["compose.submit"] }));
+    await waitFor(() => expect(engine.calls.compose[0]?.spec.document.styles?.heading?.spacing_before_pt).toBe(13));
+  });
+
+  it.each([
+    ["2.7.0", 13, 6],
+    ["2.8.0", 6.5, 3],
+  ] as const)("sends quick compose and starter spacing for %s", async (version, quick, starter) => {
+    const engine = createMockEngine();
+    engine.capabilities = async () => ({ version, editable: true, formats: ["hwpx"] });
+    render(<HwpEditor engine={engine} file={null} />);
+    await openCompose();
+    fireEvent.change(screen.getByLabelText(en["compose.bodyLabel"]), { target: { value: "# Heading" } });
+    fireEvent.click(screen.getByRole("button", { name: en["compose.submit"] }));
+    expect(engine.calls.compose[0]!.spec.document.styles?.heading?.spacing_before_pt).toBe(quick);
+    await screen.findByRole("button", { name: "Page 1" });
+    fireEvent.click(screen.getByRole("button", { name: en["toolbar.newDocument"] }));
+    await screen.findByRole("dialog", { name: en["compose.title"] });
+    add("개조식");
+    fireEvent.click(screen.getByRole("button", { name: en["compose.submit"] }));
+    expect(engine.calls.compose[1]!.spec.document.styles?.["개요 2"]?.spacing_before_pt).toBe(starter);
+  });
+
   it("composes the list in its order, with the params the user set", async () => {
     const engine = createMockEngine();
     render(<HwpEditor engine={engine} file={null} />);

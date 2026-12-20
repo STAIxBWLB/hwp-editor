@@ -1,6 +1,6 @@
 import { useEffect, useInsertionEffect, useMemo, useRef, useState } from "react";
 import {
-  renderDiagnosticsFrom, renderDiagnosticsVersionSupported,
+  composeSpecForVersion, renderDiagnosticsFrom, renderDiagnosticsVersionSupported,
   type Capabilities, type ComposeResult, type DocumentHandle, type HwpEngine, type PageImage, type ResolvedRecipe,
 } from "@hwp-editor/core";
 import { useHwpEditorContext } from "./context.js";
@@ -94,7 +94,8 @@ interface PreviewState {
 
 export function useMemoPreview({ resolved, name, ...options }: PreviewOptions): PreviewState {
   const { engine } = useHwpEditorContext();
-  const produce = useMemo(() => resolved && (() => engine.compose(resolved.spec, name)), [engine, resolved, name]);
+  const produce = useMemo(() => resolved && (() =>
+    engine.compose(composeSpecForVersion(resolved.spec, options.version), name)), [engine, resolved, options.version, name]);
   return useDocumentPreview({ ...options, produce, expectedPages: 2, support: memoSupport });
 }
 

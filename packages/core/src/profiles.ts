@@ -14,7 +14,7 @@
  * test diffs both against `hwp new --preset <name>`, so drift fails instead
  * of producing a document that quietly differs from the engine's.
  */
-import type { Style } from "./generated/document-spec-v2.js";
+import type { DocumentSpecV2, Style } from "./generated/document-spec-v2.js";
 
 /**
  * Freeze a table and everything under it. The tables below and the starter
@@ -63,7 +63,8 @@ export const OFFICIAL_BODY_PROFILE = deepFreeze({
 /**
  * Paragraph spacing the official preset carries, from `hwp new --preset
  * official` (hwp-convert `from_markdown.rs` `default_header`, paragraph shapes
- * 0 and 1): 바탕글 has none, the six outlines have 6pt before and 3pt after.
+ * 0 and 1), expressed in pre-2.8 compose units. The six outlines request
+ * 6pt before and 3pt after, which 2.7 writes as 3pt and 1.5pt.
  * Both rows are written out because the paragraph spacing this repo leaves
  * unset is not zero: compose starts every style from its own default shape,
  * which carries 6pt after, so an unwritten 바탕글 would keep it.
@@ -154,3 +155,37 @@ export const COMPOSE_STYLE_ROWS = deepFreeze({
   heading: { sizeDeltaPt: 3, spacingBeforePt: 13, spacingAfterPt: 6 },
   title: { sizeDeltaPt: 6, spacingAfterPt: 18 },
 } as const);
+
+const COMPOSE_SPACING_MIN_VERSION = "2.8.0";
+
+function composeSpacingVersionSupported(version: string): boolean {
+  const match = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/.exec(version);
+  if (!match) return false;
+  const actual = match.slice(1).map(Number);
+  if (!actual.every(Number.isSafeInteger)) return false;
+  const required = COMPOSE_SPACING_MIN_VERSION.split(".").map(Number);
+  for (let i = 0; i < required.length; i++) {
+    const difference = actual[i]! - required[i]!;
+    if (difference !== 0) return difference > 0;
+  }
+  return true;
+}
+
+/**
+ * Apply once before sending an editor-built spec to compose. Before 2.8,
+ * ahwp wrote half the requested paragraph spacing and margins (agent-hwp#909).
+ * Page margins and caller-authored native DocumentSpecs use their own units.
+ */
+export function composeSpecForVersion(spec: DocumentSpecV2, version: string): DocumentSpecV2 {
+  if (!spec.document.styles || !composeSpacingVersionSupported(version)) return spec;
+  const styles = { ...spec.document.styles };
+  for (const [name, style] of Object.entries(styles)) {
+    if (!style) continue;
+    const scaled = { ...style };
+    for (const key of ["margin_left_mm", "margin_right_mm", "spacing_before_pt", "spacing_after_pt"] as const) {
+      if (style[key] !== undefined) scaled[key] = style[key] / 2;
+    }
+    styles[name] = scaled;
+  }
+  return { ...spec, document: { ...spec.document, styles } };
+}

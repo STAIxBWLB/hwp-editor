@@ -62,6 +62,9 @@ describe("block types at the edit and component boundaries", () => {
     expectTypeOf(tableWith(table)).toExtend<ComponentBlock>();
     expectTypeOf<ComponentBlock>().toExtend<InsertBlock>();
     expectTypeOf<InsertBlock>().toExtend<Blocks[number]>();
+    type EmptyRow = Omit<typeof table, "rows"> & { rows: [{ cells: [] }] };
+    expectTypeOf<EmptyRow>().not.toExtend<InsertBlock>();
+    expectTypeOf<EmptyRow>().not.toExtend<ComponentBlock>();
     expect(validate(tableWith(table)).blocks).toEqual([tableWith(table)]);
   });
 

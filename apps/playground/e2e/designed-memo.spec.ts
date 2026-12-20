@@ -157,13 +157,13 @@ test("selects a native budget cell, corrects an error, switches themes and cance
   await quantity.press("Control+z");
   await expect(quantity).toHaveValue("60");
   await expect(page.getByText("6,300", { exact: true })).toBeVisible();
-  await quantity.press("Control+a");
+  await quantity.press("ControlOrMeta+a");
   await quantity.press("Backspace");
   await expect(quantity).toHaveAttribute("aria-invalid", "true");
   await expect(button(page, en["memo.createExample"])).toBeDisabled();
   await quantity.press("0");
   await expect(page.getByText("1,500", { exact: true })).toBeVisible();
-  await quantity.press("Control+a");
+  await quantity.press("ControlOrMeta+a");
   await quantity.pressSequentially("55");
   await quantity.press("ArrowLeft");
   await page.setViewportSize({ width: 1040, height: 1024 });

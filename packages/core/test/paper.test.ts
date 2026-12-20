@@ -33,6 +33,21 @@ describe("paper-map-v1", () => {
     expect(parsed.number_by_section).toBe(true);
   });
 
+  it("preserves 2.8.0 native caption numbering without adding it to older maps", () => {
+    const legacy = parsePaperMap(fixture);
+    expect(legacy).not.toHaveProperty("native_caption_numbers");
+    for (const enabled of [false, true]) {
+      const map = { ...legacy, native_caption_numbers: enabled };
+      const parsed = parsePaperMap(map);
+      expect(parsed).toBe(map);
+      expect(parsed.native_caption_numbers).toBe(enabled);
+    }
+    for (const invalid of [null, 0, "false"]) {
+      expect(() => parsePaperMap({ ...legacy, native_caption_numbers: invalid }))
+        .toThrow(/native_caption_numbers/);
+    }
+  });
+
   it("validates optional paper-map-v1 fields against the 2.6.0 schema", () => {
     const map = {
       ...(fixture as Record<string, unknown>),

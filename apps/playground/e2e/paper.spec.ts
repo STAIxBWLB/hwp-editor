@@ -1,7 +1,54 @@
 import { execFileSync } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { expect, test, type Download, type Page } from "@playwright/test";
+import { paperBuildVersionSupported, sniffDocumentFormat } from "@hwp-editor/core";
 import { en } from "@hwp-editor/react";
+
+// The 2.7 builder wrote HWP bytes even when asked for HWPX. Pin the
+// expected downloads to the host version, independently of the response.
+let finalName: string;
+let reviewName: string;
+let copyName: string;
+let extension: "hwp" | "hwpx";
+test.beforeAll(async ({ request }) => {
+  const response = await request.get("/api/hwp-editor/capabilities");
+  expect(response.ok()).toBe(true);
+  const { version } = await response.json();
+  expect(paperBuildVersionSupported(version)).toBe(true);
+  extension = version.startsWith("2.7.") ? "hwp" : "hwpx";
+  finalName = `paper-template-demo-final.${extension}`;
+  reviewName = `paper-template-demo-review.${extension}`;
+  copyName = `blind-review.${extension}`;
+});
+
+async function checkPaperDownloads(page: Page) {
+  // Capture the browser's MIME type before the playground revokes each blob URL.
+  const types = await page.evaluateHandle(() => {
+    const media = new Map<string, string>();
+    const create = URL.createObjectURL.bind(URL);
+    URL.createObjectURL = object => {
+      const url = create(object);
+      if (object instanceof Blob) media.set(url, object.type);
+      return url;
+    };
+    return media;
+  });
+  return async (download: Download, name: string) => {
+    expect(download.suggestedFilename()).toBe(name);
+    const file = await download.path();
+    if (file === null) throw new Error(`No download for ${name}`);
+    const bytes = await readFile(file);
+    expect(sniffDocumentFormat(bytes), name).toBe(extension);
+    if (extension === "hwpx") {
+      const type = await types.evaluate((media, url) => media.get(url), download.url());
+      // Generic binary downloads are valid. A legacy HWP label would
+      // contradict the suggested extension and the package's mimetype.
+      expect(type, `Blob for ${name}`).toBeDefined();
+      expect(type, `MIME type for ${name}`).not.toMatch(/^[^;]*hwp\s*(?:;|$)/i);
+    }
+    return bytes;
+  };
+}
 
 test("paper inspection displays the engine map and downloads it unchanged", async ({ page }) => {
   await page.goto("/editor");
@@ -31,6 +78,7 @@ test("paper inspection displays the engine map and downloads it unchanged", asyn
 
 test("builds final and review manuscripts with the real engine", async ({ page }) => {
   await page.goto("/editor");
+  const checkDownload = await checkPaperDownloads(page);
   await page.getByLabel("fixture", { exact: true }).selectOption("paper-template-demo.hwpx");
   await expect(page.locator(".hwped-title")).toHaveText("paper-template-demo.hwpx");
   await page.getByRole("tab", { name: en["tabs.paper"], exact: true }).click();
@@ -48,14 +96,21 @@ test("builds final and review manuscripts with the real engine", async ({ page }
   const finalDownload = page.waitForEvent("download");
   await buildSection.getByRole("button", { name: en["paper.build"], exact: true }).click();
   expect((await buildResponse).ok()).toBe(true);
-  expect((await finalDownload).suggestedFilename()).toBe("paper-template-demo-final.hwp");
-  await expect(page.locator(".hwped-title")).toHaveText("paper-template-demo-final.hwp");
+  await checkDownload(await finalDownload, finalName);
+  await expect(page.locator(".hwped-title")).toHaveText(finalName);
   await expect(page.getByLabel("fixture", { exact: true })).toHaveValue("");
   await expect(buildSection.getByRole("heading", { name: en["paper.buildReport"], exact: true })).toBeVisible();
 
   const exportSection = panel.getByRole("region", { name: en["paper.exportSection"], exact: true });
-  await expect(exportSection.getByRole("button", { name: en["paper.exportHwp"], exact: true })).toBeDisabled();
-  await expect(exportSection.getByText(en["paper.exportAlreadyHwp"], { exact: true })).toBeVisible();
+  const exportHwp = exportSection.getByRole("button", { name: en["paper.exportHwp"], exact: true });
+  const alreadyHwp = exportSection.getByText(en["paper.exportAlreadyHwp"], { exact: true });
+  if (finalName.endsWith(".hwp")) {
+    await expect(exportHwp).toBeDisabled();
+    await expect(alreadyHwp).toBeVisible();
+  } else {
+    await expect(exportHwp).toBeEnabled();
+    await expect(alreadyHwp).toBeHidden();
+  }
   const pdfDownload = page.waitForEvent("download");
   await exportSection.getByRole("button", { name: en["paper.exportPdf"], exact: true }).click();
   const pdf = await pdfDownload;
@@ -64,7 +119,7 @@ test("builds final and review manuscripts with the real engine", async ({ page }
   if (pdfPath === null) throw new Error("exported PDF has no saved file");
   expect((await readFile(pdfPath)).subarray(0, 5).toString()).toBe("%PDF-");
   await expect(exportSection.getByText(en["paper.exported"]({ name: "paper-template-demo-final.pdf" }), { exact: true })).toBeVisible();
-  await expect(page.locator(".hwped-title")).toHaveText("paper-template-demo-final.hwp");
+  await expect(page.locator(".hwped-title")).toHaveText(finalName);
 
   await page.getByLabel("fixture", { exact: true }).selectOption("paper-template-demo.hwpx");
   await expect(page.locator(".hwped-title")).toHaveText("paper-template-demo.hwpx");
@@ -77,14 +132,15 @@ test("builds final and review manuscripts with the real engine", async ({ page }
   const reviewDownload = page.waitForEvent("download");
   await buildSection.getByRole("button", { name: en["paper.build"], exact: true }).click();
   expect((await buildResponse).ok()).toBe(true);
-  expect((await reviewDownload).suggestedFilename()).toBe("paper-template-demo-review.hwp");
-  await expect(page.locator(".hwped-title")).toHaveText("paper-template-demo-review.hwp");
+  await checkDownload(await reviewDownload, reviewName);
+  await expect(page.locator(".hwped-title")).toHaveText(reviewName);
   await expect(buildSection.getByRole("heading", { name: en["paper.buildReport"], exact: true })).toBeVisible();
   await expect(buildSection.getByRole("list").getByText("authors", { exact: true })).toBeVisible();
 });
 
 test("checks the final paper and downloads a blind-review copy without replacing it", async ({ page }) => {
   await page.goto("/editor");
+  const checkDownload = await checkPaperDownloads(page);
   await page.getByLabel("fixture", { exact: true }).selectOption("paper-template-demo.hwpx");
   await expect(page.locator(".hwped-title")).toHaveText("paper-template-demo.hwpx");
   await page.getByRole("tab", { name: en["tabs.paper"], exact: true }).click();
@@ -101,12 +157,8 @@ test("checks the final paper and downloads a blind-review copy without replacing
   const finalDownloadPromise = page.waitForEvent("download");
   await buildSection.getByRole("button", { name: en["paper.build"], exact: true }).click();
   expect((await buildResponse).ok()).toBe(true);
-  const finalDownload = await finalDownloadPromise;
-  expect(finalDownload.suggestedFilename()).toBe("paper-template-demo-final.hwp");
-  const finalPath = await finalDownload.path();
-  if (finalPath === null) throw new Error("final paper build has no saved file");
-  const finalBytes = await readFile(finalPath);
-  await expect(page.locator(".hwped-title")).toHaveText("paper-template-demo-final.hwp");
+  const finalBytes = await checkDownload(await finalDownloadPromise, finalName);
+  await expect(page.locator(".hwped-title")).toHaveText(finalName);
 
   inspectResponse = page.waitForResponse(response => response.url().endsWith("/paper-inspect"));
   await inspect.click();
@@ -139,13 +191,10 @@ test("checks the final paper and downloads a blind-review copy without replacing
   const copyBody = await copyResponse.json();
   expect(copyBody.report.clean).toBe(true);
   expect(copyBody.report.scrubbed.deleted_paragraphs).toBe(7);
-  expect(copyBody.name).toBe("blind-review.hwp");
-  const copyDownload = await copyDownloadPromise;
-  expect(copyDownload.suggestedFilename()).toBe("blind-review.hwp");
-  const copyPath = await copyDownload.path();
-  if (copyPath === null) throw new Error("blind-review copy has no saved file");
-  expect(await readFile(copyPath)).not.toEqual(finalBytes);
-  await expect(page.locator(".hwped-title")).toHaveText("paper-template-demo-final.hwp");
+  expect(copyBody.name).toBe(copyName);
+  const copyBytes = await checkDownload(await copyDownloadPromise, copyName);
+  expect(copyBytes).not.toEqual(finalBytes);
+  await expect(page.locator(".hwped-title")).toHaveText(finalName);
 
   inspectResponse = page.waitForResponse(response => response.url().endsWith("/paper-inspect"));
   await inspect.click();
@@ -153,7 +202,7 @@ test("checks the final paper and downloads a blind-review copy without replacing
   expect(afterCopyMapResponse.ok()).toBe(true);
   const afterCopyMap = await afterCopyMapResponse.json();
   expect(afterCopyMap.template_sha256).toBe(finalDocumentMap.template_sha256);
-  await expect(page.locator(".hwped-title")).toHaveText("paper-template-demo-final.hwp");
+  await expect(page.locator(".hwped-title")).toHaveText(finalName);
 });
 
 async function openSeededManuscript(page: Page) {
@@ -180,7 +229,7 @@ async function openSeededManuscript(page: Page) {
 
 /** Captions and references are in neither the read envelope nor the outlined SVG, so read the downloaded file as text. */
 async function downloadedText(download: Download): Promise<string> {
-  const path = test.info().outputPath("built.hwp"), output = test.info().outputPath("built.txt");
+  const path = test.info().outputPath(finalName), output = test.info().outputPath("built.txt");
   await download.saveAs(path);
   execFileSync(process.env.HWP_EDITOR_BIN || process.env.HWP_CLI || "ahwp", ["convert", path, "-o", output], { stdio: "ignore" });
   return readFile(output, "utf8");
@@ -208,10 +257,10 @@ test("attaches an image, inserts a captioned figure and its reference, and build
   const buildResponse = page.waitForResponse(response => response.url().endsWith("/paper-build"));
   const readResponse = page.waitForResponse(response => response.url().endsWith("/read"));
   // The inspection above already downloaded the paper map.
-  const builtDownload = page.waitForEvent("download", download => download.suggestedFilename().endsWith(".hwp"));
+  const builtDownload = page.waitForEvent("download", download => download.suggestedFilename() === finalName);
   await buildSection.getByRole("button", { name: en["paper.build"], exact: true }).click();
   expect((await buildResponse).ok()).toBe(true);
-  await expect(page.locator(".hwped-title")).toHaveText("paper-template-demo-final.hwp");
+  await expect(page.locator(".hwped-title")).toHaveText(finalName);
   const envelope = await (await readResponse).json();
   expect(envelope.segments.some((segment: { kind: string }) => segment.kind === "image")).toBe(true);
   const text = await downloadedText(await builtDownload);
@@ -237,7 +286,7 @@ test("loads a bibliography, cites an entry and lists it in the built document", 
   await expect(body).toHaveValue(/\[@kim2026\]정확도는/);
 
   const buildResponse = page.waitForResponse(response => response.url().endsWith("/paper-build"));
-  const builtDownload = page.waitForEvent("download", download => download.suggestedFilename().endsWith(".hwp"));
+  const builtDownload = page.waitForEvent("download", download => download.suggestedFilename() === finalName);
   await buildSection.getByRole("button", { name: en["paper.build"], exact: true }).click();
   expect((await buildResponse).ok()).toBe(true);
   const text = await downloadedText(await builtDownload);
@@ -266,7 +315,7 @@ test("inserts an equation, previews it and builds it with its number", async ({ 
 
   const buildResponse = page.waitForResponse(response => response.url().endsWith("/paper-build"));
   const readResponse = page.waitForResponse(response => response.url().endsWith("/read"));
-  const builtDownload = page.waitForEvent("download", download => download.suggestedFilename().endsWith(".hwp"));
+  const builtDownload = page.waitForEvent("download", download => download.suggestedFilename() === finalName);
   await buildSection.getByRole("button", { name: en["paper.build"], exact: true }).click();
   expect((await buildResponse).ok()).toBe(true);
   // An equation object reads as its HWP script.
@@ -287,10 +336,10 @@ test("lints the camera-ready paper and its blind-review copy clean against a ven
     expect((await response).ok()).toBe(true);
   };
 
-  const finalDownload = page.waitForEvent("download", download => download.suggestedFilename().endsWith(".hwp"));
+  const finalDownload = page.waitForEvent("download", download => download.suggestedFilename() === finalName);
   await buildSection.getByRole("button", { name: en["paper.build"], exact: true }).click();
-  expect((await finalDownload).suggestedFilename()).toBe("paper-template-demo-final.hwp");
-  await expect(page.locator(".hwped-title")).toHaveText("paper-template-demo-final.hwp");
+  expect((await finalDownload).suggestedFilename()).toBe(finalName);
+  await expect(page.locator(".hwped-title")).toHaveText(finalName);
   await lint("final");
   await expect(lintPanel.getByText(en["lint.clean"], { exact: true })).toBeVisible();
 
@@ -300,13 +349,13 @@ test("lints the camera-ready paper and its blind-review copy clean against a ven
   expect((await inspectResponse).ok()).toBe(true);
   const anonymizeSection = panel.getByRole("region", { name: en["paper.anonymizeSection"], exact: true });
   await anonymizeSection.getByRole("button", { name: en["paper.anonymizeFillNames"], exact: true }).click();
-  const copyDownload = page.waitForEvent("download", download => download.suggestedFilename().startsWith("blind-review"));
+  const copyDownload = page.waitForEvent("download", download => download.suggestedFilename() === copyName);
   await anonymizeSection.getByRole("button", { name: en["paper.anonymizeSave"], exact: true }).click();
-  const copyPath = test.info().outputPath("blind-review.hwp");
+  const copyPath = test.info().outputPath(copyName);
   await (await copyDownload).saveAs(copyPath);
 
   await page.getByLabel("Document (.hwp, .hwpx):").setInputFiles(copyPath);
-  await expect(page.locator(".hwped-title")).toHaveText("blind-review.hwp");
+  await expect(page.locator(".hwped-title")).toHaveText(copyName);
   // The same copy is not camera-ready: the authors are gone.
   await lint("final");
   await expect(lintPanel.getByText("paper/required-block").first()).toBeVisible();

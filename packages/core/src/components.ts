@@ -856,7 +856,10 @@ function validateTable(
     onlyKeys(value, ["cells"], source, rowField);
     const cellsField = at(rowField, "cells");
     if (!Array.isArray(value.cells)) refuse(source, cellsField, "must be an array");
-    value.cells.forEach((cell, cellIndex) => {
+    if (value.cells.length === 0) {
+      refuse(source, cellsField, "must contain at least one cell. Add a cell or reduce the span above it, then retry");
+    }
+    for (const [cellIndex, cell] of value.cells.entries()) {
       const cellField = at(cellsField, cellIndex);
       const cellValue = asObject(cell, source, cellField);
       onlyKeys(cellValue, ["col_span", "row_span", "blocks"], source, cellField);
@@ -880,7 +883,7 @@ function validateTable(
         depth + 1,
         lists,
       );
-    });
+    }
   });
   validateTableGrid(block, source, field);
 }
@@ -1550,8 +1553,11 @@ export interface ComponentInput {
  * would re-scan text a value was inserted into.
  */
 function fillInput(input: Component | ComponentInput): FilledComponent {
-  if ("blocks" in input) return isFilled(input) ? input : substituteParams(input);
-  return substituteParams(input.component, input.values ?? {});
+  if (!("blocks" in input)) return substituteParams(input.component, input.values ?? {});
+  if (!isFilled(input)) return substituteParams(input);
+  // Filled blocks are still mutable. Recheck the grid without substituting text twice.
+  validateBlocks(input.blocks, input.name, "blocks", 1, 0, input.lists);
+  return input;
 }
 
 /**

@@ -60,6 +60,19 @@ async function start(table: MessageTable = en, example = true) {
 const ready = () => screen.findByText(en["memo.ready"], {}, { timeout: 2200 });
 
 describe("isolated new document flow", () => {
+  it.each([["2.7.0", 3], ["2.8.0", 1.5]] as const)(
+    "sends memo style spacing for %s and preserves the page margins", async (version, spacing) => {
+      const { engine, caps } = host();
+      caps.version = version;
+      render(<HwpEditor file={null} engine={engine} />);
+      await start();
+      await ready();
+      const { document } = engine.calls.compose[0]!.spec;
+      expect(document.styles?.Body?.spacing_after_pt).toBe(spacing);
+      expect(document.page).toMatchObject({ margin_left_mm: 22, margin_right_mm: 22 });
+    },
+  );
+
   it("starts blank, routes keyboard navigation and restores focus on cancel", async () => {
     const { engine } = host();
     const changed = vi.fn();

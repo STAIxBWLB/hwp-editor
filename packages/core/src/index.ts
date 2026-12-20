@@ -295,6 +295,7 @@ export { categoryColor, deriveTheme, DOCUMENT_PALETTES } from "./themes.js";
 export type { DocumentColors, DocumentPalette, DocumentTheme, ThemeToken, ThemeWarning } from "./themes.js";
 export {
   COMPOSE_STYLE_ROWS,
+  composeSpecForVersion,
   DOCUMENT_PROFILE_NAMES,
   DOCUMENT_PROFILES,
   OFFICIAL_BODY_PROFILE,
