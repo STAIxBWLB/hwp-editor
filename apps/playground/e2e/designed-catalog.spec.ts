@@ -87,16 +87,95 @@ test("browses 11 preview pages and two empty states while leaving the document u
   expect(unexpected).toEqual([]);
 });
 
-test("keeps the primary action and page accessible at tablet and phone widths", async ({ page }) => {
+async function expectNoOverflow(page: Page) {
+  const overflow = await page.locator(".hwped-root").evaluate(root => {
+    const doc = document.scrollingElement!;
+    return { document: doc.scrollWidth - doc.clientWidth, editor: root.scrollWidth - root.clientWidth };
+  });
+  expect(overflow.document).toBeLessThanOrEqual(1);
+  expect(overflow.editor).toBeLessThanOrEqual(1);
+}
+
+test("keeps the editor and picker geometry at 800 and 1280px", async ({ page }) => {
   await open(page);
-  for (const width of [800, 390, 320]) {
+  const boxes = () => page.locator(".hwped-toolbar, .hwped-canvas, .hwped-side, .hwped-picker")
+    .evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().toJSON()));
+  await page.locator(".hwped-picker").evaluate(async el => {
+    await document.fonts.ready;
+    await Promise.all(el.getAnimations().map(animation => animation.finished));
+  });
+  for (const width of [800, 1280]) {
+    await page.setViewportSize({ width, height: 844 });
+    const current = await boxes();
+    expect(current).toHaveLength(4);
+    // Replay b9972fd in the same browser so native input and font metrics match.
+    // [class] gives the original header rules precedence over the CSS module.
+    const base = await page.addStyleTag({ content: `
+      body > main[class] { height: 100vh; margin: 0; }
+      body > main[class] > header { flex-wrap: nowrap; gap: 12px; }
+      body > main[class] > header > * { flex: 0 1 auto; min-width: auto; }
+      body > main[class] > header :is(input, select) { max-width: none; }
+      .hwped-toolbar { flex-wrap: nowrap; }
+      .hwped-main { flex-direction: row; }
+      .hwped-canvas { flex: 1 1 auto; }
+      .hwped-side { flex: 0 0 300px; }
+    ` });
+    expect(current).toEqual(await boxes());
+    await base.evaluate(el => { el.parentNode!.removeChild(el); });
+  }
+});
+
+test("keeps the file inputs and toolbar actions visible and keyboard accessible at 320px", async ({ page }) => {
+  await page.goto("/editor");
+  await page.getByLabel("fixture").selectOption("table-demo.hwpx");
+  const sheet = button(page, en["page.label"]({ page: 1 }));
+  await expect(sheet).toBeVisible({ timeout: 30_000 });
+  const box = await sheet.boundingBox();
+  if (!box) throw new Error("The first page has no bounding box");
+  await sheet.click({ position: { x: box.width / 2, y: 20 } });
+  await page.getByLabel(en["segment.replaceLabel"], { exact: true }).fill("새 제목");
+  await button(page, en["segment.replaceSubmit"]).click();
+
+  await page.setViewportSize({ width: 320, height: 640 });
+  const manuscript = page.getByLabel("Manuscript (.md):", { exact: true });
+  const undo = button(page, en["toolbar.revert"]);
+  const apply = button(page, en["toolbar.applyWithCount"]({ count: 1 }));
+  const create = button(page, en["toolbar.newDocument"]);
+  for (const control of [page.getByLabel("Document (.hwp, .hwpx):", { exact: true }), manuscript, undo, apply, create]) {
+    await expect(control).toBeInViewport({ ratio: 1 });
+  }
+  await manuscript.press("Tab");
+  await expect(apply).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(create).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(apply).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(undo).toBeEnabled({ timeout: 30_000 });
+  await manuscript.press("Tab");
+  await expect(undo).toBeFocused();
+  await expect(undo).toBeInViewport({ ratio: 1 });
+  await expectNoOverflow(page);
+});
+
+test("keeps the primary action and page accessible at desktop, tablet and phone widths", async ({ page }) => {
+  await open(page);
+  for (const width of [1280, 800, 390, 320]) {
     await page.setViewportSize({ width, height: width === 320 ? 640 : 844 });
     const dialog = page.getByRole("dialog", { name: en["catalog.picker"] });
+    await expectNoOverflow(page);
     await expect(button(page, en["memo.blank"])).toBeInViewport({ ratio: 1 });
     expect(await dialog.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    // The preview is always open on wider screens, so there is no toggle to focus.
+    if (width < 650) await button(page, en["catalog.zoom"]).focus();
+    else await search(page).focus();
+    await expectNoOverflow(page);
+    await expect(button(page, en["memo.blank"])).toBeInViewport({ ratio: 1 });
     if (width < 650) await button(page, en["catalog.zoom"]).click();
     await expect(page.locator(".hwped-picker-paper img")).toBeInViewport();
     if (width < 650) await button(page, en["catalog.back"]).click();
+    await expectNoOverflow(page);
+    await expect(button(page, en["memo.blank"])).toBeInViewport({ ratio: 1 });
   }
   await search(page).fill("소식지");
   await expect(page.getByText(en["catalog.noPreview"])).toBeVisible();

@@ -13,6 +13,7 @@ import { createHttpEngine, parseVenueProfile, sniffDocumentFormat } from "@hwp-e
 import type { DocumentHandle, ImageAsset, PaperBuildResult, PaperMapV1 } from "@hwp-editor/core";
 import { HwpEditor } from "@hwp-editor/react";
 import "@hwp-editor/react/style.css";
+import styles from "./editor.module.css";
 import venueProfile from "../../manuscripts/venue-profile-demo.json";
 
 const engine = createHttpEngine("/api/hwp-editor");
@@ -137,8 +138,8 @@ export default function EditorPage() {
   }, [loadFixture]);
 
   return (
-    <main style={{ display: "flex", flexDirection: "column", height: "100vh" }}>
-      <header style={{ display: "flex", gap: 12, alignItems: "center" }}>
+    <main className={styles.screen}>
+      <header className={styles.controls}>
         <h1 style={{ fontSize: 16, margin: 0 }}>hwp-editor playground — editor</h1>
         <label>
           fixture:{" "}

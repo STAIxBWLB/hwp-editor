@@ -1,0 +1,34 @@
+.screen {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+}
+
+.controls {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+/* The native file inputs and fixture select otherwise set the row's minimum width. */
+@media (max-width: 965px) {
+  .controls h1 { flex: 0 0 min-content; }
+  .controls label { min-width: 0; }
+  .controls input, .controls select { max-width: 100%; }
+}
+
+@media (width < 800px) {
+  /* Allow for the playground's 24px body margin, leaving 8px at each side. */
+  .screen {
+    margin-inline: -16px;
+    height: calc(100dvh - 48px);
+  }
+
+  .controls {
+    flex-wrap: wrap;
+    gap: 6px 8px;
+  }
+
+  .controls h1 { flex-basis: 100%; }
+  .controls label, .controls button { flex: 1 1 8rem; }
+}
