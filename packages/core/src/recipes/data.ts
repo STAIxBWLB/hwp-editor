@@ -123,4 +123,10 @@ export function deriveMemo(data: MemoData, theme: DocumentTheme) {
   return { budget, total, series, tasks, comparison, warnings };
 }
 
+/** A bar uses the same positive scale and grid for every item in its table. */
+export function barCells(value: unknown, field: string, scale: number, cellCount: number): number {
+  bounded(value, field, 0, scale, "recipe_data");
+  return Math.round((value / scale) * cellCount);
+}
+
 export type DerivedMemo = ReturnType<typeof deriveMemo>;

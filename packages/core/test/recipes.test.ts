@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import {
   deriveMemo, MAX_REPETITIONS, MEMO_RECIPE, RECIPE_LIMITS, RecipeError, resolveRecipe, validateRecipe,
@@ -7,6 +8,7 @@ import {
 import { deriveTheme, DOCUMENT_PALETTES } from "../src/themes.js";
 import { readRecipe } from "../src/recipes/contract.js";
 import { STARTER_COMPONENTS, validateComponent } from "../src/components.js";
+import { OFFICIAL_PROFILE } from "../src/profiles.js";
 
 const { navy, teal } = DOCUMENT_PALETTES;
 const theme = deriveTheme(navy);
@@ -519,6 +521,376 @@ describe("expanded document", () => {
   });
 });
 
+describe("2.8 recipe formatting", () => {
+  const grid = {
+    type: "table", id: "grid", columns: [50, 40], placement: "inline", keepWithNext: true,
+    align: "center", outerMarginMm: [1, 2, 3, 4],
+    cellDefaults: { paddingMm: 1, verticalAlign: "middle", borders: {
+      left: { style: "solid", widthMm: 0.12, color: "$rule" },
+    } },
+    rows: [
+      { id: "head", header: true, heightMm: 9, cellDefaults: { fill: "$tableHead" }, cells: ["Item", "Total"] },
+      { id: "line", repeat: "budget", cells: [{ field: "label" }, { field: "amount", fill: "$paleMain" }] },
+    ],
+  };
+  const bars = {
+    type: "bars", id: "chart", columns: [35, 10, 10, 10, 10], repeat: "budget",
+    valueField: "amount", labelField: "label", scale: 4800, cellCount: 4, fill: "$accent",
+  };
+  const style = {
+    name: "Compact", charWidthPercent: 94, letterSpacingPercent: -4, indentFirstLineMm: -2,
+    tabStops: [{ positionMm: 12, align: "decimal", leader: "dot" }],
+  };
+  function recipe(part: unknown) {
+    const base = minimal();
+    return { ...base, sections: [{ id: "body", parts: [...base.sections[0]!.parts, part] }] };
+  }
+  const path = "sections[0].parts[1]";
+  const current = (part: unknown, data: MemoData = sample()) =>
+    resolveRecipe(validateRecipe(recipe(part)), data, navy, undefined, "2.8.0");
+
+  it("leaves the original unformatted specification byte-identical", () => {
+    const input = validateRecipe(recipe({
+      id: "grid", type: "table", columns: [35], rows: [{ id: "items", repeat: "budget", cells: [{ field: "amount" }] }],
+    }));
+    for (const version of [undefined, "2.7.0", "2.8.0"]) {
+      const bytes = JSON.stringify(resolveRecipe(input, sample(), navy, undefined, version).spec);
+      // Captured on the 2.8.0 pin before the formatting additions.
+      expect(createHash("sha256").update(bytes).digest("hex")).toBe("1fd617e03ea0339d0b5801dfe300543918ef739ae2d1027e7a8ce491d78b1aed");
+    }
+  });
+
+  it("emits the table, row and cell fields in their own scopes with resolved colours", () => {
+    const { spec } = current(grid);
+    expect(spec.document.sections[0].blocks[1]).toMatchObject({
+      placement: "inline", keep_with_next: true, align: "center", outer_margin_mm: [1, 2, 3, 4],
+      cell_defaults: { padding_mm: 1, vertical_align: "middle",
+        borders: { left: { style: "solid", width_mm: 0.12, color: theme.colors.rule } } },
+    });
+    const table = spec.document.sections[0].blocks[1]!;
+    if (table.type !== "table") throw new Error("Expected a grid");
+    expect(table.rows[0]).toMatchObject({ header: true, height_mm: 9, cell_defaults: { fill: theme.colors.tableHead } });
+    expect(table.rows.slice(1).map(row => row.cells[1]?.fill)).toEqual(Array(3).fill(theme.colors.paleMain));
+    expect(matchesSpec(spec)).toBe(true);
+    expect(grid.cellDefaults.borders.left.color).toBe("$rule");
+  });
+
+  it("maps tab stops and paragraph keeps without admitting undeclared component keys", () => {
+    const input = { ...recipe({ id: "heading", type: "paragraph", keepWithNext: true, keepLines: false,
+      content: { text: "Heading", style: "Compact" } }), styles: [style, structuredClone(style)] };
+    const { spec } = resolveRecipe(validateRecipe(input), sample(), teal, undefined, "2.8.0+release");
+    expect(spec.document.styles?.Compact).toEqual({
+      char_width_percent: 94, letter_spacing_percent: -4, indent_first_line_mm: -2,
+      tab_stops: [{ position_mm: 12, align: "decimal", leader: "dot" }],
+    });
+    expect(spec.document.sections[0].blocks[1]).toMatchObject({ keep_with_next: true, keep_lines: false });
+    expect(matchesSpec(spec)).toBe(true);
+  });
+
+  it.each([
+    ["charWidthPercent", 49], ["charWidthPercent", 201], ["charWidthPercent", 50.5],
+    ["letterSpacingPercent", -51], ["letterSpacingPercent", 51], ["letterSpacingPercent", 0.1],
+    ["indentFirstLineMm", -1001], ["indentFirstLineMm", 1001],
+  ])("names the style property %s outside its range at %s", (key, value) => {
+    refuses(() => validateRecipe({ ...minimal(), styles: [{ name: "S", [key]: value }] }),
+      "recipe_invalid", "styles[0]." + key);
+  });
+  it.each([["align", "justify"], ["leader", "dotted"], ["positionMm", 0], ["positionMm", 1001]])(
+    "identifies the invalid tab stop %s at %s", (key, value) => {
+      const tabStops = [{ positionMm: 1, [key]: value }];
+      refuses(() => validateRecipe({ ...minimal(), styles: [{ name: "S", tabStops }] }),
+        "recipe_invalid", "styles[0].tabStops[0]." + key);
+    },
+  );
+  it.each([
+    [{ align: "justify" }, ".align"], [{ placement: "absolute" }, ".placement"],
+    [{ keepWithNext: 1 }, ".keepWithNext"], [{ outerMarginMm: -1 }, ".outerMarginMm"],
+    [{ outerMarginMm: [1, 1, 232, 1] }, ".outerMarginMm[2]"],
+    [{ cellDefaults: { paddingMm: [1, 2] } }, ".cellDefaults.paddingMm"],
+    [{ cellDefaults: { verticalAlign: "center" } }, ".cellDefaults.verticalAlign"],
+    [{ cellDefaults: { borders: { top: { style: "solid", widthMm: 0.11 } } } }, ".cellDefaults.borders.top.widthMm"],
+    [{ rows: [{ id: "r", cells: ["a", "b"], heightMm: 0 }] }, ".rows[0].heightMm"],
+    [{ rows: [{ id: "r", cells: ["a", "b"], header: 1 }] }, ".rows[0].header"],
+    [{ rows: [{ id: "r", cells: ["a", { text: "", colSpan: 0 }] }] }, ".rows[0].cells[1].colSpan"],
+  ] as const)("refuses an invalid table setting at %o %s", (edit, suffix) => {
+    refuses(() => validateRecipe(recipe({ ...grid, ...edit })), "recipe_invalid", path + suffix);
+  });
+  it.each(["#334455", "$unknown", "$constructor"])("refuses non-token or undeclared colour %s", fill => {
+    refuses(() => validateRecipe(recipe({ ...grid, cellDefaults: { fill } })), "recipe_theme", path + ".cellDefaults.fill");
+    const borders = { right: { style: "solid", color: fill } };
+    const rows = [{ id: "r", cells: ["x", { text: "y", borders }] }];
+    refuses(() => validateRecipe(recipe({ ...grid, rows })), "recipe_theme", path + ".rows[0].cells[1].borders.right.color");
+    refuses(() => validateRecipe({ ...minimal(), styles: [{ name: "S", color: fill }] }), "recipe_theme", "styles[0].color");
+  });
+
+  it("checks the leading header group after empty repetitions disappear", () => {
+    const rows = [
+      { id: "first", repeat: "tasks", cells: ["A", "B"] },
+      { id: "head", repeat: "budget", header: true, cells: ["C", "D"] },
+      { id: "bodyRow", cells: ["E", "F"] },
+    ];
+    const run = () => current({ ...grid, rows });
+    refuses(run, "recipe_invalid", path + ".rows[1].header");
+    expect(run).toThrow(/grid.*row 4.*leading/i);
+    expect(matchesSpec(current({ ...grid, rows }, { ...sample(), tasks: [] }).spec)).toBe(true);
+    expect(matchesSpec(current({ ...grid, rows }, { ...sample(), budget: [] }).spec)).toBe(true);
+  });
+
+  it("keeps spans on one side of the expanded header boundary", () => {
+    const rows = [
+      { id: "top", header: true, cells: [{ text: "A", rowSpan: 2 }, "B"] },
+      { id: "next", header: false, cells: ["C"] },
+      { id: "rest", cells: ["D", "E"] },
+    ];
+    const run = () => current({ ...grid, rows });
+    refuses(run, "recipe_invalid", path + ".rows[0].cells[0].rowSpan");
+    expect(run).toThrow(/grid.*row 0.*header/i);
+    expect(matchesSpec(current({ ...grid, rows: [rows[0], { ...rows[1], header: true }, rows[2]] }).spec)).toBe(true);
+  });
+
+  it.each([
+    [{ cells: [{ text: "X", paddingMm: 6 }] }, ".rows[0].cells[0].paddingMm"],
+    [{ cells: [{ text: "X", paddingMm: [4, 7, 0, 0] }] }, ".rows[0].cells[0].paddingMm"],
+    [{ cellDefaults: { paddingMm: 6 }, cells: [{ text: "X", fill: "$accent" }] }, ".rows[0].cellDefaults.paddingMm"],
+    [{ cellDefaults: { verticalAlign: "top" }, cells: ["X"] }, ".cellDefaults.paddingMm"],
+  ] as const)("reports the source of excessive horizontal padding for %o", (row, suffix) => {
+    const run = () => current({
+      ...grid, columns: [10], cellDefaults: { paddingMm: 7 }, rows: [{ id: "r", repeat: "budget", ...row }],
+    });
+    refuses(run, "recipe_invalid", path + suffix);
+    expect(run).toThrow(/padding.*width/i);
+  });
+
+  it("honours zero overrides and rounds columns and horizontal sides independently", () => {
+    const rows = [
+      { id: "zero", cells: [{ text: "A", paddingMm: 0 }] },
+      { id: "override", cellDefaults: { paddingMm: [5, 5, 20, 20] }, cells: ["B"] },
+    ];
+    // A single 10 mm column leaves one unit after 5 mm on each side.
+    expect(matchesSpec(current({ ...grid, columns: [10], cellDefaults: { paddingMm: 7 }, rows }).spec)).toBe(true);
+    // The first column is occupied from above. Two 5 mm columns leave no unit.
+    const merged = (paddingMm: number) => current({ ...grid, columns: [30, 5, 5], rows: [
+      { id: "top", cells: [{ text: "A", rowSpan: 2 }, "B", "C"] },
+      { id: "next", cells: [{ text: "D", colSpan: 2, paddingMm }] },
+    ] });
+    refuses(() => merged(5), "recipe_invalid", path + ".rows[1].cells[0].paddingMm");
+    expect(matchesSpec(merged(4).spec)).toBe(true);
+  });
+
+  it("applies native default padding only when the expanded table has formatting", () => {
+    const plain = { type: "table", id: "small", columns: [3.6], rows: [{ id: "first", cells: ["A"] }] };
+    const last = { id: "last", repeat: "tasks", cells: [{ text: "B", fill: "$main" }] };
+    const input = { ...plain, rows: [...plain.rows, last] };
+    refuses(() => current(input), "recipe_invalid", path + ".rows[0].cells[0]");
+    expect(matchesSpec(current(input, { ...sample(), tasks: [] }).spec)).toBe(true);
+    const narrow = { ...bars, columns: [35, 3.6, 3.6, 3.6, 3.6] };
+    refuses(() => current(narrow), "recipe_invalid", path + ".columns[1]");
+    const data = sample();
+    for (const item of data.budget) item.quantity = 0;
+    expect(matchesSpec(current(narrow, data).spec)).toBe(true);
+  });
+
+  it("rejects a fully covered row after repetition with its part and expanded index", () => {
+    const rows = [{ id: "line", repeat: "budget", cells: [{ text: "Span", colSpan: 2, rowSpan: 2 }] }];
+    const run = () => current({ ...grid, rows });
+    refuses(run, "recipe_invalid", path + ".rows[0].cells");
+    expect(run).toThrow(/grid.*row 1.*covered/i);
+    const good = [{ id: "a", cells: [{ text: "A", rowSpan: 2 }, "B"] }, { id: "b", cells: ["C"] }];
+    expect(matchesSpec(current({ ...grid, rows: good }).spec)).toBe(true);
+  });
+
+  it("uses one scale and preserves a label for zero without drawing a bar", () => {
+    const data = sample();
+    data.budget[2]!.quantity = 0;
+    const { spec } = current(bars, data);
+    const table = spec.document.sections[0].blocks[1]!;
+    if (table.type !== "table") throw new Error("Expected editable table bars");
+    expect(table.rows.map(row => row.cells.length)).toEqual([5, 5, 5]);
+    expect(table.rows.map(row => row.cells.filter(cell => cell.fill === navy.accent).length)).toEqual([4, 1, 0]);
+    expect(table.rows[2]?.cells[0].blocks).toMatchObject([{ runs: [{ text: "Travel" }] }]);
+    expect(matchesSpec(spec)).toBe(true);
+  });
+
+  it("refuses absent or negative inputs and invalid bar bindings", () => {
+    for (const quantity of [undefined, -1]) {
+      const data = sample();
+      Object.assign(data.budget[0]!, { quantity });
+      refuses(() => current(bars, data), "recipe_data", "budget[0].quantity");
+    }
+    for (const [key, value] of [["cellCount", 0], ["scale", 0], ["cellCount", 64]] as const) {
+      refuses(() => current({ ...bars, [key]: value }), "recipe_invalid", path + "." + key);
+    }
+    refuses(() => current({ ...bars, valueField: "label" }), "recipe_reference", path + ".valueField");
+    refuses(() => current({ ...bars, labelField: "quantity" }), "recipe_reference", path + ".labelField");
+  });
+
+  it("preserves all supported tab leaders and endpoints and emits per-cell overrides", () => {
+    const tabStops = ["left", "center", "right", "decimal"].map((align, i) => ({
+      align, leader: ["none", "dot", "dash", "solid"][i], positionMm: [0.01, 25, 50, 1000][i],
+    }));
+    const styles = [
+      { name: "Small", charWidthPercent: 50, letterSpacingPercent: -50, indentFirstLineMm: -1000, tabStops },
+      { name: "Large", charWidthPercent: 200, letterSpacingPercent: 50, indentFirstLineMm: 1000 },
+    ];
+    const cell = {
+      text: "A", style: "Small", fill: "$accent", paddingMm: [2, 3, 4, 5], verticalAlign: "bottom",
+      borders: { bottom: { style: "double", color: "$main", widthMm: 0.5 } },
+    };
+    const input = validateRecipe({
+      ...recipe({ ...grid, rows: [{ id: "row", cells: [cell, "B"] }], placement: "floating", keepWithNext: false }),
+      styles,
+    });
+    const { spec } = resolveRecipe(input, sample(), teal, undefined, "2.10.0");
+    expect(spec.document.styles?.Small?.tab_stops).toEqual(tabStops.map(tab => ({
+      align: tab.align, leader: tab.leader, position_mm: tab.positionMm,
+    })));
+    expect(spec.document.styles?.Large).toMatchObject({ char_width_percent: 200, letter_spacing_percent: 50, indent_first_line_mm: 1000 });
+    const table = spec.document.sections[0].blocks[1]!;
+    if (table.type !== "table") throw new Error("Expected a table");
+    expect(table.placement).toBe("floating");
+    expect(table.rows[0].cells[0]).toMatchObject({
+      fill: teal.accent, padding_mm: [2, 3, 4, 5], vertical_align: "bottom",
+      borders: { bottom: { style: "double", width_mm: 0.5, color: teal.main } },
+    });
+    expect(matchesSpec(spec)).toBe(true);
+    table.rows[0].cells[0].fill = "bogus";
+    expect(matchesSpec(spec)).toBe(false);
+  });
+
+  it("checks keep flags and table-only limits before expansion", () => {
+    for (const key of ["keepLines", "keepWithNext"]) {
+      refuses(() => validateRecipe(recipe({ type: "paragraph", id: "x", content: "", [key]: 1 })),
+        "recipe_invalid", path + "." + key);
+    }
+    refuses(() => current({ ...grid, placement: "floating" }), "recipe_invalid", path + ".keepWithNext");
+    refuses(() => current({ ...grid, cellDefaults: { paddingMm: 231.2 } }), "recipe_invalid", path + ".cellDefaults.paddingMm");
+    refuses(() => current({ ...grid, rows: [{ id: "x", heightMm: 2001, cells: ["", ""] }] }),
+      "recipe_invalid", path + ".rows[0].heightMm");
+    refuses(() => current({ ...grid, rows: [{ id: "x", cells: [{ text: "", rowSpan: 2 }, ""] }] }),
+      "recipe_invalid", path + ".rows[0].cells[0].rowSpan");
+  });
+
+  it("rejects bars with unequal columns, oversized values or missing shares", () => {
+    refuses(() => current({ ...bars, columns: [35, 10, 9, 10, 10] }), "recipe_invalid", path + ".columns");
+    refuses(() => current({ ...bars, scale: 1 }), "recipe_data", "budget[0].amount");
+    refuses(() => current({ ...bars, fill: "#123456" }), "recipe_theme", path + ".fill");
+    const data = sample();
+    for (const item of data.budget) item.quantity = 0;
+    refuses(() => current({ ...bars, valueField: "share", scale: 1 }, data), "recipe_data", "budget[0].share");
+  });
+
+  it("checks the declared engine table and does not leak visuals from disabled paragraphs", () => {
+    const check = (id: string, version: string) => () => validateRecipe({
+      ...recipe(grid), minimumEngine: { [id]: { version, feature: "grid" } },
+    });
+    refuses(check("lost", "2.8.0"), "recipe_reference", "minimumEngine.lost");
+    for (const version of ["2.7.0", "2.8.0-beta", "new"]) {
+      refuses(check("grid", version), "recipe_version", "minimumEngine.grid.version");
+    }
+    const input = validateRecipe({
+      ...recipe({ type: "paragraph", id: "caption", content: "Photo", keepLines: true }),
+      assets: ["photo.png"], visuals: [{ id: "photo", target: "caption", alt: "Photo", asset: "photo.png", width_mm: 10, height_mm: 10 }],
+    });
+    const blocked = resolveRecipe(input, sample(), navy, undefined, "2.7.0");
+    expect(blocked.unavailable[0]?.reason).toMatch(/caption.*paragraph.*2[.]8[.]0/);
+    expect(blocked.spec.visuals).toBeUndefined();
+    expect(blocked.objectIds).not.toContain("photo");
+    const supported = resolveRecipe(input, sample(), navy, undefined, "2.8.0");
+    expect(supported.spec.visuals?.[0]?.id).toBe("photo");
+    expect(supported.objectIds).toContain("photo");
+  });
+
+  it.each(["Compact", "Child"])("gates level-zero list typography through %s", name => {
+    const input = validateRecipe({
+      ...recipe({ id: "item", type: "paragraph", list: "Points", content: "First" }),
+      styles: [style, { name: "Child", based_on: "Compact" }],
+      lists: { Points: { kind: "bullet", levels: [{ marker: "-", style: name }] } },
+    });
+    const old = resolveRecipe(input, sample(), navy, undefined, "2.7.0");
+    expect(old.unavailable).toMatchObject([{ id: "item", reason: expect.stringMatching(/item.*typography.*2[.]8[.]0/) }]);
+    expect(old.spec.document.sections[0].blocks).toHaveLength(1);
+    const supported = resolveRecipe(input, sample(), navy, undefined, "2.8.0");
+    expect(supported.unavailable).toEqual([]);
+    expect(supported.spec.document.sections[0].blocks[1]).toMatchObject({ list: { name: "Points" } });
+    expect(supported.spec.document.styles?.Compact?.char_width_percent).toBe(94);
+  });
+
+  it("uses the explicit paragraph style before the level-zero fallback", () => {
+    const input = validateRecipe({
+      ...recipe({ id: "item", type: "paragraph", list: "Points", content: { text: "First", style: "Plain" } }),
+      styles: [style, { name: "Plain", bold: true }],
+      lists: { Points: { kind: "bullet", levels: [{ marker: "-", style: "Compact" }] } },
+    });
+    const result = resolveRecipe(input, sample(), navy, undefined, "2.7.0");
+    expect(result.unavailable).toEqual([]);
+    expect(result.spec.document.sections[0].blocks[1]).toMatchObject({ style: "Plain", list: { name: "Points" } });
+  });
+
+  it("does not gate a plain list item for typography on an unused level", () => {
+    const input = validateRecipe({
+      ...recipe({ id: "item", type: "paragraph", list: "Points", content: "First" }),
+      styles: [style],
+      lists: { Points: { kind: "bullet", levels: [{ marker: "-" }, { marker: "*", style: "Compact" }] } },
+    });
+    const old = resolveRecipe(input, sample(), navy, undefined, "2.7.0");
+    expect(old.unavailable).toEqual([]);
+    expect(old.spec.document.sections[0].blocks[1]).toMatchObject({ list: { name: "Points" } });
+  });
+
+  it("checks typography against official profiles before filtering for the host", () => {
+    const body = { name: "바탕글", ...OFFICIAL_PROFILE["바탕글"] };
+    const input = { ...minimal(), styles: [body] };
+    expect(validateRecipe(input).styles).toEqual([body]);
+    for (const change of [{ charWidthPercent: 90 }, { tabStops: [{ positionMm: 10 }] }]) {
+      const redefined = { ...input, styles: [{ ...body, ...change }] };
+      refuses(() => validateRecipe(redefined), "recipe_component", "styles[0]");
+      for (const version of ["2.7.0", "2.8.0"]) {
+        expect(() => readRecipe(redefined, theme, version)).toThrow(/redefines.*바탕글.*based_on 바탕글/);
+      }
+    }
+    const derived = validateRecipe({ ...input, styles: [{ name: "Custom", based_on: "바탕글", charWidthPercent: 90 }] });
+    const { spec } = resolveRecipe(derived, sample(), navy, undefined, "2.8.0");
+    expect(spec.document.styles?.Custom?.char_width_percent).toBe(90);
+    expect(spec.document.styles?.["바탕글"]).toEqual(OFFICIAL_PROFILE["바탕글"]);
+  });
+
+  it("asks for data when an available repetition is empty beside a gated part", () => {
+    const repeated = { id: "line", type: "paragraph", repeat: "tasks", content: { field: "label" } };
+    for (const parts of [[bars, repeated], [repeated, bars]]) {
+      const input = validateRecipe({ ...minimal(), sections: [{ id: "body", parts }] });
+      const run = () => resolveRecipe(input, { ...sample(), tasks: [] }, navy, undefined, "2.7.0");
+      refuses(run, "recipe_data", "sections[0].parts");
+      expect(run).toThrow(/supply items for repetition/);
+      const result = resolveRecipe(input, sample(), navy, undefined, "2.7.0");
+      expect(result.spec.document.sections[0].blocks).toHaveLength(sample().tasks.length);
+      expect(result.unavailable.map(part => part.id)).toEqual(["chart"]);
+    }
+  });
+
+  it("gates a single formatted part and never returns an empty region", () => {
+    const input = validateRecipe({ ...minimal(), sections: [{ id: "body", parts: [bars] }] });
+    const run = () => resolveRecipe(input, sample(), navy, undefined, "2.7.0");
+    refuses(run, "recipe_version", "sections[0].parts");
+    expect(run).toThrow(/chart.*table bars.*2[.]8[.]0/);
+  });
+
+  it("gates declared and inferred features by part without sending unformatted substitutes", () => {
+    const input = validateRecipe({ ...recipe(grid), minimumEngine: { grid: { version: "2.9.0", feature: "custom grid" } } });
+    for (const version of [undefined, "2.7.0", "2.8.0", "2.9.0-rc.1", "unknown"]) {
+      const result = resolveRecipe(input, sample(), navy, undefined, version);
+      expect(result.unavailable).toMatchObject([{ id: "grid", reason: expect.stringMatching(/grid.*custom grid.*2[.]9[.]0/) }]);
+      expect(result.spec.document.sections[0].blocks).toHaveLength(1);
+    }
+    expect(resolveRecipe(input, sample(), navy, undefined, "2.9.0").unavailable).toEqual([]);
+    const base = recipe({ type: "paragraph", id: "p2", content: { text: "Styled", style: "Child" } });
+    const styled = validateRecipe({ ...base, styles: [style, { name: "Child", based_on: "Compact" }] });
+    const result = resolveRecipe(styled, sample(), navy, undefined, "2.7.0");
+    expect(result.unavailable[0]?.reason).toMatch(/p2.*typography.*2[.]8[.]0/);
+    expect(JSON.stringify(result.spec)).not.toContain("char_width_percent");
+    expect(result.spec.document.sections[0].blocks).toHaveLength(1);
+  });
+});
+
 // Walk the keywords used by the two pinned documents. Keep the test offline and
 // reject an unhandled keyword rather than silently ignoring a changed contract.
 interface Schema {
@@ -531,6 +903,7 @@ interface Schema {
   propertyNames?: Schema;
   items?: Schema;
   oneOf?: Schema[];
+  anyOf?: Schema[];
   allOf?: Schema[];
   const?: unknown;
   enum?: unknown[];
@@ -552,16 +925,19 @@ function matchesSpec(value: unknown): boolean {
   const v1 = load("v1");
   const v2 = load("v2");
   const keywords = new Set(("$id $schema $defs $ref title description default type properties required " +
-    "additionalProperties propertyNames items oneOf allOf const enum pattern minimum maximum " +
+    "additionalProperties propertyNames items oneOf anyOf allOf const enum pattern minimum maximum " +
     "exclusiveMinimum minLength maxLength maxProperties minItems maxItems").split(" "));
   function check(x: unknown, s: Schema, root: Schema): boolean {
     for (const key of Object.keys(s)) if (!keywords.has(key)) throw new Error("Unhandled schema keyword " + key);
     if (s.$ref === "document-spec-v1.schema.json") return check(x, v1, v1);
     if (s.$ref) {
-      const target = root.$defs?.[s.$ref.replace(/^#\/\$defs\//, "")];
+      const [definition, property] = s.$ref.replace(/^#\/\$defs\//, "").split("/properties/");
+      const base = root.$defs?.[definition!];
+      const target = property ? base?.properties?.[property] : base;
       if (!target || !check(x, target, root)) return false;
     }
     if (s.oneOf && s.oneOf.filter(branch => check(x, branch, root)).length !== 1) return false;
+    if (s.anyOf && !s.anyOf.some(branch => check(x, branch, root))) return false;
     if (s.allOf && !s.allOf.every(branch => check(x, branch, root))) return false;
     if ("const" in s && x !== s.const) return false;
     if (s.enum && !s.enum.includes(x)) return false;

@@ -95,6 +95,39 @@ export function identifier(
   seen?.add(value);
 }
 
+export function integer(value: unknown, field: string, min: number, max: number): asserts value is number {
+  bounded(value, field, min, max);
+  if (!Number.isInteger(value)) refuse("recipe_invalid", field, "fractional value",
+    `Enter a whole number between ${min} and ${max}`);
+}
+
+export function choice<T extends string | number>(value: unknown, field: string, options: readonly T[]): T {
+  const match = options.find(item => item === value);
+  if (match === undefined) refuse("recipe_invalid", field, "unsupported value", "Choose one of " + options.join(", "));
+  return match;
+}
+
+export function flag(value: unknown, field: string): asserts value is boolean {
+  if (typeof value !== "boolean") refuse("recipe_invalid", field, "expected a boolean", "Set the flag to true or false");
+}
+
+export function release(version: unknown): number[] | undefined {
+  if (typeof version !== "string") return;
+  const match = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/.exec(version);
+  const numbers = match?.slice(1).map(Number);
+  return numbers?.every(Number.isSafeInteger) ? numbers : undefined;
+}
+
+export function supports(host: string | undefined, minimum: string): boolean {
+  const actual = release(host);
+  const required = release(minimum);
+  if (!actual || !required) return false;
+  for (const [i, part] of required.entries()) {
+    if (actual[i] !== part) return actual[i]! > part;
+  }
+  return true;
+}
+
 export function bounded(
   value: unknown, field: string, min: number, max: number, code: RecipeErrorCode = "recipe_invalid",
 ): asserts value is number {
