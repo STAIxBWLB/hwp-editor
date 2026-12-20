@@ -311,6 +311,17 @@
   min-height: 0;
 }
 
+/* The validated document's toolbar needs about 490px including its padding. */
+@media (max-width: 540px) {
+  .hwped-toolbar { flex-wrap: wrap; }
+  .hwped-main { flex-direction: column; }
+  .hwped-canvas, .hwped-side { flex: 1 1 50%; }
+  .hwped-side {
+    border-left: 0;
+    border-top: 1px solid var(--_hwped-hairline);
+  }
+}
+
 /* Tabs as a segmented control: a recessed track, the active segment raised. */
 .hwped-tabs {
   display: flex;
