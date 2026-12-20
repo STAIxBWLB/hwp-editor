@@ -36,7 +36,7 @@ env:
   #
   # Exercise the released `ahwp` binary within the supported 2.x window.
   # Hosts on 1.x keep the compatibility fallback in cli-engine.ts (#171).
-  HWP_CLI_TAG: v2.7.0
+  HWP_CLI_TAG: v2.8.0
 
 jobs:
   # NON-GATING BY CONSTRUCTION.
@@ -168,6 +168,23 @@ jobs:
           ahwp --version
           pnpm --filter @hwp-editor/core test
           pnpm --filter @hwp-editor/server test
+
+      # Keep the baseline off PATH. Both releases render with the same fonts.
+      - name: Compare editor layouts with ahwp 2.7.0
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir "$RUNNER_TEMP/ahwp-2.7.0"
+          (
+            cd "$RUNNER_TEMP/ahwp-2.7.0"
+            base="https://github.com/STAIxBWLB/agent-hwp/releases/download/v2.7.0"
+            name="ahwp-v2.7.0-x86_64-unknown-linux-gnu"
+            curl --retry 3 --retry-all-errors -fsSL -O "$base/$name.tar.gz" -O "$base/$name.sha256"
+            sha256sum -c "$name.sha256"
+            tar xzf "$name.tar.gz" ahwp
+          )
+          export HWP_FONT_DIR="$RUNNER_TEMP/cjk-fonts"
+          export HWP_EDITOR_AHWP_27_BIN="$RUNNER_TEMP/ahwp-2.7.0/ahwp"
+          pnpm --filter @hwp-editor/react test compose-layout --maxWorkers=2
 
       - name: Report e2e advisory failure
         if: ${{ failure() }}

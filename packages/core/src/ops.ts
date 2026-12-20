@@ -149,10 +149,12 @@ export type EditAddress = (
 type Cell = Table["rows"][number]["cells"][number];
 type CellWithBlocks<B> = Omit<Cell, "blocks"> & { blocks?: B[] };
 interface RowWithBlocks<B> {
-  cells: CellWithBlocks<B>[];
+  cells: [CellWithBlocks<B>, ...CellWithBlocks<B>[]];
 }
 export interface TableWithBlocks<B> extends Omit<Table, "rows"> {
-  rows: [RowWithBlocks<B>, ...RowWithBlocks<B>[]];
+  // Label this tuple so TypeScript distinguishes it from the cells tuple
+  // when checking recursive tables, down to the innermost block.
+  rows: [firstRow: RowWithBlocks<B>, ...moreRows: RowWithBlocks<B>[]];
 }
 
 type InsertBlock = Exclude<Blocks[number], BlockChart | Table> | TableWithBlocks<InsertBlock>;

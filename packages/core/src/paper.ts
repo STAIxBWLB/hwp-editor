@@ -123,6 +123,7 @@ export interface PaperMapV1 {
   caption_placement?: Partial<Record<"figure" | "table", "left" | "right" | "top" | "bottom">>;
   caption_en_layout?: "same_line_brackets" | "next_line";
   number_by_section?: boolean;
+  native_caption_numbers?: boolean;
 }
 
 function paperVersionAtLeast(version: string, required: readonly [number, number, number]): boolean {
@@ -266,7 +267,7 @@ export function parsePaperMap(raw: unknown): PaperMapV1 {
     value,
     "map",
     ["contract", "template_sha256", "roles", "missing", "unmapped", "sections", "sample_body", "header_footer_slots", "summary"],
-    ["caption_label", "caption_placement", "caption_en_layout", "number_by_section"],
+    ["caption_label", "caption_placement", "caption_en_layout", "number_by_section", "native_caption_numbers"],
   );
   if (value.contract !== "paper-map-v1") invalid("contract");
   if (typeof value.template_sha256 !== "string" || !/^[0-9a-f]{64}$/i.test(value.template_sha256)) invalid("template_sha256");
@@ -275,7 +276,9 @@ export function parsePaperMap(raw: unknown): PaperMapV1 {
   if (Object.hasOwn(value, "caption_en_layout") && value.caption_en_layout !== "same_line_brackets" && value.caption_en_layout !== "next_line") {
     invalid("caption_en_layout");
   }
-  if (Object.hasOwn(value, "number_by_section") && typeof value.number_by_section !== "boolean") invalid("number_by_section");
+  for (const key of ["number_by_section", "native_caption_numbers"]) {
+    if (Object.hasOwn(value, key) && typeof value[key] !== "boolean") invalid(key);
+  }
 
   const roles = object(value.roles, "roles");
   for (const [key, proposal] of Object.entries(roles)) {

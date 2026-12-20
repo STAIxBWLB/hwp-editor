@@ -15,14 +15,14 @@ const outDir = join(here, "..", "src", "generated");
 
 /**
  * Provenance of the pinned copies. The DocumentSpec pair is a byte-for-byte
- * copy of `schemas/` at the agent-hwp v2.7.0 tag (git blob ids:
- * document-spec-v1 75e67275f6da9c23d4938e2baa6d3eefdcee532b,
- * document-spec-v2 fa3b55e23124178a842294669ea035c962ac6c82); check a copy
+ * copy of `schemas/` at the agent-hwp v2.8.0 tag (git blob ids:
+ * document-spec-v1 fc0a601a599c0dab5d23885e6de036cc1e5cd899,
+ * document-spec-v2 b9bac2d28eaae751f6667b543052577333bff845); check a copy
  * with `git hash-object`. To reproduce the template pair, take the hwp-cli
  * v0.16.0 schemas and change only the top-level `$id` host in each file
  * from hwp-cli.dev to hwp-cli.staix.net.
  */
-const DOCUMENT_SPEC_PIN = "agent-hwp v2.7.0";
+const DOCUMENT_SPEC_PIN = "agent-hwp v2.8.0";
 const TEMPLATE_PIN = "hwp-cli v0.16.0";
 
 /** schema file -> [output file, exported type name, pinned release] */

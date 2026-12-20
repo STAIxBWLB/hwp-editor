@@ -12,7 +12,7 @@ import { execFileSync } from "node:child_process";
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
-import { describe, expect, it, afterAll } from "vitest";
+import { describe, expect, it, afterAll, beforeAll } from "vitest";
 
 import {
   COMPONENT_LISTS_MIN_VERSION,
@@ -34,12 +34,13 @@ import type {
 } from "../src/components.js";
 import { opsToJson } from "../src/ops.js";
 import {
+  composeSpecForVersion,
   DOCUMENT_PROFILE_NAMES,
   DOCUMENT_PROFILES,
   OFFICIAL_BODY_PROFILE,
   OFFICIAL_PROFILE,
 } from "../src/profiles.js";
-import type { Blocks, List } from "../src/generated/document-spec-v2.js";
+import type { Blocks, DocumentSpecV2, List } from "../src/generated/document-spec-v2.js";
 
 /** Which binary the real-binary suite runs against (mirrors the server's helper). */
 const BIN = resolveTestBin();
@@ -995,6 +996,13 @@ describe("validateComponent refusals", () => {
     expect(validateComponent({ ...BASE_COMPONENT, blocks }, REFUSAL_SOURCE).blocks).toHaveLength(2);
   });
 
+  it("refuses an empty row even when the preceding span covers it", () => {
+    const table = gridOf([[cellOf("Top", { col_span: 3, row_span: 2 })], []]);
+    expect(refusalFor(value => { value.blocks = [table]; })).toContain(
+      `${REFUSAL_SOURCE}: blocks[0].rows[1].cells: `,
+    );
+  });
+
   it("refuses a table row that leaves a column empty", () => {
     expect(
       refusalFor((value) => {
@@ -1472,6 +1480,14 @@ describe("engine-refusal mirrors", () => {
 });
 
 describe("documentSpecFromComponents", () => {
+  it("checks a filled component again if a caller removes its last row cell", () => {
+    const filled = substituteParams(starter("결재란"));
+    const table = filled.blocks[0]!;
+    if (table.type !== "table") throw new Error("Expected an approval grid");
+    table.rows[0].cells.splice(0);
+    expect(() => documentSpecFromComponents([filled])).toThrow("blocks[0].rows[0].cells");
+  });
+
   it("wraps the filled blocks in the v2 envelope, in list order", () => {
     const spec = documentSpecFromComponents(STARTER_COMPONENTS, { title: "시험 문서" });
     expect(spec.version).toBe("2.0");
@@ -2147,10 +2163,15 @@ describeBin("compose with the real hwp", () => {
   const dir = mkdtempSync(join(tmpdir(), "hwp-components-"));
   const out = (name: string) => join(dir, name);
 
-  const compose = (spec: unknown, name: string): Record<string, unknown> => {
+  let version: string;
+  beforeAll(() => {
+    version = execFileSync(BIN, ["--version"], { encoding: "utf8", timeout: 10_000 })
+      .trim().replace(/^(?:ahwp|hwp) /, "");
+  });
+  const compose = (spec: DocumentSpecV2, name: string): Record<string, unknown> => {
     const specPath = out(`${name}.spec.json`);
     const docPath = out(`${name}.hwpx`);
-    writeFileSync(specPath, JSON.stringify(spec), "utf8");
+    writeFileSync(specPath, JSON.stringify(composeSpecForVersion(spec, version)), "utf8");
     const stdout = execFileSync(BIN, ["compose", specPath, "-o", docPath, "--report"], {
       encoding: "utf8",
       stdio: ["ignore", "pipe", "pipe"],

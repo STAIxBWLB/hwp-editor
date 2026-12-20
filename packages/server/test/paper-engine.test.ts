@@ -5,7 +5,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { normalizePaperNames, paperEquationMarkdown, paperFigureMarkdown, paperTableMarkdown, parseAnonymizeReport, parsePaperFrontMatter, writePaperFrontMatter, paperReviewVersionSupported, paperVersionSupported, paperBuildVersionSupported, type HwpEngine, type PaperMapV1, type PaperRole, type VenueProfileV1 } from "@hwp-editor/core";
+import { normalizePaperNames, paperEquationMarkdown, paperFigureMarkdown, paperTableMarkdown, parseAnonymizeReport, parsePaperFrontMatter, sniffDocumentFormat, writePaperFrontMatter, paperReviewVersionSupported, paperVersionSupported, paperBuildVersionSupported, type HwpEngine, type PaperMapV1, type PaperRole, type VenueProfileV1 } from "@hwp-editor/core";
 import { createCliEngine, readVersionToken } from "../src/cli-engine.js";
 import { createHwpEditorHandler } from "../src/routes.js";
 import { createFakeBin, disposeFakeBins } from "./fake-bin.js";
@@ -654,9 +654,11 @@ describe("document export", () => {
 
 let paperBuildBinaryAvailable = false;
 let paperBuildProbe = "";
+let paperBuildVersion = "";
 try {
   const out = execFileSync(BIN, ["--version"], { encoding: "utf8" });
-  paperBuildBinaryAvailable = paperBuildVersionSupported(readVersionToken(out)?.token ?? "");
+  paperBuildVersion = readVersionToken(out)?.token ?? "";
+  paperBuildBinaryAvailable = paperBuildVersionSupported(paperBuildVersion);
   if (!paperBuildBinaryAvailable) paperBuildProbe = `${BIN} --version printed ${JSON.stringify(out.trim())}, and paper build needs stable agent-hwp >= 2.7.0`;
 } catch (error) {
   paperBuildProbe = `${BIN} --version failed (${(error as Error).message.split("\n")[0]}); paper build needs stable agent-hwp >= 2.7.0`;
@@ -667,11 +669,16 @@ const describeRealPaperBuild = paperBuildBinaryAvailable
     ? (name: string, _fn: () => void) => requiredSuiteFailure(name, paperBuildProbe)
     : describe.skip;
 
+// 2.7 wrote HWP even for -o paper-build.hwpx. From 2.8 the requested
+// extension is honoured, and the HWPX copy has no HWP preview image.
+const legacyPaper = paperBuildVersion.startsWith("2.7.");
+const paperFormat = legacyPaper ? "hwp" : "hwpx";
+
 /** The markdown of `cat` leaves captions out; the text conversion has them. */
 async function builtLines(data: Uint8Array): Promise<string[]> {
   const directory = await mkdtemp(join(tmpdir(), "paper-built-"));
   try {
-    const path = join(directory, "built.hwp"), output = join(directory, "built.txt");
+    const path = join(directory, `built.${paperFormat}`), output = join(directory, "built.txt");
     await writeFile(path, data);
     execFileSync(BIN, ["convert", path, "-o", output], { stdio: "ignore" });
     return (await readFile(output, "utf8")).split("\n");
@@ -766,7 +773,7 @@ describeRealPaperBuild("paper build with real agent-hwp >= 2.7.0", () => {
     const source = await readFile(join(process.cwd(), "../../apps/playground/manuscripts/paper-manuscript-demo.md"), "utf8");
     const rules = async (manuscript: string) => {
       const built = await engine.paperBuild({ template, map: paperMap, manuscript, variant: "final" });
-      return (await engine.lint({ name: "final.hwp", data: built.document }, { venue, variant: "final" })).findings.map(finding => finding.rule_id);
+      return (await engine.lint({ name: `final.${paperFormat}`, data: built.document }, { venue, variant: "final" })).findings.map(finding => finding.rule_id);
     };
     expect(await rules(source)).toEqual(["paper/keyword-count"]);
     const { frontMatter } = parsePaperFrontMatter(source);
@@ -795,7 +802,7 @@ describeRealPaperBuild("paper build with real agent-hwp >= 2.7.0", () => {
     expect(built.report.contract).toBe("paper-build-report-v1");
     expect(built.report.variant).toBe("final");
 
-    const pdf = await engine.exportDocument({ name: "paper-final.hwp", data: built.document }, "pdf");
+    const pdf = await engine.exportDocument({ name: `paper-final.${paperFormat}`, data: built.document }, "pdf");
     expect(pdf.document.name).toBe("paper-final.pdf");
     expect(Buffer.from(pdf.document.data).subarray(0, 5).toString()).toBe("%PDF-");
     const hwp = await engine.exportDocument(handle, "hwp");
@@ -811,7 +818,7 @@ describeRealPaperBuild("paper build with real agent-hwp >= 2.7.0", () => {
     const table = paperTableMarkdown({ caption: "실험 결과", id: "result" });
     const source = `---\ntitle: 그림 시험\n---\n# 1. 서론\n\n앞의 @fig:flow 및 @tbl:result 참조.\n\n${figure}\n\n${table}\n`;
     const built = await engine.paperBuild({ template, map: paperMap, manuscript: source, variant: "final", assets: [png("flow.png")] });
-    const envelope = await engine.read({ name: "built.hwp", data: built.document });
+    const envelope = await engine.read({ name: `built.${paperFormat}`, data: built.document });
     expect(envelope.segments.some(segment => segment.kind === "image")).toBe(true);
     // The label wording is the template's own caption sample.
     expect(await builtLines(built.document)).toEqual(expect.arrayContaining([
@@ -850,7 +857,7 @@ describeRealPaperBuild("paper build with real agent-hwp >= 2.7.0", () => {
     const body = `값 $x^2$과 \\$5는 @eq:acc 참조.\n\n${paperEquationMarkdown("A = \\frac{c}{n}", "acc")}`;
     const built = await build(body, "latex");
     // An equation object reads as its HWP script, which only the conversion writes.
-    expect((await engine.read({ name: "built.hwp", data: built.document })).markdown).toMatch(/\$x\^\{2\}\$[^]*\$A = \{c\} over \{n\}\$ \(1\)/);
+    expect((await engine.read({ name: `built.${paperFormat}`, data: built.document })).markdown).toMatch(/\$x\^\{2\}\$[^]*\$A = \{c\} over \{n\}\$ \(1\)/);
     expect(await builtLines(built.document)).toContain("값 과 $5는 (1) 참조.");
     expect((await builtLines((await build(body)).document)).join("\n")).toContain("$x^2$");
     await expect(build("a $\\foo$ b", "latex")).rejects.toThrow(/foo/);
@@ -868,7 +875,8 @@ describeRealPaperBuild("paper build with real agent-hwp >= 2.7.0", () => {
     const engine = createCliEngine({ bin: BIN });
     const templateMap = await engine.paperInspect(template);
     const final = await engine.paperBuild({ template, map: templateMap, manuscript, variant: "final" });
-    const finalDocument = { name: "paper-template-demo-final.hwpx", data: final.document };
+    expect(sniffDocumentFormat(final.document)).toBe(paperFormat);
+    const finalDocument = { name: `paper-template-demo-final.${paperFormat}`, data: final.document };
     const originalBytes = Buffer.from(final.document);
     const map = await engine.paperInspect(finalDocument);
     const scan = await engine.paperAnonymize({ document: finalDocument, map, names, copy: false });
@@ -879,16 +887,17 @@ describeRealPaperBuild("paper build with real agent-hwp >= 2.7.0", () => {
     const copy = await engine.paperAnonymize({ document: finalDocument, map, names, copy: true });
     expect(copy.report.clean).toBe(true);
     expect(copy.report.scrubbed?.deleted_paragraphs).toBe(7);
-    expect(copy.document?.name).toBe("blind-review.hwp");
+    expect(copy.document?.name).toBe(`blind-review.${paperFormat}`);
     expect(copy.document).not.toBeNull();
+    expect(sniffDocumentFormat(copy.document!.data)).toBe(paperFormat);
     const verified = await engine.paperAnonymize({ document: copy.document!, map, names, copy: false });
     expect(verified.report).toMatchObject({
-      clean: false,
-      findings: [{ kind: "preview_image" }],
+      clean: !legacyPaper,
+      findings: legacyPaper ? [{ kind: "preview_image" }] : [],
       unresolved_roles: [],
       needles: names.length,
     });
-    expect(verified.report.findings).toHaveLength(1);
+    expect(verified.report.findings).toHaveLength(legacyPaper ? 1 : 0);
     expect(Buffer.from(final.document)).toEqual(originalBytes);
     expect(Buffer.from(template.data)).toEqual(originalTemplateBytes);
   });

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { JSX } from "react";
 import type { Capabilities, Component, DocumentHandle, EditorError, EmbeddedTemplate } from "@hwp-editor/core";
-import { STARTER_COMPONENTS, documentSpecFromComponents } from "@hwp-editor/core";
+import { STARTER_COMPONENTS, composeSpecForVersion, documentSpecFromComponents } from "@hwp-editor/core";
 import { ErrorLine } from "./ErrorLine.js";
 import { CatalogPicker } from "./CatalogPicker.js";
 import { memoSupport } from "./memo-preview.js";
@@ -99,7 +99,9 @@ export function ComposePanel(props: ComposePanelProps): JSX.Element {
   const locked = !canCreate || browseLocked;
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
-  const [capabilities, setCapabilities] = useState<Capabilities | null>(null);
+  const [host, setHost] = useState<{ engine: typeof engine; capabilities: Capabilities }>();
+  const capabilities = host?.engine === engine ? host.capabilities : null;
+  const discovery = useRef<Promise<Capabilities> | null>(null);
   const [designed, setDesigned] = useState<"catalog" | "memo" | null>(canCreate ? null : "catalog");
   const designTrigger = useRef<HTMLButtonElement>(null);
   const memoTrigger = useRef<HTMLButtonElement>(null);
@@ -117,9 +119,10 @@ export function ComposePanel(props: ComposePanelProps): JSX.Element {
 
   useEffect(() => {
     let cancelled = false;
-    void engine.capabilities().then(async (result) => {
+    discovery.current = engine.capabilities();
+    void discovery.current.then(async (result) => {
       if (cancelled) return;
-      setCapabilities(result);
+      setHost({ engine, capabilities: result });
       if (templateMethodStatus(engine, result, "listTemplates").supported && engine.listTemplates !== undefined) {
         const items = await engine.listTemplates();
         if (!cancelled) { setTemplates(items); setTemplateId(items[0]?.id ?? ""); }
@@ -127,7 +130,7 @@ export function ComposePanel(props: ComposePanelProps): JSX.Element {
     }).catch((e: unknown) => {
       if (!cancelled) { setError(toEditorError(e)); onError?.(e); }
     });
-    return () => { cancelled = true; };
+    return () => { cancelled = true; discovery.current = null; };
   }, [engine, onError]);
 
   // Escape is the way out of a modal, like the Cancel button. It listens on
@@ -258,7 +261,12 @@ export function ComposePanel(props: ComposePanelProps): JSX.Element {
           )
         : buildDocumentSpec(preset, { title, author, body });
       const stem = written === "" ? t("compose.defaultFileStem") : written;
-      const result = await engine.compose(spec, `${stem}.hwpx`);
+      // A first press may beat discovery. Reuse the same request and leave
+      // the original units intact if the host cannot report a version.
+      const probe = discovery.current;
+      const caps = capabilities ?? await probe?.catch(() => null);
+      if (!mounted.current || discovery.current !== probe) return;
+      const result = await engine.compose(composeSpecForVersion(spec, caps?.version ?? ""), `${stem}.hwpx`);
       if (!mounted.current) return;
       if (loadEpoch() !== epoch || store.getState().document !== source) {
         throw new Error(t("error.staleCompose"));

@@ -7,6 +7,10 @@ import { refuse } from "./guards.js";
 type Item = DerivedMemo["budget"][number] | DerivedMemo["tasks"][number];
 const percent = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
 
+function nonempty<T>(values: T[]): values is [T, ...T[]] {
+  return values.length > 0;
+}
+
 function display(content: Content, values: Record<string, unknown>, item?: Item): string {
   if (typeof content === "string") return content;
   if ("text" in content) return content.text;
@@ -103,21 +107,23 @@ export function expand(recipe: Recipe, data: MemoData, memo: DerivedMemo) {
         continue;
       }
       const rows: Table["rows"][number][] = [];
-      for (const row of part.rows) {
+      for (const [rowIndex, row] of part.rows.entries()) {
         for (const item of instances(row.repeat)) {
           objectIds.push(item ? row.id + ":" + item.id : row.id);
           charge("cells", row.cells.length);
-          rows.push({ cells: row.cells.map(cell => ({ blocks: [paragraph(cell, item)] })) });
+          const cells = row.cells.map(cell => ({ blocks: [paragraph(cell, item)] }));
+          if (!nonempty(cells)) refuse("recipe_invalid", `${field}[${index}].rows[${rowIndex}].cells`,
+            "empty table row", "Add a cell for each column");
+          rows.push({ cells });
         }
       }
-      if (!rows.length) refuse("recipe_data", `${field}[${index}]`, "table has no expanded rows",
+      if (!nonempty(rows)) refuse("recipe_data", `${field}[${index}]`, "table has no expanded rows",
         "Add an item to the repeated array or include a fixed row");
+      const columns = part.columns.map(width_mm => ({ width_mm }));
+      if (!nonempty(columns)) refuse("recipe_invalid", `${field}[${index}].columns`,
+        "empty table", "Define at least one column");
       tableIds.set(blocks.length, part.id);
-      blocks.push({
-        type: "table",
-        columns: part.columns.map(width_mm => ({ width_mm })) as Table["columns"],
-        rows: rows as Table["rows"],
-      });
+      blocks.push({ type: "table", columns, rows });
     }
     if (!blocks.length) refuse("recipe_data", field, "no available content in region",
       "Add an available paragraph or supply items for repetition");

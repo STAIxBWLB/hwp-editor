@@ -136,6 +136,15 @@ describe("actionable recipe errors", () => {
     refuses(() => validateRecipe({ ...minimal(), id: "1bad" }), "recipe_invalid", "id");
   });
 
+  it("names the part and row when a table row has no cells", () => {
+    const recipe = minimal();
+    recipe.sections[0]!.parts.push({
+      id: "grid", type: "table", columns: [15],
+      rows: [{ id: "head", cells: ["Header"] }, { id: "empty", cells: [] }],
+    });
+    refuses(() => resolveRecipe(recipe, sample(), navy), "recipe_invalid", "sections[0].parts[1].rows[1].cells");
+  });
+
   it("reports the table position when an empty repetition shares its id with a data field", () => {
     const recipe = minimal();
     recipe.sections[0]!.parts.push({
