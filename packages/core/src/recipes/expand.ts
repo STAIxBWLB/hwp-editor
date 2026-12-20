@@ -1,6 +1,6 @@
 import { substituteParams, validateComponent } from "../components.js";
-import type { Blocks, Location, Paragraph, Section, Table } from "../generated/document-spec-v2.js";
-import { guarded, isStripHeading, RECIPE_LIMITS, type Content, type readRecipe, type RecipePart, type UnavailablePart } from "./contract.js";
+import type { Blocks, CellDefaults, Location, Paragraph, Section, Table } from "../generated/document-spec-v2.js";
+import { formattedRow, guarded, isStripHeading, RECIPE_LIMITS, type Content, type readRecipe, type RecipePart, type UnavailablePart } from "./contract.js";
 import { barCells, memoDecimal, proseFields, type DerivedMemo, type MemoData } from "./data.js";
 import { refuse } from "./guards.js";
 
@@ -9,6 +9,20 @@ const percent = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
 
 function nonempty<T>(values: T[]): values is [T, ...T[]] {
   return values.length > 0;
+}
+
+// ahwp 2.8.0 reads f32 millimetres, then rounds each column and each side
+// separately in mm_to_hwp. DEFAULT_CELL_MARGINS assigns 510 units per side.
+function hwpUnits(mm: number): number {
+  return Math.round(Math.fround(mm) / 25.4 * 7200);
+}
+
+function checkPadding(width: number, padding: CellDefaults["padding_mm"], field: string) {
+  const horizontal = padding === undefined ? 2 * 510 : typeof padding === "number"
+    ? 2 * hwpUnits(padding) : hwpUnits(padding[0]) + hwpUnits(padding[1]);
+  if (horizontal >= width) refuse("recipe_invalid", field,
+    `horizontal padding of ${horizontal} HWP units leaves no writable width in ${width} units`,
+    "Widen the column or decrease the left and right padding to leave at least one unit");
 }
 
 function display(content: Content, values: Record<string, unknown>, item?: Item): string {
@@ -126,14 +140,17 @@ export function expand(checked: ReturnType<typeof readRecipe>, data: MemoData, m
         continue;
       }
       const rows: Table["rows"][number][] = [];
+      const widths = part.columns.map(hwpUnits);
       const position = blocks.length;
       const formatRows: ((target: Table["rows"][number]) => void)[] = [];
       if (part.type === "bars") {
+        let hasFill = false;
         for (const [i, item] of memo[part.repeat].entries()) {
           objectIds.push(part.id + ":" + item.id);
           charge("cells", part.columns.length);
           const count = barCells(Reflect.get(item, part.valueField), `${part.repeat}[${i}].${part.valueField}`,
             part.scale, part.cellCount);
+          hasFill ||= count > 0;
           rows.push({ cells: [
             { blocks: [paragraph({ field: part.labelField }, item)] },
             ...Array.from({ length: part.cellCount }, () => ({ blocks: [paragraph("")] })),
@@ -142,13 +159,31 @@ export function expand(checked: ReturnType<typeof readRecipe>, data: MemoData, m
             for (let k = 1; k <= count; k++) Object.assign(target.cells[k]!, formats.get(part));
           });
         }
+        if (hasFill) widths.forEach((width, i) => checkPadding(width, undefined, `${at}.columns[${i}]`));
       } else {
+        // Count only rows that will be emitted. A later formatted row enables
+        // native padding checks for the entire table, including earlier cells.
+        let height = 0;
+        let headers = 0;
+        let formatted = formats.has(part) || part.align !== undefined || part.outerMarginMm !== undefined;
+        for (const [i, row] of part.rows.entries()) {
+          const count = instances(row.repeat).length;
+          if (!count) continue;
+          if (row.header) {
+            if (headers !== height) refuse("recipe_invalid", `${at}.rows[${i}].header`,
+              `table ${part.id} row ${height} is outside the leading header group`,
+              "Move all header rows before the body or remove this header flag");
+            headers += count;
+          }
+          height += count;
+          formatted ||= formattedRow(row, formats);
+        }
         // The first free expanded row for each column. Only the component sees
         // the finished grid, so diagnose a fully covered row here with its source.
         const free = part.columns.map(() => 0);
-        const height = part.rows.reduce((n, row) => n + instances(row.repeat).length, 0);
         for (const [rowIndex, row] of part.rows.entries()) {
-          const source = `${at}.rows[${rowIndex}].cells`;
+          const rowPath = `${at}.rows[${rowIndex}]`;
+          const source = rowPath + ".cells";
           for (const item of instances(row.repeat)) {
             objectIds.push(item ? row.id + ":" + item.id : row.id);
             charge("cells", part.columns.length);
@@ -162,13 +197,26 @@ export function expand(checked: ReturnType<typeof readRecipe>, data: MemoData, m
               const rowSpan = typeof cell === "string" ? undefined : cell.rowSpan;
               if (rowSpan && r + rowSpan > height) refuse("recipe_invalid", `${source}[${k}].rowSpan`,
                 `table ${part.id} row ${r} spans past the last row`, `Use a span from 1 to ${height - r}`);
+              if (rowSpan && r < headers && r + rowSpan > headers) refuse("recipe_invalid", `${source}[${k}].rowSpan`,
+                `table ${part.id} row ${r} spans across the header boundary`, `Use a span from 1 to ${headers - r}`);
               const end = column + (colSpan ?? 1);
               if (end > free.length) refuse("recipe_invalid", `${source}[${k}]`,
                 `table ${part.id} row ${r} exceeds ${free.length} columns`, "Shorten the span or remove a cell");
+              let width = 0;
               for (; column < end; column++) {
                 if (free[column]! > r) refuse("recipe_invalid", `${source}[${k}]`,
                   `table ${part.id} row ${r} overlaps column ${column}`, "Shorten the overlapping span");
                 free[column] = r + (rowSpan ?? 1);
+                width += widths[column]!;
+              }
+              if (formatted) {
+                const own = typeof cell === "string" ? undefined : cell.paddingMm;
+                const rowPadding = row.cellDefaults?.paddingMm;
+                const tablePadding = part.cellDefaults?.paddingMm;
+                const field = own !== undefined ? `${source}[${k}].paddingMm`
+                  : rowPadding !== undefined ? rowPath + ".cellDefaults.paddingMm"
+                  : tablePadding !== undefined ? at + ".cellDefaults.paddingMm" : `${source}[${k}]`;
+                checkPadding(width, own ?? rowPadding ?? tablePadding, field);
               }
               return {
                 blocks: [paragraph(cell, item)],

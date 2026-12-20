@@ -531,6 +531,11 @@ export function readRecipe(raw: unknown, theme: DocumentTheme, engineVersion?: s
   return { recipe, declarations, formats, blocked, warnings: stripWarnings(recipe, literalHeadings) };
 }
 
+export function formattedRow(row: Row, formats: Map<object, CellDefaults>): boolean {
+  return formats.has(row) || row.heightMm !== undefined || row.header !== undefined ||
+    row.cells.some(cell => typeof cell !== "string" && formats.has(cell));
+}
+
 /** A declaration can raise a feature floor, but cannot enable new fields on an old host. */
 function partRequirements(
   part: Exclude<RecipePart, UnavailablePart>, recipe: Recipe, styles: Record<string, Style | undefined>,
@@ -550,8 +555,7 @@ function partRequirements(
       feature = part.placement !== undefined ? "table placement" : "table keep with next";
       issue = "agent-hwp#884";
     } else if (formats.has(part) || part.align !== undefined || part.outerMarginMm !== undefined ||
-        part.rows.some(row => formats.has(row) || row.heightMm !== undefined || row.header !== undefined ||
-          row.cells.some(cell => typeof cell !== "string" && formats.has(cell)))) {
+        part.rows.some(row => formattedRow(row, formats))) {
       feature = "table formatting";
     } else if (part.rows.some(row => row.cells.some(styled))) {
       feature = "style typography";
@@ -559,12 +563,13 @@ function partRequirements(
     }
   }
   if (part.type === "paragraph") {
-    // Recipe paragraphs emit a list name without a level, which selects level zero.
+    // ahwp uses the level-zero list style only when no paragraph style is set.
     const listStyle = part.list ? recipe.lists?.[part.list]?.levels[0].style : undefined;
+    const paragraphStyle = typeof part.content === "string" ? undefined : part.content.style;
     if (part.keepLines !== undefined || part.keepWithNext !== undefined) {
       feature = "paragraph keeps";
       issue = "agent-hwp#884";
-    } else if (styled(part.content) || usesTypography(listStyle)) {
+    } else if (usesTypography(paragraphStyle ?? listStyle)) {
       feature = "style typography";
       issue = "agent-hwp#882";
     }

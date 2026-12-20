@@ -623,6 +623,73 @@ describe("2.8 recipe formatting", () => {
     refuses(() => validateRecipe({ ...minimal(), styles: [{ name: "S", color: fill }] }), "recipe_theme", "styles[0].color");
   });
 
+  it("checks the leading header group after empty repetitions disappear", () => {
+    const rows = [
+      { id: "first", repeat: "tasks", cells: ["A", "B"] },
+      { id: "head", repeat: "budget", header: true, cells: ["C", "D"] },
+      { id: "bodyRow", cells: ["E", "F"] },
+    ];
+    const run = () => current({ ...grid, rows });
+    refuses(run, "recipe_invalid", path + ".rows[1].header");
+    expect(run).toThrow(/grid.*row 4.*leading/i);
+    expect(matchesSpec(current({ ...grid, rows }, { ...sample(), tasks: [] }).spec)).toBe(true);
+    expect(matchesSpec(current({ ...grid, rows }, { ...sample(), budget: [] }).spec)).toBe(true);
+  });
+
+  it("keeps spans on one side of the expanded header boundary", () => {
+    const rows = [
+      { id: "top", header: true, cells: [{ text: "A", rowSpan: 2 }, "B"] },
+      { id: "next", header: false, cells: ["C"] },
+      { id: "rest", cells: ["D", "E"] },
+    ];
+    const run = () => current({ ...grid, rows });
+    refuses(run, "recipe_invalid", path + ".rows[0].cells[0].rowSpan");
+    expect(run).toThrow(/grid.*row 0.*header/i);
+    expect(matchesSpec(current({ ...grid, rows: [rows[0], { ...rows[1], header: true }, rows[2]] }).spec)).toBe(true);
+  });
+
+  it.each([
+    [{ cells: [{ text: "X", paddingMm: 6 }] }, ".rows[0].cells[0].paddingMm"],
+    [{ cells: [{ text: "X", paddingMm: [4, 7, 0, 0] }] }, ".rows[0].cells[0].paddingMm"],
+    [{ cellDefaults: { paddingMm: 6 }, cells: [{ text: "X", fill: "$accent" }] }, ".rows[0].cellDefaults.paddingMm"],
+    [{ cellDefaults: { verticalAlign: "top" }, cells: ["X"] }, ".cellDefaults.paddingMm"],
+  ] as const)("reports the source of excessive horizontal padding for %o", (row, suffix) => {
+    const run = () => current({
+      ...grid, columns: [10], cellDefaults: { paddingMm: 7 }, rows: [{ id: "r", repeat: "budget", ...row }],
+    });
+    refuses(run, "recipe_invalid", path + suffix);
+    expect(run).toThrow(/padding.*width/i);
+  });
+
+  it("honours zero overrides and rounds columns and horizontal sides independently", () => {
+    const rows = [
+      { id: "zero", cells: [{ text: "A", paddingMm: 0 }] },
+      { id: "override", cellDefaults: { paddingMm: [5, 5, 20, 20] }, cells: ["B"] },
+    ];
+    // A single 10 mm column leaves one unit after 5 mm on each side.
+    expect(matchesSpec(current({ ...grid, columns: [10], cellDefaults: { paddingMm: 7 }, rows }).spec)).toBe(true);
+    // The first column is occupied from above. Two 5 mm columns leave no unit.
+    const merged = (paddingMm: number) => current({ ...grid, columns: [30, 5, 5], rows: [
+      { id: "top", cells: [{ text: "A", rowSpan: 2 }, "B", "C"] },
+      { id: "next", cells: [{ text: "D", colSpan: 2, paddingMm }] },
+    ] });
+    refuses(() => merged(5), "recipe_invalid", path + ".rows[1].cells[0].paddingMm");
+    expect(matchesSpec(merged(4).spec)).toBe(true);
+  });
+
+  it("applies native default padding only when the expanded table has formatting", () => {
+    const plain = { type: "table", id: "small", columns: [3.6], rows: [{ id: "first", cells: ["A"] }] };
+    const last = { id: "last", repeat: "tasks", cells: [{ text: "B", fill: "$main" }] };
+    const input = { ...plain, rows: [...plain.rows, last] };
+    refuses(() => current(input), "recipe_invalid", path + ".rows[0].cells[0]");
+    expect(matchesSpec(current(input, { ...sample(), tasks: [] }).spec)).toBe(true);
+    const narrow = { ...bars, columns: [35, 3.6, 3.6, 3.6, 3.6] };
+    refuses(() => current(narrow), "recipe_invalid", path + ".columns[1]");
+    const data = sample();
+    for (const item of data.budget) item.quantity = 0;
+    expect(matchesSpec(current(narrow, data).spec)).toBe(true);
+  });
+
   it("rejects a fully covered row after repetition with its part and expanded index", () => {
     const rows = [{ id: "line", repeat: "budget", cells: [{ text: "Span", colSpan: 2, rowSpan: 2 }] }];
     const run = () => current({ ...grid, rows });
@@ -746,6 +813,17 @@ describe("2.8 recipe formatting", () => {
     expect(supported.unavailable).toEqual([]);
     expect(supported.spec.document.sections[0].blocks[1]).toMatchObject({ list: { name: "Points" } });
     expect(supported.spec.document.styles?.Compact?.char_width_percent).toBe(94);
+  });
+
+  it("uses the explicit paragraph style before the level-zero fallback", () => {
+    const input = validateRecipe({
+      ...recipe({ id: "item", type: "paragraph", list: "Points", content: { text: "First", style: "Plain" } }),
+      styles: [style, { name: "Plain", bold: true }],
+      lists: { Points: { kind: "bullet", levels: [{ marker: "-", style: "Compact" }] } },
+    });
+    const result = resolveRecipe(input, sample(), navy, undefined, "2.7.0");
+    expect(result.unavailable).toEqual([]);
+    expect(result.spec.document.sections[0].blocks[1]).toMatchObject({ style: "Plain", list: { name: "Points" } });
   });
 
   it("does not gate a plain list item for typography on an unused level", () => {
